@@ -1,0 +1,21 @@
+name: Local provider popup test
+viewport: { width: 1280, height: 720 }
+steps:
+  - action: navigate
+    url: popup-test.html
+  - action: pause
+    duration: 900
+  - action: click
+    target: { role: button, name: Connect account }
+    popup: true
+  - action: assert
+    target: { role: heading, name: Sign in to continue }
+  - action: pause
+    duration: 2000
+  - action: click
+    target: { role: button, name: Cancel and return }
+  - action: return
+  - action: assert
+    target: { text: Back in the workspace. No account was connected. }
+  - action: pause
+    duration: 1100

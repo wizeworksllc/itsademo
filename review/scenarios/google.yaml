@@ -1,0 +1,84 @@
+name: Google · Connection setup
+viewport:
+  width: 1920
+  height: 1080
+timeout: 20000
+embedded: false
+voice: false
+zoom: false
+captions: burn
+scenes:
+  - name: YouTube and Business Profile
+    steps:
+      - action: navigate
+        url: https://app.rocketease.com/
+        startLink:
+          css: '[data-theme="rke-dark"] a[href$="/accounts"]:visible'
+        startWhen:
+          label: Search accounts
+      - action: pause
+        duration: 700
+      - action: caption
+        text: Google setup preview · WizeLens connected accounts.
+        duration: 3400
+        wait: false
+      - action: click
+        target:
+          role: button
+          name: Connect account
+      - action: pause
+        duration: 900
+      - action: caption
+        text: youtube.readonly · Locate the YouTube connection option.
+        duration: 4000
+        wait: false
+      - action: hover
+        target:
+          text: YouTube
+          within:
+            role: menu
+            name: Connect account
+      - action: pause
+        duration: 3000
+      - action: caption
+        text: business.manage · Locate Google Business Profile.
+        duration: 4000
+        wait: false
+      - action: hover
+        target:
+          text: Google Business Profile
+          within:
+            role: menu
+            name: Connect account
+      - action: pause
+        duration: 2800
+  - name: Google Analytics 4
+    steps:
+      - action: caption
+        text: Open Tracking to configure a conversion source.
+        duration: 4000
+        wait: false
+      - action: click
+        target:
+          text: Conversion source…
+          within:
+            role: menu
+            name: Connect account
+      - action: assert
+        target:
+          text: Conversion sources
+      - action: scroll
+        target:
+          css: form[action="/api/tracking/ga4/start"]
+      - action: pause
+        duration: 700
+      - action: caption
+        text: analytics.readonly · GA4 requires a property ID before sign-in.
+        duration: 4800
+        wait: false
+      - action: highlight
+        target:
+          css: form[action="/api/tracking/ga4/start"]
+        duration: 3300
+      - action: pause
+        duration: 1300

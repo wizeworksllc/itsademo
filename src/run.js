@@ -1,0 +1,259 @@
+import { chromium } from 'playwright';
+import { copyFile, mkdir, mkdtemp, rm, access } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createInterface } from 'node:readline/promises';
+import { recorder } from './recorder.js';
+import { glide, highlight, installCursor } from './cursor.js';
+import { prepareNarration, render, timeline } from './narration.js';
+import { profilePath } from './profile.js';
+import { compileCapture, fitWindow } from './window.js';
+import { camera } from './camera.js';
+import { chooseOption } from './select.js';
+import { prepareCheckpoint, previewSignIn } from './signin.js';
+import { locate } from './locator.js';
+
+// A partial take is useful for editing, but must never satisfy a script
+// expecting the requested permissions recording.
+export class PartialRecording extends Error {
+  constructor(file, duration) {
+    super('No permissions clip. Saved app footage only (' + duration.toFixed(1) + 's)\n  ' + file);
+    this.file = file;
+    this.duration = duration;
+  }
+}
+
+async function saveAppFootage(movie, output) {
+  const base = output.replace(/\.mp4$/i, '') + '-app-only';
+  for (let n = 1; ; n++) {
+    const file = base + (n === 1 ? '' : '-' + n) + '.mp4';
+    try {
+      await copyFile(movie, file, constants.COPYFILE_EXCL);
+      return file;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+    }
+  }
+}
+
+async function launch(browser, headed) {
+  const choices = browser ? [browser] : ['chrome', 'msedge', 'chromium'];
+  const errors = [];
+  for (const channel of choices) {
+    try {
+      return await chromium.launch({
+        channel: channel === 'chromium' ? undefined : channel, headless: !headed, chromiumSandbox: true,
+      });
+    } catch (err) {
+      errors.push(channel + ': ' + err.message.split('\n')[0]);
+    }
+  }
+  throw new Error(errors.join('\n') + '\nInstall Chrome, Edge or run npx playwright install chromium.');
+}
+
+async function perform(step, state) {
+  const { video, pages, position } = state;
+  const page = pages.at(-1);
+  if (step.action === 'return') {
+    if (!page.isClosed()) await page.waitForEvent('close');
+    pages.pop();
+    await video.follow(pages.at(-1), pages.length > 1);
+    return;
+  }
+  if (page.isClosed()) throw new Error('The active tab closed. Use return after a popup closes.');
+  switch (step.action) {
+    case 'focus': return state.camera.move(page, locate(page, step.target), step);
+    case 'wide': return state.camera.move(page, null, step);
+    case 'navigate': {
+      const response = await page.goto(step.url, { waitUntil: 'load' });
+      if (response && response.status() >= 400) throw new Error('Navigation returned HTTP ' + response.status());
+      if (!state.started) {
+        if (step.startLink) {
+          const href = await locate(page, step.startLink).getAttribute('href');
+          if (!href) throw new Error('startLink must resolve to a link');
+          const destination = new URL(href, page.url());
+          if (destination.origin !== new URL(step.url).origin) throw new Error('startLink must stay on the same site');
+          const result = await page.goto(destination.href, { waitUntil: 'load' });
+          if (result && result.status() >= 400) throw new Error('Start link returned HTTP ' + result.status());
+        }
+        if (step.startWhen) {
+          console.log('  Capture off. Waiting for ' + JSON.stringify(step.startWhen));
+          await locate(page, step.startWhen).waitFor({state: 'visible', timeout: step.startTimeout ?? state.timeout});
+          console.log('  Recording started.');
+        }
+        await video.follow(page);
+        state.started = true;
+      }
+      return;
+    }
+    case 'manual': {
+      await state.timeline.settle();
+      await video.pause();
+      const terminal = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        await terminal.question('  Capture paused. ' + step.message + ' Press Enter to resume. ');
+      } finally {
+        terminal.close();
+      }
+      if (!page.isClosed()) await video.follow(page, pages.length > 1);
+      return;
+    }
+    case 'pause': return sleep(step.duration);
+    case 'narrate':
+    case 'caption': return state.timeline.cue(step);
+    case 'press': return page.keyboard.press(step.key);
+  }
+  const target = locate(page, step.target);
+  if (step.action === 'upload') {
+    if (!await target.evaluate(el => el.matches('input[type=file]'))) throw new Error('Upload needs a file input');
+    return target.setInputFiles(step.file);
+  }
+  if (step.action === 'highlight') return highlight(target, step, state.color);
+  if (step.action === 'scroll') {
+    await target.waitFor({ state: 'visible' });
+    await target.evaluate(element => element.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    await page.waitForFunction(element => {
+      const { top, bottom } = element.getBoundingClientRect();
+      return top < innerHeight && bottom > 0;
+    }, await target.elementHandle());
+    await target.scrollIntoViewIfNeeded();
+    return;
+  }
+  if (['assert', 'waitFor'].includes(step.action)) {
+    await target.waitFor({ state: step.state ?? 'visible' });
+    return;
+  }
+  await glide(page, target, position);
+  await sleep(125);
+  if (step.action === 'previewSignIn' || step.action === 'privateSignIn') {
+    return previewSignIn(page, target, step, state);
+  }
+  if (step.action === 'hover') return target.hover();
+  if (step.action === 'select') return chooseOption(page, target, step, position);
+  if (step.popup) {
+    await video.pause();
+    const [child] = await Promise.all([page.waitForEvent('popup'), target.click()]);
+    pages.push(child);
+    await child.waitForLoadState('domcontentloaded');
+    await video.follow(child, true);
+    return;
+  }
+  await target.click();
+  if (step.action === 'fill') await target.fill(step.text);
+  if (step.action === 'type') {
+    await target.fill('');
+    await target.pressSequentially(step.text, { delay: step.delay ?? 72 });
+  }
+  await sleep(270);
+}
+
+export async function record(spec, output, options = {}) {
+  output = resolve(output);
+  if (options.window) {
+    if (process.platform !== 'win32') throw new Error('--window needs Windows');
+    options = { ...options, headed: true };
+  }
+  if (spec.steps.some(s => s.action === 'manual') && (!options.headed || !process.stdin.isTTY)) {
+    throw new Error('Manual checkpoints require --headed in an interactive terminal');
+  }
+  if (spec.steps.some(s => s.action === 'privateSignIn') && !options.headed) {
+    throw new Error('Private sign-in requires --headed or --window for the person signing in');
+  }
+  await mkdir(dirname(output), { recursive: true });
+  await access(output).then(() => { throw new Error('Output already exists: ' + output); },
+    err => { if (err.code !== 'ENOENT') throw err; });
+  const tmp = await mkdtemp(join(dirname(output), '.itsademo-'));
+  const draft = join(tmp, 'take.mp4');
+  let browser, context, video;
+  try {
+    const audio = await prepareNarration(spec);
+    const handoff = {};
+    const settings = options.window ? { viewport: null } : { viewport: spec.viewport, deviceScaleFactor: 1 };
+    if (options.profile) {
+      if (options.browser && options.browser !== 'chrome') throw new Error('--profile requires Chrome');
+      const site = new URL(spec.steps[0].url);
+      const dir = profilePath(site);
+      if (spec.steps.some(step => step.url && new URL(step.url).origin !== site.origin)) {
+        throw new Error('Profile navigation must stay on the original site');
+      }
+      await access(dir).catch(() => { throw new Error('Run itsademo login ' + site.origin + ' first.'); });
+      context = await chromium.launchPersistentContext(dir, {
+        ...settings, channel: 'chrome', executablePath: process.env.ITSADEMO_CHROME,
+        headless: !options.headed, chromiumSandbox: true,
+      });
+      await context.route('**/*', route => {
+        const req = route.request();
+        if (req.isNavigationRequest()) {
+          const dest = new URL(req.url());
+          if (dest.origin !== site.origin && dest.origin !== handoff.origin) return route.abort();
+        }
+        return route.continue();
+      });
+    } else {
+      browser = await launch(options.browser, options.headed);
+      context = await browser.newContext(settings);
+    }
+    context.setDefaultTimeout(spec.timeout);
+    const color = spec.brand.highlight;
+    const page = context.pages()[0] ?? await context.newPage();
+    if (options.window) await fitWindow(page, spec.viewport);
+    const last = spec.steps.at(-1);
+    const control = last.action === 'privateSignIn' ? await prepareCheckpoint(page, last) : undefined;
+    await context.addInitScript(installCursor, { highlights: spec.highlights, color });
+    const helper = options.window && await compileCapture(tmp);
+    video = recorder(draft, spec.viewport, helper);
+    const state = { pages: [page], video, color, handoff, control, viewport: spec.viewport, timeout: spec.timeout,
+      position: { x: spec.viewport.width * .54, y: spec.viewport.height * .65 } };
+    state.timeline = timeline(video, audio);
+    if (spec.presentation) state.camera = camera(spec, video, Boolean(options.window));
+    let appOnly = false;
+    for (const step of spec.steps) {
+      if (step.number === 1) {
+        options.onScene?.(step);
+        if (state.camera) {
+          await state.timeline.settle();
+          await state.camera.scene(step);
+        }
+      }
+      try {
+        video.check();
+        const hidden = (!spec.highlights && step.action === 'highlight') ||
+          (!spec.zoom && ['focus', 'wide'].includes(step.action));
+        if (hidden) await sleep(step.duration);
+        else if (await perform(step, state) === 'app-only') appOnly = true;
+        video.check();
+      } catch (err) {
+        const message = err.message.split('Call log:')[0].trim().replace(/(https?:\/\/[^\s?#]+)[?#][^\s]*/g, '$1');
+        throw new Error(step.scene + ' / step ' + step.number + ' (' + step.action + '): ' + message);
+      }
+    }
+    await state.timeline.settle();
+    if (!appOnly && last.capture !== 'still') await sleep(650);
+    let duration = await video.finish();
+    let source = draft, cues = state.timeline.cues, captions = spec.captions;
+    if (appOnly || state.camera) {
+      await context.close();
+      context = undefined;
+    }
+    if (state.camera) {
+      console.log('  Rendering camera moves and title cards…');
+      const { compose } = await import('./presentation.js');
+      const presentationSpec = appOnly ? { ...spec, presentation: { ...spec.presentation, outro: undefined } } : spec;
+      const result = await compose(tmp, draft, presentationSpec, state.camera, cues);
+      source = result.file;
+      duration = result.duration;
+      cues = cues.map(cue => ({ ...cue, start: cue.start + result.offset, end: cue.end + result.offset }));
+      if (captions === 'burn') captions = 'off'; // Already drawn by the presentation renderer.
+    }
+    const movie = await render(tmp, source, duration, cues, captions);
+    if (appOnly) throw new PartialRecording(await saveAppFootage(movie, output), duration);
+    await copyFile(movie, output, constants.COPYFILE_EXCL);
+    return duration;
+  } finally {
+    await video?.abort();
+    await context?.close().catch(() => {});
+    await browser?.close().catch(() => {});
+    await rm(tmp, { recursive: true, force: true });
+  }
+}

@@ -1,0 +1,10 @@
+name: ItsaDemo!
+logo: ../images/logo-full.png
+mark: ../images/logo-mark.png
+font: Montserrat
+accent: '#d92d32'
+ink: '#202124'
+background: '#f7f7f7'
+voice: af_heart
+presentation:
+  outro: itsademo.app

@@ -1,0 +1,104 @@
+# Sign in with itsademo login https://app.rocketease.com/ before recording with --profile.
+name: RocketEase · From connected accounts to top posts
+viewport: { width: 1920, height: 1080 }
+timeout: 30000
+# Each setting can also be overridden for one run, e.g. --no-voice --no-embedded.
+embedded: true
+zoom: true
+highlights: true
+brand: ../brands/itsademo.yaml
+captions: burn
+presentation:
+  title: RocketEase
+  subtitle: From connected accounts to top posts
+  transition: wipe
+scenes:
+  - name: Connected accounts
+    steps:
+      - action: navigate
+        url: https://app.rocketease.com/
+        startLink: { css: '[data-theme="rke-dark"] a[href$="/accounts"]:visible' }
+        startWhen: { css: 'input[aria-label="Search accounts"]' }
+      - action: pause
+        duration: 450
+      - action: narrate
+        text: Start in Connected accounts to see which profiles are active.
+      - action: narrate
+        text: Search for LinkedIn to find the company page and member profile.
+        wait: false
+      - action: focus
+        target: { css: 'input[aria-label="Search accounts"]' }
+        zoom: 1.55
+      - action: type
+        target: { css: 'input[aria-label="Search accounts"]' }
+        text: LinkedIn
+        delay: 135
+      - action: assert
+        target: { css: 'li:has-text("LinkedIn Page")' }
+      - action: highlight
+        target: { css: 'li:has-text("LinkedIn Page")' }
+        duration: 1700
+  - name: Workspace analytics
+    steps:
+      - action: narrate
+        text: Open Analytics to compare performance across all channels.
+        wait: false
+      - action: click
+        target: { css: '[data-theme="rke-dark"] a[href$="/analytics"]:visible' }
+      - action: assert
+        target: { label: Date range }
+      - action: focus
+        target: { label: Channel }
+        zoom: 2.15
+      - action: highlight
+        target: { label: Channel }
+        duration: 1300
+      - action: narrate
+        text: Choose the last 90 days to see the longer trend.
+        wait: false
+      - action: select
+        target: { label: Date range }
+        label: Last 90 days
+      - action: assert
+        target: { css: 'select[aria-label="Date range"]:has(option[value="90d"]:checked)' }
+      - action: pause
+        duration: 750
+      - action: highlight
+        target: { label: Date range }
+        duration: 1450
+  - name: Top posts
+    steps:
+      - action: scroll
+        target: { role: heading, name: Top posts }
+      - action: pause
+        duration: 400
+      - action: narrate
+        text: See which posts earned the most engagement.
+        wait: false
+      - action: focus
+        target: { css: 'section[aria-label="Top posts"]' }
+        zoom: 2.2
+        duration: 900
+      - action: pause
+        duration: 1600
+      - action: narrate
+        text: Switch from engagement to reach to compare the two rankings.
+        wait: false
+      - action: select
+        target: { label: Rank top posts by }
+        label: By reach
+      - action: assert
+        target: { css: 'select[aria-label="Rank top posts by"]:has(option[value="reach"]:checked)' }
+      - action: pause
+        duration: 400
+      - action: focus
+        target: { css: 'section[aria-label="Top posts"]' }
+        zoom: 2.2
+        duration: 550
+      - action: highlight
+        target: { label: Rank top posts by }
+        duration: 1800
+      - action: pause
+        duration: 350
+      - action: wide
+        duration: 800

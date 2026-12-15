@@ -1,0 +1,98 @@
+name: LinkedIn · Standard Tier
+viewport:
+  width: 1920
+  height: 1080
+timeout: 20000
+embedded: false
+voice: false
+zoom: false
+captions: burn
+scenes:
+  - name: Connected accounts
+    steps:
+      - action: navigate
+        url: https://app.rocketease.com/
+        startLink:
+          css: '[data-theme="rke-dark"] a[href$="/accounts"]:visible'
+        startWhen:
+          label: Search accounts
+      - action: pause
+        duration: 600
+      - action: caption
+        text: LinkedIn · WizeLens connected accounts
+        duration: 3500
+        wait: false
+      - action: click
+        target:
+          role: button
+          name: Connect account
+      - action: hover
+        target:
+          text: LinkedIn
+          within:
+            role: menu
+            name: Connect account
+      - action: pause
+        duration: 1300
+      - action: press
+        key: Escape
+      - action: pause
+        duration: 400
+      - action: caption
+        text: rw_organization_admin · Check the connected WizeWorks Page.
+        duration: 3800
+        wait: false
+      - action: highlight
+        target:
+          css: li:has(:text-is("LinkedIn Page")):visible
+        duration: 2500
+      - action: pause
+        duration: 800
+  - name: Channel analytics
+    steps:
+      - action: click
+        target:
+          css: '[data-theme="rke-dark"] a[href$="/analytics"]:visible'
+      - action: assert
+        target:
+          label: Channel
+      - action: pause
+        duration: 500
+      - action: caption
+        text: Filter Analytics to the LinkedIn Page.
+        duration: 3900
+        wait: false
+      - action: select
+        target:
+          label: Channel
+        label: WizeWorks
+        occurrence: 3
+      - action: assert
+        target:
+          css: section[aria-label="Cross-channel trend"]:has-text("LinkedIn")
+      - action: pause
+        duration: 1100
+      - action: caption
+        text: r_organization_social · Review the Page’s engagement trend.
+        duration: 4900
+        wait: false
+      - action: highlight
+        target:
+          css: section[aria-label="Cross-channel trend"]
+        duration: 3100
+      - action: pause
+        duration: 850
+      - action: caption
+        text: r_organization_social · Compare the Page’s top posts.
+        duration: 3900
+        wait: false
+      - action: scroll
+        target:
+          css: section[aria-label="Top posts"]
+      - action: assert
+        target:
+          css: section[aria-label="Top posts"] tbody tr:first-child a
+      - action: pause
+        duration: 3300
+      - action: pause
+        duration: 500

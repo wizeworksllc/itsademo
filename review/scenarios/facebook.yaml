@@ -1,0 +1,88 @@
+name: Meta · WizeWorks Facebook Page
+viewport:
+  width: 1920
+  height: 1080
+timeout: 20000
+embedded: false
+voice: false
+zoom: false
+captions: burn
+scenes:
+  - name: Facebook and Instagram health
+    steps:
+      - action: navigate
+        url: https://app.rocketease.com/
+        startLink:
+          css: '[data-theme="rke-dark"] a[href$="/accounts"]:visible'
+        startWhen:
+          label: Search accounts
+      - action: assert
+        target:
+          css: '[data-theme="rke-dark"] :text-is("WizeLens"):visible >> nth=0'
+      - action: pause
+        duration: 650
+      - action: caption
+        text: Check that the Facebook Page and Instagram account are healthy.
+        duration: 5600
+        wait: false
+      - action: highlight
+        target:
+          css: li:visible:has(:text-is("Facebook
+            Page")):has-text("WizeWorks"):has-text("Healthy")
+        duration: 2250
+      - action: highlight
+        target:
+          css: li:visible:has(:text-is("Instagram Business
+            account")):has-text("@wize.works"):has-text("Healthy")
+        duration: 2150
+      - action: pause
+        duration: 750
+  - name: Facebook Page analytics
+    steps:
+      - action: click
+        target:
+          css: '[data-theme="rke-dark"] a[href$="/analytics"]:visible'
+      - action: assert
+        target:
+          label: Channel
+      - action: pause
+        duration: 650
+      - action: caption
+        text: read_insights · Filter the report to the WizeWorks Facebook Page.
+        duration: 4400
+        wait: false
+      - action: select
+        target:
+          label: Channel
+        label: WizeWorks
+        occurrence: 2
+      - action: assert
+        target:
+          css: section[aria-label="Cross-channel trend"]:has-text("Facebook")
+      - action: pause
+        duration: 1150
+      - action: caption
+        text: pages_read_engagement · Review the Facebook Page trend.
+        duration: 4200
+        wait: false
+      - action: highlight
+        target:
+          css: section[aria-label="Cross-channel trend"]
+        duration: 2800
+      - action: pause
+        duration: 850
+      - action: scroll
+        target:
+          css: section[aria-label="Audience growth"]:has-text("Facebook")
+      - action: pause
+        duration: 500
+      - action: caption
+        text: read_insights · Check the Page’s follower count.
+        duration: 4300
+        wait: false
+      - action: highlight
+        target:
+          css: section[aria-label="Audience growth"]
+        duration: 3000
+      - action: pause
+        duration: 1400

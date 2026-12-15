@@ -1,0 +1,42 @@
+# Run with --profile after closing the dedicated Chrome login window.
+name: RocketEase · Review accounts and analytics
+viewport: { width: 1920, height: 1080 }
+timeout: 30000
+scenes:
+  - name: Review connected accounts
+    steps:
+      - action: navigate
+        url: https://app.rocketease.com/
+        startLink: { css: '[data-theme="rke-dark"] a[href$="/accounts"]:visible' }
+        startWhen: { css: 'input[aria-label="Search accounts"]' }
+      - action: pause
+        duration: 1900
+      - action: type
+        target: { css: 'input[aria-label="Search accounts"]' }
+        text: LinkedIn
+        delay: 145
+      - action: pause
+        duration: 2600
+      - action: assert
+        target: { css: 'input[aria-label="Search accounts"]' }
+  - name: Open workspace analytics
+    steps:
+      - action: click
+        target: { css: '[data-theme="rke-dark"] a[href$="/analytics"]:visible' }
+      - action: assert
+        target: { label: Date range }
+      - action: pause
+        duration: 3000
+  - name: Review the last 90 days
+    steps:
+      - action: select
+        target: { label: Date range }
+        label: Last 90 days
+      - action: pause
+        duration: 3000
+      - action: assert
+        target: { css: 'select[aria-label="Date range"]:has(option[value="90d"]:checked)' }
+      - action: scroll
+        target: { role: heading, name: Top posts }
+      - action: pause
+        duration: 3200

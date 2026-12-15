@@ -1,0 +1,32 @@
+name: RocketEase · LinkedIn publishing options
+viewport: { width: 1920, height: 1080 }
+timeout: 20000
+scenes:
+  - name: Open the network comparison
+    steps:
+      - action: navigate
+        url: https://app.rocketease.com/capabilities
+      - action: assert
+        target: { role: columnheader, name: Formats }
+      - action: pause
+        duration: 2000
+  - name: Compare a LinkedIn Page and a member profile
+    steps:
+      - action: hover
+        target: { css: 'th[scope="row"]:has-text("LinkedIn Page")' }
+      - action: pause
+        duration: 1800
+      - action: hover
+        target: { css: 'th[scope="row"]:has-text("LinkedIn member profile")' }
+      - action: pause
+        duration: 1800
+  - name: Check LinkedIn network restrictions
+    steps:
+      - action: scroll
+        target: { css: 'h3:has-text("LinkedIn Page")' }
+      - action: hover
+        target: { css: 'h3:has-text("LinkedIn Page")' }
+      - action: assert
+        target: { css: 'h3:has-text("LinkedIn member profile")' }
+      - action: pause
+        duration: 3500

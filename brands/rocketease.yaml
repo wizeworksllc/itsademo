@@ -1,0 +1,13 @@
+name: RocketEase
+logo: rocketease/wordmark.png
+mark: rocketease/mark.png
+font: Inter
+ink: '#0a0a0a'
+accent: '#595959'
+background: '#ffffff'
+highlight: '#175cd3'
+voice: af_bella
+presentation:
+  title: RocketEase
+  outro: rocketease.com
+  transition: fade

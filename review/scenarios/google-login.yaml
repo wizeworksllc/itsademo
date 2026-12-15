@@ -1,0 +1,16 @@
+name: RocketEase · Sign-in entry
+viewport: { width: 1920, height: 1080 }
+voice: false
+embedded: false
+steps:
+  - action: navigate
+    url: https://app.rocketease.com/
+    startWhen: { role: button, name: Continue with Google }
+  - action: caption
+    text: rocketease-web · Start Google sign-in at app.rocketease.com.
+    duration: 5200
+    wait: false
+  - action: hover
+    target: { role: button, name: Continue with Google }
+  - action: pause
+    duration: 3600

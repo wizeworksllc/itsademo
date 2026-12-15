@@ -1,0 +1,29 @@
+# Read-only rehearsal. Open the menu and hover over Meta without starting OAuth.
+name: RocketEase · Find Facebook and Instagram
+viewport: { width: 1600, height: 900 }
+timeout: 30000
+steps:
+  - action: navigate
+    url: https://app.rocketease.com/
+    startLink: { css: '[data-theme="rke-dark"] a[href$="/accounts"]:visible' }
+    startWhen: { css: 'input[aria-label="Search accounts"]' }
+  - action: caption
+    text: In Connected accounts, open Connect account.
+    duration: 3200
+    wait: false
+  - action: pause
+    duration: 1150
+  - action: click
+    target: { role: button, name: Connect account }
+  - action: assert
+    target: { role: menu, name: Connect account }
+  - action: caption
+    text: Facebook and Instagram share the Meta option.
+    duration: 3800
+    wait: false
+  - action: hover
+    target:
+      within: { role: menu, name: Connect account }
+      text: Meta (Facebook & Instagram)
+  - action: assert
+    target: { role: menu, name: Connect account }

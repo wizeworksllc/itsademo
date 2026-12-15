@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ItsaDemo! — Three visual directions</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: auto; padding: 3vw; max-width: 2100px; background: #f6f5f1; color: #191918; font: 16px/1.5 system-ui, sans-serif }
+  header, footer, h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap }
+  header, footer { border-block: 1px solid #222; padding: 12px 0; font-size: .875rem }
+  footer { border-bottom: 0; margin-top: 3rem }
+  h1 { font-size: clamp(2rem,4vw,5rem); line-height: 1.1; letter-spacing: -.055em; margin: .8em 0 }
+  main { display: grid; grid-template-columns: repeat(3,1fr); gap: 2vw }
+  h2 { font-size: clamp(1.35rem,1.9vw,2.3rem); letter-spacing: -.04em; margin: 0 0 12px }
+  small, code, header span { font: 500 .85rem/1.4 Consolas, monospace; letter-spacing: .01em }
+  img { display: block; width: 100%; height: auto; cursor: zoom-in }
+  a { color: inherit; text-underline-offset: 3px }
+  a:focus-visible { outline: 3px solid #1749b3; outline-offset: 4px }
+  p { max-width: 54ch; margin: 16px 0 }
+  .palette { display: flex; margin-top: 16px }
+  code { flex: 1; font-size: clamp(.7rem,.86vw,.94rem); border-top: 24px solid var(--color); padding-top: 6px }
+  @media (max-width: 1050px) {
+    body { max-width: 770px; padding: 5vw }
+    main { grid-template-columns: 1fr; gap: 44px }
+  }
+</style>
+<header><b>ItsaDemo!</b><span>itsademo.app</span></header>
+<h1>Three visual directions</h1>
+<main>
+  <article>
+    <h2>On Air <small>01 / 03</small></h2>
+    <a href="01-on-air.png"><img width="1536" height="1024" src="01-on-air.png" alt="Open On Air at full size. An italic ivory wordmark and red recording light above a charcoal editing studio."></a>
+    <p>The exclamation point doubles as a recording light. Let the dot turn red when capture begins, paired with a clear recording label in the CLI and studio.</p>
+    <b>Barlow Condensed + IBM Plex Mono</b>
+    <div class="palette"><code style="--color:#FFF5E5">#FFF5E5</code><code style="--color:#F5271C">#F5271C</code><code style="--color:#606062">#606062</code><code style="--color:#18181A">#18181A</code></div>
+  </article>
+  <article>
+    <h2>Matinee <small>02 / 03</small></h2>
+    <a href="02-matinee.png"><img width="1536" height="1024" src="02-matinee.png" alt="Open Matinee at full size. A smiling clapperboard and plum lettering above a warm cream recording studio."></a>
+    <p>The clapperboard gives “That’s a wrap!” a face. Use the character for first runs and successful exports, then let the compact icon carry the brand during editing.</p>
+    <b>Fraunces + DM Sans</b>
+    <div class="palette"><code style="--color:#50052F">#50052F</code><code style="--color:#FF6200">#FF6200</code><code style="--color:#FF78A8">#FF78A8</code><code style="--color:#FFF0DA">#FFF0DA</code></div>
+  </article>
+  <article>
+    <h2>Cue Sheet <small>03 / 03</small></h2>
+    <a href="03-cue-sheet.png"><img width="1536" height="1024" src="03-cue-sheet.png" alt="Open Cue Sheet at full size. A command prompt cut into a blue D above a grid-based recording studio."></a>
+    <p>The D holds a command prompt that also reads as a play control. Repeat the mark across frames to show how a series of commands becomes a recording.</p>
+    <b>Space Grotesk + Space Mono</b>
+    <div class="palette"><code style="--color:#1010EB">#1010EB</code><code style="--color:#171717">#171717</code><code style="--color:#FFFFFF">#FFFFFF</code><code style="--color:#EFF600">#EFF600</code></div>
+  </article>
+</main>
+<footer><span>Select any board to open the full image. Typefaces and color values are proposals.</span><a href="prompts.md">Image generation prompts</a></footer>
+</html>

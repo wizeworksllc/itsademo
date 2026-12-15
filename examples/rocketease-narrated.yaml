@@ -1,0 +1,77 @@
+# Sign in with itsademo login https://app.rocketease.com/ before recording with --profile.
+name: RocketEase · From connected accounts to top posts
+viewport: { width: 1920, height: 1080 }
+timeout: 30000
+voice: af_heart
+captions: burn
+scenes:
+  - name: Find LinkedIn accounts
+    steps:
+      - action: navigate
+        url: https://app.rocketease.com/
+        startLink: { css: '[data-theme="rke-dark"] a[href$="/accounts"]:visible' }
+        startWhen: { css: 'input[aria-label="Search accounts"]' }
+      - action: pause
+        duration: 450
+      - action: narrate
+        text: Start in Connected accounts to see which profiles are active.
+      - action: narrate
+        text: Search for LinkedIn to find the company page and member profile.
+        wait: false
+      - action: type
+        target: { css: 'input[aria-label="Search accounts"]' }
+        text: LinkedIn
+        delay: 135
+      - action: assert
+        target: { css: 'li:has-text("LinkedIn Page")' }
+      - action: highlight
+        target: { css: 'li:has-text("LinkedIn Page")' }
+        duration: 2100
+  - name: Review the whole workspace
+    steps:
+      - action: narrate
+        text: Open Analytics to compare performance across all channels.
+        wait: false
+      - action: click
+        target: { css: '[data-theme="rke-dark"] a[href$="/analytics"]:visible' }
+      - action: assert
+        target: { label: Date range }
+      - action: highlight
+        target: { label: Channel }
+        duration: 1800
+      - action: narrate
+        text: Choose the last 90 days to see the longer trend.
+        wait: false
+      - action: select
+        target: { label: Date range }
+        label: Last 90 days
+      - action: assert
+        target: { css: 'select[aria-label="Date range"]:has(option[value="90d"]:checked)' }
+      - action: pause
+        duration: 750
+      - action: highlight
+        target: { label: Date range }
+        duration: 1600
+  - name: Compare top posts
+    steps:
+      - action: scroll
+        target: { role: heading, name: Top posts }
+      - action: pause
+        duration: 400
+      - action: narrate
+        text: Top posts shows which updates earned the most engagement.
+        wait: false
+      - action: highlight
+        target: { css: 'section[aria-label="Top posts"]' }
+        label: Top posts
+        duration: 2700
+      - action: narrate
+        text: Switch to reach to see which posts reached the most people.
+        wait: false
+      - action: select
+        target: { label: Rank top posts by }
+        label: By reach
+      - action: assert
+        target: { css: 'select[aria-label="Rank top posts by"]:has(option[value="reach"]:checked)' }
+      - action: pause
+        duration: 1000

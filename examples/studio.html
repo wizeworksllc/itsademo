@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Projects · ItsaDemo!</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}
+:root{font:16px "Segoe UI",Arial,sans-serif;color:#202124;--red:#d92d32;--line:#e1e2e6}
+body,h1,h2,h3,p{margin:0}
+body{background:#f8f8f9}
+[hidden]{display:none!important}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:white;border:1px solid #d8dade;font-weight:600;padding:12px 19px;border-radius:9px;transition:background .15s}
+button:hover{background:#f3f4f6}
+.primary{background:var(--red);color:white;border-color:transparent;box-shadow:0 2px 3px #64000e14}
+.primary:hover{background:#bc1b23}
+header,.row,footer{display:flex;align-items:center;justify-content:space-between}
+header{height:80px;background:white;padding:0 5%;border-bottom:1px solid var(--line)}
+header img{display:block;width:166px}
+.team{display:flex;align-items:center;gap:14px;font-weight:600;font-size:15px}
+.avatar{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#242529;color:white;font-size:13px}
+main{width:min(1160px,90%);margin:7vh auto}
+h1{font-size:42px;letter-spacing:-1.6px;line-height:1.2}
+p,small{color:#656972;line-height:1.6}
+h1+p,h2+p{margin-top:8px}
+h2{font-size:28px;letter-spacing:-.9px}
+.tabs{margin:42px 0 26px;border-bottom:1px solid var(--line);display:flex;gap:32px;align-items:center;color:#6a6d76;font-weight:600}
+.tabs span{padding:0 2px 16px}
+.tabs span:first-child{color:var(--red);border-bottom:3px solid}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+article{border-radius:15px;overflow:hidden;background:white;box-shadow:0 1px 4px #2021240c;border:1px solid var(--line)}
+.art{position:relative;overflow:hidden;aspect-ratio:16/9;isolation:isolate;display:flex;flex-direction:column;justify-content:center;padding:9%;background:#201f24;color:white;container-type:inline-size}
+.art:before,.art:after{content:"";position:absolute;z-index:-1;inset:-35% -46% -35% 46%;border-radius:50%;background:repeating-radial-gradient(circle,#ff5752 0 7%,#d92d32 7.3% 10%,#a21321 10.3% 13%)}
+.art:after{inset:0;background:linear-gradient(90deg,#19191f 5%,transparent 96%);border-radius:0}
+.art b{font-size:11cqw;line-height:1.04;letter-spacing:-.045em;max-width:84%;overflow-wrap:anywhere}
+.art em{font:600 3.3cqw "Segoe UI",sans-serif;text-transform:uppercase;letter-spacing:.18em;margin-bottom:5%}
+.art time{position:absolute;bottom:6%;right:4%;font-size:13px;background:#121316da;padding:3px 8px;border-radius:5px}
+.lilac{background:#e5dfff;color:#201639}
+.lilac:before{background:repeating-linear-gradient(115deg,#bfabff 0 7%,#7152d0 7.2% 12%,#422690 12.3% 13%);inset:0 -40% -80% 42%;transform:rotate(-14deg);border-radius:36%}
+.lilac:after{background:linear-gradient(90deg,#e5dfff 20%,transparent 80%)}
+.lilac time{color:white}
+.amber{background:#ffcd7b;color:#2b1a13}
+.amber:before{inset:-35% -35% -10% 45%;background:repeating-radial-gradient(ellipse at bottom,#ffd16d 0 13%,#fe843f 13.3% 20%,#de4c23 20.2% 27%);transform:rotate(36deg)}
+.amber:after{background:linear-gradient(85deg,#ffd37b 10%,transparent 94%)}
+.amber time{color:white}
+footer{padding:19px}
+footer strong{font-size:18px;letter-spacing:-.4px}
+footer small{display:block;margin-top:5px}
+footer span{color:#1a7348;background:#e5f6ed;border-radius:20px;padding:5px 10px;font-weight:600;font-size:13px}
+#shade{position:fixed;inset:0;display:grid;place-items:center;background:#15142166;backdrop-filter:blur(4px)}
+form{width:min(540px,95vw);padding:34px;background:white;border-radius:18px;box-shadow:0 30px 80px #17132140}
+label,.label{display:block;margin:24px 0 9px;font-size:15px;font-weight:600}
+input{padding:13px;border:1px solid #cecfd3;border-radius:8px;width:100%}
+input:focus{outline:3px solid #d92d3218;border-color:var(--red)}
+.choices{display:flex;gap:14px}
+.choices button{width:50%;text-align:left;padding:12px}
+.choices button[aria-pressed=true]{border-color:var(--red);outline:1px solid var(--red);color:var(--red);background:#fff7f7}
+.choices i{display:block;height:70px;border-radius:5px;margin-bottom:10px;background:radial-gradient(#c6c8cd 1px,#f4f5f7 1px) 0 0/10px 10px}
+.choices button+button i{background:linear-gradient(120deg,#24242c 40%,#d92d32 40% 60%,#f4605c 60% 80%,#f99991 80%)}
+form .row{justify-content:flex-end;margin-top:32px;gap:10px}
+#editor{margin:4vh auto}
+#stage{display:grid;grid-template-columns:260px 1fr;margin-top:30px;gap:32px}
+#stage aside{background:white;padding:22px;border:1px solid var(--line);border-radius:14px}
+#stage aside strong{display:block;margin:0 0 20px 8px}
+#stage aside div{padding:14px 12px;margin-bottom:6px;font-weight:600}
+#stage aside div:first-of-type{background:#fee8e8;color:var(--red);border-radius:8px}
+#stage .art{border-radius:12px}
+#stage .art em{font-size:2cqw}
+#stage .art b{font-size:10cqw}
+body.preview{background:#111216}
+.preview header,.preview #stage aside,.preview #editor h1{display:none}
+.preview #editor{margin:0 auto;color:white;width:min(94vw,145vh)}
+.preview #editor>.row{height:9vh}
+.preview button{background:#292a2e;border-color:#555}
+.preview #stage{display:block;margin:0}
+@media(max-width:850px){.grid{grid-template-columns:1fr 1fr}#stage{grid-template-columns:1fr}}
+</style>
+<header><img alt="ItsaDemo!" src="../images/logo-full.png"><div class="team">WizeWorks <span class="avatar">BK</span></div></header>
+<main id="library">
+  <div class="row"><div><h1>Projects</h1><p>WizeWorks workspace</p></div><button id="add" class="primary" aria-label="New project">＋ &nbsp;New project</button></div>
+  <div class="tabs"><span>All projects &nbsp; 3</span><span>Recently edited</span></div>
+  <div class="grid">
+    <article><div class="art"><em>Overview</em><b>Meet the<br>studio.</b><time>02:18</time></div><footer><div><strong>Studio overview</strong><small>Edited 12 minutes ago</small></div><span>Ready</span></footer></article>
+    <article><div class="art lilac"><em>Getting started</em><b>First<br>steps.</b><time>01:46</time></div><footer><div><strong>New client guide</strong><small>Edited yesterday</small></div><span>Ready</span></footer></article>
+    <article><div class="art amber"><em>Release notes</em><b>What's<br>new.</b><time>03:04</time></div><footer><div><strong>Feature highlights</strong><small>Edited 3 days ago</small></div><span>Ready</span></footer></article>
+  </div>
+</main>
+<div id="shade" hidden>
+  <form><h2>New project</h2><p>Choose a starting point for your demo.</p>
+    <label for="title">Project name</label><input id="title" placeholder="Name your project" required maxlength="32">
+    <div class="label">Template</div>
+    <div class="choices"><button type="button" aria-pressed="true"><i></i>Blank</button><button type="button" aria-pressed="false"><i></i>Product tour</button></div>
+    <div class="row"><button type="button" id="cancel">Cancel</button><button class="primary">Create project</button></div>
+  </form>
+</div>
+<main id="editor" hidden>
+  <div class="row"><h1></h1><span hidden id="count"></span><button id="preview" class="primary">Preview</button></div>
+  <div id="stage"><aside><strong>Scenes</strong></aside><div class="art"><em>Product tour</em><b></b></div></div>
+</main>
+<script>
+const find = selector => document.querySelector(selector);
+const choices = [...document.querySelectorAll('.choices button')];
+find('#add').onclick = () => find('#shade').hidden = false;
+find('#cancel').onclick = () => find('#shade').hidden = true;
+for (const item of choices) item.onclick = () => {
+  for (const option of choices) option.setAttribute('aria-pressed', String(option === item));
+};
+find('form').onsubmit = event => {
+  event.preventDefault();
+  find('#shade').hidden = find('#library').hidden = true;
+  find('#editor').hidden = false;
+  find('#editor h1').textContent = find('#stage b').textContent = find('#title').value;
+  const tour = choices[1].getAttribute('aria-pressed') === 'true';
+  const scenes = tour ? ['Introduction','Walkthrough','Wrap up'] : ['Introduction'];
+  find('#stage em').textContent = tour ? 'Product tour' : 'Introduction';
+  find('#count').textContent = 'Scene 1 of ' + scenes.length;
+  scenes.forEach((scene,i) => {
+    const row = document.createElement('div');
+    row.textContent = '0' + (i+1) + '　' + scene;
+    find('aside').append(row);
+  });
+};
+find('#preview').onclick = () => {
+  const on = document.body.classList.toggle('preview');
+  find('#count').hidden = !on;
+  find('#preview').textContent = on ? 'Close preview' : 'Preview';
+  find('#stage b').setAttribute('role', on ? 'heading' : 'presentation');
+};
+</script>
+</html>

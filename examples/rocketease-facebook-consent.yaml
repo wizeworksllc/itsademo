@@ -1,0 +1,27 @@
+# Opens a real Meta connection attempt. Sign in by hand while capture is paused.
+# Stop at permissions. Never approve access for this recording.
+name: RocketEase · Review Facebook permissions
+viewport: { width: 1600, height: 900 }
+timeout: 30000
+steps:
+  - action: navigate
+    url: https://app.rocketease.com/
+    startLink: { css: '[data-theme="rke-dark"] a[href$="/accounts"]:visible' }
+    startWhen: { css: 'input[aria-label="Search accounts"]' }
+  - action: pause
+    duration: 1200
+  - action: click
+    target: { role: button, name: Connect account }
+  - action: pause
+    duration: 1000
+  - action: privateSignIn
+    target:
+      within: { role: menu, name: Connect account }
+      text: Meta (Facebook & Instagram)
+    origin: https://www.facebook.com
+    callbackPath: /api/connect/meta/callback
+    # Hold a confirmed frame without requiring Facebook to remain open for six seconds.
+    capture: still
+    # Match consent language, never a sign-in button or a generic Continue.
+    readyWhen: { css: ':text-matches("edit (previous settings|access|what you allow)|choose what you allow|review (the )?(permissions|access)|requesting access|wants (to )?access|would like to|permissions requested|previously linked|select (the )?(pages|businesses)|opt (in|into) (all|current)|use with RocketEase|(connect|reconnect|allow) .{0,60}RocketEase|RocketEase.{0,70}(access|permission|connect|receive|request)", "i")' }
+    duration: 6000

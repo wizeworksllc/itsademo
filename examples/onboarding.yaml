@@ -1,0 +1,45 @@
+name: Create a product tour
+viewport: { width: 1440, height: 810 }
+timeout: 10000
+scenes:
+  - name: Open the project library
+    steps:
+      - action: navigate
+        url: ./studio.html
+      - action: assert
+        target: { role: heading, name: Projects }
+      - action: pause
+        duration: 1400
+
+  - name: Name the project
+    steps:
+      - action: click
+        target: { role: button, name: New project }
+      - action: type
+        target: { label: Project name }
+        text: Workspace tour
+        delay: 93
+
+  - name: Choose a template
+    steps:
+      - action: click
+        target: { role: button, name: Product tour }
+      - action: pause
+        duration: 650
+      - action: click
+        target: { role: button, name: Create project }
+      - action: assert
+        target: { role: heading, name: Workspace tour }
+      - action: pause
+        duration: 1200
+
+  - name: Review the opening scene
+    steps:
+      - action: click
+        target: { role: button, name: Preview }
+      - action: assert
+        target: { role: heading, name: Workspace tour }
+      - action: assert
+        target: { text: Scene 1 of 3 }
+      - action: pause
+        duration: 1800

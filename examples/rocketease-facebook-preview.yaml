@@ -1,0 +1,24 @@
+# Starts a logged Meta connection attempt. Stops before credentials or consent.
+name: RocketEase · Facebook sign-in preview
+viewport: { width: 1600, height: 900 }
+timeout: 20000
+steps:
+  - action: navigate
+    url: https://app.rocketease.com/
+    startLink: { css: '[data-theme="rke-dark"] a[href$="/accounts"]:visible' }
+    startWhen: { css: 'input[aria-label="Search accounts"]' }
+  - action: pause
+    duration: 1200
+  - action: click
+    target: { role: button, name: Connect account }
+  - action: pause
+    duration: 1000
+  - action: previewSignIn
+    target:
+      within: { role: menu, name: Connect account }
+      text: Meta (Facebook & Instagram)
+    origin: https://www.facebook.com
+    callbackPath: /api/connect/meta/callback
+    # Fixed 1600x900 page capture. Cover the QR code and temporary login code.
+    maskRegion: { x: 310, y: 188, width: 334, height: 460 }
+    duration: 4000

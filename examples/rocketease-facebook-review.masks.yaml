@@ -1,0 +1,24 @@
+# Specific to the verified 10.2-second cut. A new take needs its own frame boundaries.
+width: 1600
+height: 900
+frames: 306
+sha256: 6171cb1284d3d06ffd7d20fedb508b289908c0e4a5d6edf40721251a3cc37da5
+ranges:
+  # Workspace switcher, operator profile and social account identifiers.
+  - first: 0
+    last: 125
+    boxes:
+      - { x: 20, y: 60, width: 174, height: 34, color: "#383C43" }
+      - { x: 12, y: 846, width: 174, height: 36, color: "#383C43" }
+      - { x: 354, y: 358, width: 146, height: 18 }
+      - { x: 354, y: 426, width: 122, height: 20 }
+      - { x: 354, y: 496, width: 122, height: 20 }
+      - { x: 354, y: 566, width: 122, height: 20 }
+  # Profile images, name in the header, confirmation and account switch prompt.
+  - first: 126
+    last: 305
+    boxes:
+      - { x: 1368, y: 6, width: 96, height: 30, color: "#727982" }
+      - { x: 978, y: 82, width: 32, height: 32 }
+      - { x: 664, y: 152, width: 148, height: 22 }
+      - { x: 588, y: 316, width: 112, height: 18 }

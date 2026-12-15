@@ -1,0 +1,63 @@
+# RocketEase review ledger
+
+**As of December 14, 2026.** Target [app.rocketease.com](https://app.rocketease.com/) · WizeLens workspace · WizeWorks business channels. This is a record of what the pilot demonstrated. A recorded scope caption does not prove a grant or a successful API operation.
+
+The supplied [app review checklist](../../rocketease/docs/app-review-demo.md) and [Google shot list](../../rocketease/docs/provider-apps.md#demo-video--the-shot-list) live in the sibling source tree. They describe desired evidence. Use current operator approval for live changes and current UI state for account availability. [The review guide](../review/README.md) includes links to relevant RocketEase code.
+
+## Deliverables
+
+Open the [offline player](../recordings/review/index.html) for exact chapter jumps or use the [five-file ZIP](../recordings/review/RocketEase-review-drafts.zip). All cuts are internal drafts, silent H.264 at 1920 × 1080, 30 fps with English captions. No provider review has been submitted.
+
+| Network | File and length | Covered | Missing or incomplete |
+| --- | --- | --- | --- |
+| LinkedIn | [01](../recordings/review/01-LinkedIn.mp4) · 1:53 | Page selection, sync, publication, public comment, report and Inbox reply | RocketEase sign-in and a separate LinkedIn permission list |
+| TikTok | [02](../recordings/review/02-TikTok.mp4) · 2:06 | Picker still, creator, settings, private publication and draft receipts | Sign-in, consent, both phone shots and provider-backed list or link evidence |
+| Google | [03](../recordings/review/03-Google.mp4) · 2:13 | Web sign-in return, provider warning, YouTube consent, channel, upload and public reply | Separate web-client consent, test identity reconciliation, populated metrics, Business Profile and GA4 |
+| Meta | [04](../recordings/review/04-Meta.mp4) · 3:04 | Page selection, both channels healthy, publishing, public replies and reports | Sign-in, consent, Instagram selection, messaging, ads and live webhook evidence |
+
+## LinkedIn
+
+The operator went from LinkedIn phone verification directly to the WizeLens account picker. The recording omits verification and masks personal identity and other Pages. WizeWorks subsequently showed healthy. The publishing segment predates this supervised pass.
+
+- [Original Page update](https://www.linkedin.com/feed/update/urn:li:share:7538393792874258432). A separate public comment was posted as the Page. Inbox showed it after about 11 minutes. One reply from RocketEase was marked Sent and verified in the signed-in LinkedIn thread. Signed-out playback showed the top-level comment only.
+- The follow-up grayscale video was 40,010 bytes and LinkedIn required 75 KB. Leave the failed destination alone. A [corrected text-only update](https://www.linkedin.com/feed/update/urn:li:share:7538397464114999296) was published. Its first comment was not verified.
+- Existing footage covers actions associated with `rw_organization_admin`, `w_organization_social`, `r_organization_social`, `r_organization_social_feed` and `w_organization_social_feed`. For a final consent pass, use a suitable authorized Page administrator who sees the real permission list.
+
+## TikTok
+
+The provider returned automatically. Only 23 frames showed the WizeWorks picker, so the edit explicitly labels a held frame as a still. A subsequent account check showed healthy. No separate permissions screen was observed.
+
+The first video is an **Only me** direct publication. A different test was **sent to drafts**. Leave that draft unpublished. The user deferred both phone shots. When resumed, record only the relevant creator notification and private color-chart post. A filtered RocketEase Posts list alone does not demonstrate `video.list`. The draft also addresses `user.info.basic`, `user.info.profile`, `user.info.stats`, `video.publish` and `video.upload`.
+
+## Google and YouTube
+
+The first two local takes lasted approximately 10.2 and 13.3 seconds. The successful source is `google-supervised-1797309103544.mp4`, 52.1 seconds. Its masked segments are used in the Google edit. Raw takes contain private details and must stay local.
+
+| Time | What the cut shows |
+| --- | --- |
+| 0:00–0:13 | Sign-in entry, masked account chooser and return to WizeLens. The entry comes from the separate login shot. A distinct `rocketease-web` consent screen remains unverified. |
+| 0:13–0:36 | YouTube selection through `rocketease-providers`, WizeWorks brand account, Google warning, permission checks, Continue, account picker and sync. The warning, decision and return are continuous. |
+| 0:36–1:07 | Healthy channel, title, attached playback clip, publication and receipt. |
+| 1:07–1:44 | Exact Inbox thread, reply, Sent and signed-out YouTube evidence. |
+| 1:44–2:00 | WizeWorks report through the upload date, with no metrics. |
+| 2:00–end | Business Profile menu and GA4 setup previews only. |
+
+The sign-in identity differed from the originally designated Google test user. The user explicitly accepted a masked WizeWorks take. Confirm test account eligibility before submitting. The permissions shown cover `youtube.readonly`, `youtube.upload`, `youtube.force-ssl` and `yt-analytics.readonly`.
+
+The user explicitly approved public upload and the business comment test despite possible subscriber notifications. [Video UKak9WRYetc](https://www.youtube.com/watch?v=UKak9WRYetc) is the single published 12-second test. The account switcher initially had a different channel active. The dedicated profile was switched to **@wizeworks** and verified before commenting. One new business comment and one RocketEase reply were confirmed publicly. Do not publish another copy.
+
+A manual Analytics refresh cleared YouTube from the degraded list. A custom period through December 14 still showed no metrics. Recheck with a date range that includes the upload. Show populated results when available. The deployment exposes Business Profile and GA4 setup. Business Profile quota and location availability remain unknown. The live GA4 form requires a numeric property ID before authorization. Capture `business.manage` and `analytics.readonly` when the user can supply the corresponding demo resources. An eventual unlisted review upload is a separate decision.
+
+## Meta
+
+- Facebook began with a pending connection and **all 18 choices checked**. The user approved exactly the WizeWorks Page. The recorder cleared every choice and verified a single submitted value. The existing Instagram business account stayed healthy. No ad account was connected.
+- [Facebook post and thread](https://www.facebook.com/122118715563400189/posts/122138549931400189). The original receipt and the Inbox permalink shared the same post ID. The Page comment and one public reply were confirmed signed in. Signed-out Facebook reported unavailable content.
+- A fresh filtered Inbox first displayed the comment 11 minutes into monitoring. The untouched tab remained empty 75 seconds later. That observation establishes a stale open view for this test. It cannot identify webhook versus polling delivery. Confirm the event receipt, worker processing and open-tab update separately using an approved inbound test.
+- [Instagram color Reel](https://www.instagram.com/reel/Dg8tNNbhq8p/) demonstrates publishing. The [grayscale Reel](https://www.instagram.com/reel/Dg8uYMuK-pU/) is a separate comment test. Its platform-specific comment reached Inbox. One reply was marked Sent. Signed-out Instagram showed the original comment only.
+- The checklist heading says 24 permissions, while the listed steps and local connector identify 16 distinct names. Reconcile the review request before submission. No DMs were sent and no ad spend was made. A separate reviewer login, test conversations, ad account and paid confirmation require further coordination.
+
+## Live operation safeguards
+
+The completed work is evidence, not a queue of tasks. The user authorized clearly labeled public tests on the linked business accounts and replies on new test posts. Leave personal profiles, unrelated conversations, existing DMs, TikTok drafts and paid ads alone. Consent decisions remain with the operator.
+
+Before any separately authorized new test, verify the workspace, role, account handle, selected destinations, content, file, visibility and notification settings. Reopen the saved draft. Require the exact test post identifier and comment text before replying. After an ambiguous timeout, inspect receipts and the external thread before considering another action. The local scripts and lock files are explained in [editing and delivery](EDITING.md).

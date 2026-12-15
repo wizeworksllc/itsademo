@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <title>ItsaDemo!</title>
+  <style>@media (prefers-color-scheme: dark) { path { fill: #AD99FF } }</style>
+  <path fill="#5B35ED" fill-rule="evenodd" d="M2 3 A2 2 0 0 1 5 1.268 L13.66 6.268 A2 2 0 0 1 13.66 9.732 L10.35 11.644 8.65 8.7 11 8.23 4 3.42 4.666 11.887 6.248 10.087 7.948 13.031 5 14.732 A2 2 0 0 1 2 13 Z"/>
+</svg>

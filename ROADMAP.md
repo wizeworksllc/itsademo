@@ -1,0 +1,35 @@
+# ItsaDemo! roadmap
+
+## Now — scripted recording
+
+The CLI records YAML or JSON scenarios as MP4s. The [RocketEase tour](examples/rocketease-narrated.yaml) uses a dedicated Chrome profile, local speech, synchronized captions, cursor movement and highlights. Page capture follows scripted popups. On Windows, single-window capture includes the real address bar.
+
+The [cinematic example](examples/rocketease-cinematic.yaml) adds optional title and closing cards, target-based close-ups, scene transitions and a dedicated caption area.
+
+Windows capture shows [scripted popups](examples/popup-test.yaml) over the opener and follows the return. A terminal [sign-in preview](examples/rocketease-facebook-preview.yaml) handles a redirect or popup and can mask a fixed region before the provider frame reaches the encoder.
+
+[Private sign-in](examples/rocketease-facebook-consent.yaml) pauses before the provider opens. The operator confirms the permission screen in a separate tab before the recorder can capture it. If the provider skips permissions, the recorder blocks the configured return and offers to [save the app footage separately](README.md#when-the-provider-skips-permissions).
+
+[Brand profiles](README.md#reuse-a-brand-across-tours) let the same scenario use different logos, colors, typography, narration voices and closing cards. The CLI includes ItsaDemo! and RocketEase profiles.
+
+[Video masking](README.md#mask-an-existing-recording) exports a silent copy with opaque boxes over selected frame ranges. The [RocketEase example](examples/rocketease-facebook-review.masks.yaml) covers account identifiers in the workspace and Facebook screens.
+
+## Next — app review workflows
+
+The [RocketEase pilot](review/README.md) exercised Chrome window capture, duplicate channel names, local media uploads, scope captions and delivery receipts on LinkedIn, TikTok, Facebook, Instagram and YouTube. The Google draft includes YouTube consent, upload and replies. Business Profile and GA4 still have setup previews. See the [handoff](docs/HANDOFF.md) before continuing.
+
+- Use a dedicated demo workspace and check which account names, posts and metrics are safe to share in submission recordings.
+- Test authorization and return with a dedicated test account and explicit permission to connect it. Verify whether each review requires the child window's own address bar.
+- Add run evidence and batch recording for the submission backlog.
+
+## Later — live broadcasting
+
+**Status** — Parked for discovery. No live destinations or publishing in the CLI milestone.
+
+**Use case** — A presenter runs a rehearsed product tour for a launch, webinar, or training session. The presenter needs to see the next scene, pause automation, and take control when a step fails.
+
+**What to reuse** — Scenario files, scene order, browser actions, and assertions. A live run needs a separate broadcast output and presenter controls. A failed recording can be discarded. A live failure needs to cut to a safe holding screen immediately.
+
+**First experiment** — Rehearse a three-scene run locally with preview and program views, a hold control, and manual recovery from a missing target. Test this without sending anything off the machine. Only then evaluate microphone mixing, streaming destinations, and audience analytics.
+
+[Control room concept](images/sample%20mockups/ItsaDemo%21%20Broadcast%20Control%20Room-4.png)

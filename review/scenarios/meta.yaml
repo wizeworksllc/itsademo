@@ -1,0 +1,103 @@
+name: Meta · Instagram business account
+viewport:
+  width: 1920
+  height: 1080
+timeout: 20000
+embedded: false
+voice: false
+zoom: false
+captions: burn
+scenes:
+  - name: Connected accounts
+    steps:
+      - action: navigate
+        url: https://app.rocketease.com/
+        startLink:
+          css: '[data-theme="rke-dark"] a[href$="/accounts"]:visible'
+        startWhen:
+          label: Search accounts
+      - action: pause
+        duration: 600
+      - action: caption
+        text: Meta · WizeLens connected accounts
+        duration: 3500
+        wait: false
+      - action: click
+        target:
+          role: button
+          name: Connect account
+      - action: hover
+        target:
+          text: Meta (Facebook & Instagram)
+          within:
+            role: menu
+            name: Connect account
+      - action: pause
+        duration: 1300
+      - action: press
+        key: Escape
+      - action: pause
+        duration: 400
+      - action: caption
+        text: instagram_basic · Review the connected Instagram business account.
+        duration: 3800
+        wait: false
+      - action: highlight
+        target:
+          css: li:has(:text-is("Instagram Business account")):visible
+        duration: 2500
+      - action: pause
+        duration: 800
+  - name: Channel analytics
+    steps:
+      - action: click
+        target:
+          css: '[data-theme="rke-dark"] a[href$="/analytics"]:visible'
+      - action: assert
+        target:
+          label: Channel
+      - action: pause
+        duration: 500
+      - action: caption
+        text: Filter Analytics to the Instagram account.
+        duration: 3900
+        wait: false
+      - action: select
+        target:
+          label: Channel
+        label: wizeworks
+        occurrence: 2
+      - action: assert
+        target:
+          css: section[aria-label="Audience growth"]:has-text("Instagram")
+      - action: pause
+        duration: 1100
+      - action: caption
+        text: instagram_manage_insights · Review Instagram audience growth.
+        duration: 4900
+        wait: false
+      - action: scroll
+        target:
+          css: section[aria-label="Audience growth"]
+      - action: pause
+        duration: 500
+      - action: highlight
+        target:
+          css: section[aria-label="Audience growth"]
+        duration: 2700
+      - action: pause
+        duration: 900
+      - action: caption
+        text: instagram_manage_insights · Compare top posts.
+        duration: 3900
+        wait: false
+      - action: scroll
+        target:
+          css: section[aria-label="Top posts"]
+      - action: assert
+        target:
+          css: section[aria-label="Top posts"] tbody tr:first-child a
+      - action: pause
+        duration: 3300
+      - action: pause
+        duration: 500

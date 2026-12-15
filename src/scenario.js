@@ -1,0 +1,211 @@
+import { readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parse } from 'yaml';
+import { loadBrand } from './brand.js';
+
+const actions = {
+  navigate: ['url', 'startLink', 'startWhen', 'startTimeout'],
+  click: ['target', 'popup'],
+  previewSignIn: ['target', 'origin', 'duration', 'callbackPath', 'maskRegion'],
+  privateSignIn: ['target', 'origin', 'readyWhen', 'duration', 'callbackPath', 'maskRegion', 'capture'],
+  hover: ['target'],
+  scroll: ['target'],
+  highlight: ['target', 'label', 'duration'],
+  focus: ['target', 'zoom', 'duration'],
+  wide: ['duration'],
+  narrate: ['text', 'say', 'wait', 'duration'],
+  caption: ['text', 'duration', 'wait'],
+  select: ['target', 'label', 'showMenu', 'occurrence'],
+  upload: ['target', 'file'],
+  type: ['target', 'text', 'delay'],
+  fill: ['target', 'text'],
+  press: ['key'],
+  waitFor: ['target', 'state'],
+  assert: ['target', 'state'],
+  pause: ['duration'],
+  manual: ['message'],
+  return: [],
+};
+
+function check(ok, message) {
+  if (!ok) throw new Error(message);
+}
+
+function fields(value, allowed, where) {
+  check(value && typeof value === 'object' && !Array.isArray(value), where + ' must be a mapping');
+  for (const key of Object.keys(value)) {
+    check(allowed.includes(key), where + ': unexpected field ' + key);
+  }
+}
+
+function string(value, where) {
+  check(typeof value === 'string' && value.trim().length, where + ' needs a nonempty string');
+}
+
+function integer(value, min, max, where) {
+  check(Number.isInteger(value) && value >= min && value <= max,
+    where + ' must be an integer from ' + min + ' to ' + max);
+}
+
+function target(value, where, allowScope = true) {
+  const kinds = ['role', 'label', 'text', 'testId', 'css'];
+  fields(value, [...kinds, 'name', ...(allowScope ? ['within'] : [])], where);
+  check(kinds.filter(k => k in value).length === 1, where + ' requires one of ' + kinds.join(', '));
+  for (const [key, val] of Object.entries(value)) {
+    if (key === 'within') target(val, where + '.within', false);
+    else string(val, where + '.' + key);
+  }
+  check(!('name' in value) || 'role' in value, where + '.name requires a role');
+}
+
+export const switches = ['embedded', 'zoom', 'voice', 'captions', 'highlights'];
+
+function validatePresentation(value) {
+  fields(value, ['title', 'subtitle', 'outro', 'transition'], 'presentation');
+  for (const key of ['title', 'subtitle', 'outro']) {
+    if (key in value) {
+      string(value[key], 'presentation.' + key);
+      check(value[key].length <= 70, 'presentation.' + key + ' exceeds 70 characters');
+    }
+  }
+  check(['cut', 'wipe', 'fade'].includes(value.transition ?? 'cut'), 'Expected cut, wipe or fade');
+}
+
+export async function loadScenario(file, overrides = {}) {
+  const raw = await readFile(file, 'utf8');
+  const spec = file.endsWith('.json') ? JSON.parse(raw) : parse(raw, { maxAliasCount: 0 });
+  fields(spec, ['name', 'viewport', 'timeout', 'scenes', 'steps', 'presentation', 'brand', ...switches], 'scenario');
+  const brand = await loadBrand(file, spec.brand, overrides.brand);
+  if ('presentation' in brand) validatePresentation(brand.presentation);
+  if ('presentation' in spec) validatePresentation(spec.presentation);
+  const presentation = brand.presentation || spec.presentation ? { ...brand.presentation, ...spec.presentation } : undefined;
+  check(!presentation?.subtitle || presentation.title, 'A subtitle requires a title');
+  for (const key of ['embedded', 'zoom', 'highlights']) {
+    if (key in spec) check(typeof spec[key] === 'boolean', key + ' must be boolean');
+  }
+  const embedded = overrides.embedded ?? spec.embedded ?? Boolean(presentation || spec.brand || overrides.brand);
+  const zoom = overrides.zoom ?? spec.zoom ?? true;
+  const highlights = overrides.highlights ?? spec.highlights ?? true;
+  if ('voice' in spec && typeof spec.voice !== 'boolean') string(spec.voice, 'voice');
+  const voiceName = typeof spec.voice === 'string' && spec.voice !== 'off' ? spec.voice : brand.voice;
+  const voice = (overrides.voice ?? (spec.voice !== false && spec.voice !== 'off')) ? voiceName : false;
+  if ('captions' in spec) check([true, false, 'burn', 'track', 'off'].includes(spec.captions),
+    'captions must be true, false, burn, track or off');
+  const captions = (overrides.captions ?? (spec.captions !== false && spec.captions !== 'off'))
+    ? (spec.captions === 'track' ? 'track' : 'burn') : 'off';
+  string(spec.name, 'name');
+  const viewport = spec.viewport === undefined ? { width: 1280, height: 720 } : spec.viewport;
+  fields(viewport, ['width', 'height'], 'viewport');
+  for (const key of ['width', 'height']) {
+    integer(viewport[key], 240, 3840, 'viewport.' + key);
+    check(viewport[key] % 2 === 0, 'H.264 requires even viewport dimensions');
+  }
+  const timeout = spec.timeout === undefined ? 15000 : spec.timeout;
+  integer(timeout, 100, 300000, 'timeout');
+  check(('scenes' in spec) !== ('steps' in spec), 'Supply either scenes or steps');
+  const scenes = 'steps' in spec ? [{ name: spec.name, steps: spec.steps }] : spec.scenes;
+  check(Array.isArray(scenes) && scenes.length, 'Expected at least one scene');
+  const base = pathToFileURL(resolve(dirname(file)) + '/');
+  let depth = 0;
+  const steps = [];
+  for (const [index, scene] of scenes.entries()) {
+    fields(scene, ['name', 'steps'], 'scene ' + (index + 1));
+    string(scene.name, 'scene name');
+    check(Array.isArray(scene.steps) && scene.steps.length, scene.name + ' needs steps');
+    for (const [i, step] of scene.steps.entries()) {
+      const where = scene.name + ', step ' + (i + 1);
+      const action = step?.action;
+      check(typeof action === 'string' && Object.hasOwn(actions, action), where + ': unknown action ' + action);
+      fields(step, ['action', ...actions[action]], where);
+      if (actions[action].includes('target')) target(step.target, where + '.target');
+      if ('state' in step) check(['visible', 'hidden'].includes(step.state), where + ': invalid state');
+      if (action === 'navigate') {
+        if ('startLink' in step) {
+          check(steps.length === 0 && 'startWhen' in step, where + ': startLink requires startWhen on the first navigation');
+          target(step.startLink, where + '.startLink');
+        }
+        if ('startWhen' in step) {
+          check(steps.length === 0, where + ': startWhen is only valid on the first navigation');
+          target(step.startWhen, where + '.startWhen');
+        }
+        if ('startTimeout' in step) {
+          check('startWhen' in step, where + ': startTimeout requires startWhen');
+          integer(step.startTimeout, 100, 1800000, where + '.startTimeout');
+        }
+        string(step.url, where + '.url');
+        const url = new URL(step.url, base);
+        check(['https:', 'http:', 'file:'].includes(url.protocol), where + ': use an HTTP(S) URL or local file');
+        step.url = url.href;
+      }
+      if (action === 'pause') integer(step.duration, 0, 600000, where + '.duration');
+      if (action === 'previewSignIn' || action === 'privateSignIn') {
+        if (action === 'privateSignIn') {
+          target(step.readyWhen, where + '.readyWhen');
+          if ('capture' in step) check(['live', 'still'].includes(step.capture), where + ': capture must be live or still');
+        }
+        string(step.origin, where + '.origin');
+        const origin = new URL(step.origin);
+        check(origin.protocol === 'https:' && origin.origin === step.origin,
+          where + ': supply an exact HTTPS origin without a path or query');
+        integer(step.duration ??= 3500, 500, 10000, where + '.duration');
+        if ('maskRegion' in step) {
+          const rect = step.maskRegion;
+          fields(rect, ['x','y','width','height'], where + '.maskRegion');
+          for (const key of ['x','y','width','height']) {
+            integer(rect[key], key === 'x' || key === 'y' ? 0 : 1, 3840, where + '.maskRegion.' + key);
+          }
+          check(rect.x + rect.width <= viewport.width && rect.y + rect.height <= viewport.height,
+            where + ': maskRegion must fit inside the viewport');
+        }
+        if ('callbackPath' in step) {
+          check(typeof step.callbackPath === 'string' && /^\/[\w/-]+$/.test(step.callbackPath) &&
+            !step.callbackPath.includes('//'), where + ': invalid callback path');
+        }
+        check(index === scenes.length - 1 && i === scene.steps.length - 1 && !depth,
+          where + ': ' + action + ' must be the final step in the main page');
+      }
+      if (action === 'focus' || action === 'wide') {
+        integer(step.duration ??= 700, 100, 5000, where + '.duration');
+        if ('zoom' in step) check(Number.isFinite(step.zoom) && step.zoom >= 1 && step.zoom <= 3,
+          where + ': zoom must be between 1 and 3');
+      }
+      if (action === 'highlight') {
+        if ('label' in step) string(step.label, where + '.label');
+        integer(step.duration, 250, 60000, where + '.duration');
+      }
+      if (action === 'narrate' || action === 'caption') {
+        string(step.text, where + '.text');
+        if ('say' in step) string(step.say, where + '.say');
+        if ('wait' in step) check(typeof step.wait === 'boolean', where + '.wait must be boolean');
+        check(step.text.length <= 180 && (step.say?.length ?? 0) <= 180, where + ': split lines longer than 180 characters');
+        if (action === 'caption' || 'duration' in step) {
+          integer(step.duration, 250, 60000, where + '.duration');
+        }
+      }
+      if (action === 'type' || action === 'fill') check(typeof step.text === 'string', where + '.text must be a string');
+      if ('delay' in step) integer(step.delay, 0, 1000, where + '.delay');
+      if (action === 'press') string(step.key, where + '.key');
+      if (action === 'select') {
+        string(step.label, where + '.label');
+        if ('occurrence' in step) integer(step.occurrence, 1, 10000, where + '.occurrence');
+        if ('showMenu' in step) check(typeof step.showMenu === 'boolean', where + '.showMenu must be boolean');
+      }
+      if (action === 'upload') {
+        string(step.file, where + '.file');
+        step.file = resolve(dirname(file), step.file);
+      }
+      if (action === 'manual') string(step.message, where + '.message');
+      if ('popup' in step) check(typeof step.popup === 'boolean', where + '.popup must be boolean');
+      if (step.popup) depth++;
+      if (action === 'return') check(depth-- > 0, where + ': no popup to return from');
+      steps.push({ ...step, scene: scene.name, index, number: i + 1 });
+    }
+  }
+  check(steps[0].action === 'navigate', 'Start with a navigate action');
+  const camera = zoom && steps.some(step => ['focus', 'wide'].includes(step.action));
+  const compose = embedded || camera || presentation?.title || presentation?.outro ||
+    ['fade', 'wipe'].includes(presentation?.transition);
+  return { name: spec.name, viewport, timeout, voice, captions, embedded, highlights, zoom, brand,
+    presentation: compose ? presentation ?? {} : undefined, scenes: scenes.length, steps };
+}
