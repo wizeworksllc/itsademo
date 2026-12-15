@@ -11,6 +11,8 @@
 | Separate standard Chrome from automation | Google authentication failed in an automation-controlled window. The operator uses a dedicated standard Chrome profile for real decisions. Automated recordings can reuse the session later. |
 | Keep private checkpoints and real authorization separate | A callback stopped by the scripted guard is an intentional partial flow. A real grant and return must be supervised. |
 | Treat completed production actions as evidence | A video can fail after publication. Verify external state and reuse footage. Never create a second public action merely to reconstruct a missing file. |
+| Review profiles are checklists, not policy | Each built-in profile cites official pages and the date they were read. Machine checks cover only what the script proves. Screen details stay with the operator. |
+| Batches validate everything first and need `--live` for real sites | A batch can repeat irreversible actions. Stop on the first failure by default. |
 | Defer broadcast work | The user wants to preserve the idea. Discovery can follow a reliable recording workflow. See [the roadmap](../ROADMAP.md). |
 
 ## Suggested next engineering work
@@ -19,7 +21,7 @@ These are proposals, not existing commands or committed product requirements.
 
 1. **Exercise native controller transitions.** Build a local Windows fixture with a main window, a small non-recordable widget and a legitimate popup. Verify that the main take continues through the widget, follows the valid popup, returns correctly, pauses on external focus and never automatically resumes after a privacy pause. Test minimization and closure. The supervised stream tests currently cover protocol behavior.
 2. **Select channels by stable identity.** The Analytics control showed multiple entries named WizeWorks. The observed exact-case order after YouTube was TikTok, Facebook, LinkedIn and YouTube. Lowercase labels are distinct. This order can change. The current `occurrence` field counts from 1. Prefer a verified channel identifier or a matching visible network and handle. Fail safely on ambiguity. Do not turn observed positions into permanent business rules.
-3. **Add durable run evidence.** Capture a local manifest of scenario revision, selected destination, step outcomes, output hash, timing and external receipt reference. Exclude tokens, entered credentials and private URLs. Separate planned, submitted, externally confirmed and unknown states. Add an explicit recovery path for ambiguous outcomes before considering batch work.
+3. **Extend run evidence to external outcomes.** Shipped December 14, 2026: a local manifest with scenario hash, settings, step outcomes, timing and output hash, plus batch reports. Still open: an external receipt reference, separate submitted, externally confirmed and unknown states, evidence for supervised takes, and an explicit recovery path for ambiguous outcomes.
 4. **Separate reusable capture from pilot edits.** The offline review script currently knows filenames, mask rectangles and checklist indices. Stable chapter identifiers, a validated edit plan and a preflight for missing sources would reduce manual errors. Keep immutable original footage.
 5. **Make repeatable recordings easier to review.** Consider locally generated contact sheets with masks, accessible captions and a report of changed scenes. Keep unreviewed previews private. Evaluate batch recording first on read-only local fixtures.
 

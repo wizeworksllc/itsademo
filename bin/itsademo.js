@@ -6,14 +6,16 @@ import { constants } from 'node:fs';
 import { loadScenario, switches } from '../src/scenario.js';
 import { PartialRecording, record } from '../src/run.js';
 import { login } from '../src/profile.js';
+import { formatReview } from '../src/review.js';
 
 const help = `ItsaDemo!  ·  Your app. On cue.
 
   itsademo init [directory]                Copy a working project
   itsademo login <https://site>            Open a dedicated Chrome profile for sign-in
   itsademo supervise <https://site>        Open standard Chrome with manual capture controls (Windows)
-  itsademo validate <scenario.yaml>        Check a YAML or JSON script
+  itsademo validate <file.yaml>            Check a script or batch without opening a browser
   itsademo record <scenario.yaml>          Record a browser walkthrough
+  itsademo batch <batch.yaml> [--live]     Record every scenario in a batch, one after another
   itsademo redact <movie.mp4> --masks <file.yaml>  Export a silent masked copy
 
   --out, -o <file.mp4>     Choose a new MP4 filename
@@ -27,7 +29,10 @@ const help = `ItsaDemo!  ·  Your app. On cue.
   --[no-]voice             Generate speech for narration cues
   --[no-]captions          Show or hide narration and standalone captions
   --[no-]highlights        Show or hide callouts and click rings
-  --help, -h               Show usage`;
+  --live                   Allow a batch to open live sites
+  --help, -h               Show usage
+
+  Each recording gets a .run.json evidence file next to the MP4.`;
 
 async function main() {
   const { values, positionals: [command, file, ...extra] } = parseArgs({
@@ -40,6 +45,7 @@ async function main() {
       profile: { type: 'boolean' }, brand: { type: 'string' },
       window: { type: 'boolean' },
       masks: { type: 'string' },
+      live: { type: 'boolean' },
     },
   });
   if (values.help || !command || command === 'help') return console.log(help);
@@ -53,6 +59,21 @@ async function main() {
     return console.log('Saved a silent masked copy without separate subtitle tracks. Review before sharing.\n  ' + out);
   }
   if (values.masks !== undefined) throw new Error('--masks requires redact');
+  if (values.live !== undefined && command !== 'batch') throw new Error('--live requires batch');
+  if (command === 'batch') {
+    if (!file || extra.length || Object.keys(values).some(key => key !== 'live')) {
+      throw new Error('Usage: itsademo batch <batch.yaml> [--live]. Put recording settings in the batch file.');
+    }
+    const { describeBatch, loadBatch, runBatch } = await import('../src/batch.js');
+    const batch = await loadBatch(file);
+    console.log('\n  ItsaDemo!  /  ' + describeBatch(batch).replaceAll('\n', '\n  '));
+    const report = await runBatch(batch, { live: values.live });
+    const { complete, partial, failed } = report.counts;
+    const skipped = report.counts['not-run'];
+    console.log('\n  ' + complete + ' complete · ' + partial + ' partial · ' + failed + ' failed · ' + skipped + ' not run\n  ' + report.reportFile);
+    if (complete !== batch.runs.length) process.exitCode = 1;
+    return;
+  }
   if (command === 'supervise') {
     if (!file || extra.length || Object.keys(values).some(key => key !== 'out')) {
       throw new Error('Usage: itsademo supervise <https://site> [-o clip.mp4]');
@@ -81,25 +102,45 @@ async function main() {
     return;
   }
   if (!file) throw new Error('Supply a scenario file. See --help.');
+  if (command === 'validate') {
+    const { describeBatch, isBatchFile, loadBatch } = await import('../src/batch.js');
+    if (await isBatchFile(file)) {
+      if (Object.keys(values).length) throw new Error('Put recording settings for a batch in the batch file');
+      const batch = await loadBatch(file);
+      console.log(describeBatch(batch));
+      for (const run of batch.runs.filter(run => run.spec.review)) {
+        console.log(formatReview(run.spec.review).replace(/^Review/, String(run.index).padStart(2, '0') + ' Review'));
+      }
+      return;
+    }
+  }
   const spec = await loadScenario(file, values);
   const summary = spec.scenes + (spec.scenes === 1 ? ' scene' : ' scenes') +
     ' · ' + spec.steps.length + (spec.steps.length === 1 ? ' step' : ' steps');
   const settings = 'brand ' + spec.brand.name + ' · ' + switches.map(key => key + ' ' +
     (typeof spec[key] === 'boolean' ? (spec[key] ? 'on' : 'off') : spec[key])).join(' · ');
-  if (command === 'validate') return console.log('Valid · ' + spec.name + ' · ' + summary + '\n' + settings);
+  if (command === 'validate') {
+    console.log('Valid · ' + spec.name + ' · ' + summary + '\n' + settings);
+    if (spec.review) console.log(formatReview(spec.review));
+    return;
+  }
   if (values.browser && !['chrome','msedge','chromium'].includes(values.browser)) throw new Error('Unknown browser');
   const stem = basename(file, extname(file));
   const out = resolve(values.out ?? join('recordings', stem + '-' + new Date().toISOString().replaceAll(':', '-') + '.mp4'));
   if (extname(out).toLowerCase() !== '.mp4') throw new Error('Output must end in .mp4');
   console.log('\n  ItsaDemo!  /  ' + spec.name + '\n  ' + settings + '\n');
+  let evidence;
   const duration = await record(spec, out, {
     ...values,
+    onEvidence: file => { evidence = file; },
     onScene: step => console.log('  Scene ' + String(step.index + 1).padStart(2,'0') + '    ' + step.scene),
   });
-  console.log('\n  That’s a wrap!  ' + summary + ' · ' + duration.toFixed(1) + 's\n  ' + out);
+  console.log('\n  That’s a wrap!  ' + summary + ' · ' + duration.toFixed(1) + 's\n  ' + out + '\n  ' + evidence);
+  if (spec.review) console.log('\n' + formatReview(spec.review, '  '));
 }
 
 main().catch(err => {
   console.error('ItsaDemo!  ' + err.message);
+  if (err.evidence) console.error('  Run evidence: ' + err.evidence);
   process.exitCode = err instanceof PartialRecording ? 2 : 1;
 });

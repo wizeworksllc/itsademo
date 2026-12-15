@@ -8,7 +8,7 @@
 | Product intent, identity, design assets and deferred broadcasting idea | [Product and brand](PRODUCT.md) |
 | Local setup, smoke tests, troubleshooting and release checks | [Development](DEVELOPMENT.md) |
 | How a script becomes an MP4 and which code owns each step | [Architecture](ARCHITECTURE.md) |
-| Scenario format, command switches and example library | [CLI and scenarios](SCENARIOS.md) |
+| Scenario format, switches, review profiles, run evidence and batches | [CLI and scenarios](SCENARIOS.md) |
 | Chrome profiles, sign-in choices, popup behavior, masking and incident recovery | [Capture and privacy](CAPTURE.md) |
 | What happened on the five social networks, four deliverables and outstanding evidence | [RocketEase pilot](ROCKETEASE.md) |
 | Local files, edit decisions, rebuilding and checking the package | [Editing and delivery](EDITING.md) |

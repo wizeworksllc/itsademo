@@ -1,0 +1,25 @@
+# Meta App Review screen recordings. Reviewers ignore audio.
+name: Meta App Review
+provider: meta
+checked: "2026-12-14"
+docs:
+  - https://developers.facebook.com/docs/app-review/submission-guide/screen-recordings
+  - https://developers.facebook.com/docs/app-review/submission-guide
+settings:
+  embedded: false
+  zoom: false
+  voice: false
+  captions: true
+record:
+  window: true
+rules:
+  consent: true
+  captionEach: true
+  assertEach: true
+checklist:
+  - Start logged out and show the whole flow through login
+  - Show the user granting every permission in the authorization flow
+  - Use English as the app UI language, or caption every button you use
+  - Attach a recording to every permission and feature in the submission
+  - Record at 1080p or better and keep personal account details out of the shot
+  - Make a successful API call for each permission within 30 days before submitting

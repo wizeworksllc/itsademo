@@ -408,8 +408,16 @@ test('failed assertion names its step, removes the draft and protects existing f
     {action:'navigate',url:'./main.html'},
     {action:'assert',target:{text:'Never shown'}},
   ]}));
-  await assert.rejects(cli('record',input,'-o',output), /Failure \/ step 2 \(assert\)/);
-  assert.deepEqual((await readdir(dir)).sort(), ['failure.json','main.html']);
+  await assert.rejects(cli('record',input,'-o',output), err =>
+    /Failure \/ step 2 \(assert\)/.test(err.stderr) && /Run evidence: .*failure\.failed-.*\.run\.json/.test(err.stderr));
+  const files = (await readdir(dir)).sort();
+  assert.equal(files.length, 3, 'only the scenario, fixture and failure evidence remain');
+  assert.match(files[0], /^failure\.failed-[\dT-]+Z\.run\.json$/);
+  const evidence = JSON.parse(await readFile(join(dir, files[0]), 'utf8'));
+  assert.equal(evidence.status, 'failed');
+  assert.equal(evidence.output, null);
+  assert.match(evidence.error, /step 2 \(assert\)/);
+  assert.deepEqual(evidence.steps.map(step => step.status), ['done', 'failed']);
   await writeFile(output, 'keep');
   await assert.rejects(cli('record',input,'-o',output), /already exists/);
   assert.equal(await readFile(output,'utf8'), 'keep');
@@ -436,7 +444,13 @@ test('a server error cannot be recorded as a successful walkthrough', async t =>
     {action:'navigate',url:'http://127.0.0.1:' + server.address().port},
   ]}));
   await assert.rejects(cli('record',input,'-o',join(dir,'http.mp4')), /HTTP 503/);
-  assert.deepEqual(await readdir(dir), ['http.json']);
+  const files = await readdir(dir);
+  assert.ok(files.includes('http.json') && files.length === 2 && files.some(f => /^http\.failed-.*\.run\.json$/.test(f)),
+    'no movie, only failure evidence');
+  const [evidence] = files.filter(f => f.endsWith('.run.json'));
+  const text = await readFile(join(dir, evidence), 'utf8');
+  assert.match(text, /HTTP 503/);
+  assert.doesNotMatch(text, /127\.0\.0\.1:\d+\//, 'evidence keeps origins, not paths');
 });
 
 test('sign-in preview follows a redirect or popup and masks the frame before recording', async t => {

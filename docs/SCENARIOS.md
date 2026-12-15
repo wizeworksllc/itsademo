@@ -5,13 +5,14 @@ Use `node bin/itsademo.js` or `.\itsademo.cmd` from the root. `--help` prints th
 | Command | Purpose |
 | --- | --- |
 | `init [directory]` | Copy a local studio example, script and default branding into a new project. Default directory is `itsademo-example`. |
-| `validate <file>` | Parse YAML or JSON, resolve brand settings and print the effective scene and step counts. No navigation. |
-| `record <file> [-o new.mp4]` | Run a scenario. Default output is a new timestamped file in `recordings/`. |
+| `validate <file>` | Parse YAML or JSON, resolve brand settings and print the effective scene and step counts. A review script also prints its checklist. A batch file checks every run. No navigation. |
+| `record <file> [-o new.mp4]` | Run a scenario. Default output is a new timestamped file in `recordings/`. A `.run.json` evidence file is written next to it. |
+| `batch <file> [--live]` | Record every scenario in a batch, one after another. See [batches](#batches). |
 | `login <https://site>` | Open dedicated Chrome for private sign-in. Close it before recording with `--profile`. |
 | `supervise <https://site> [-o new.mp4]` | Open standard Chrome and the paused Windows recording controller. |
 | `redact <movie.mp4> --masks plan.yaml [-o new.mp4]` | Export a separate silent masked copy. |
 
-Exit code 0 is normal completion, 1 reports an error and 2 indicates an app-only partial take from a scripted checkpoint. A supervised discard can end normally without a movie. Check the saved file and final message.
+Exit code 0 is normal completion, 1 reports an error and 2 indicates an app-only partial take from a scripted checkpoint. A batch exits 1 unless every run is complete. A supervised discard can end normally without a movie. Check the saved file and final message.
 
 ## A local walkthrough
 
@@ -79,3 +80,70 @@ Targets accept one of `role`, `label`, `text`, `testId` or `css`. Only a role ca
 | `manual`, `previewSignIn`, `privateSignIn` | Use [the capture guide](CAPTURE.md) to choose an appropriate boundary. Both sign-in actions must be the final main-page step. |
 
 See [the complete examples](../examples/) and [operator reference](../README.md#write-a-walkthrough). Start with [onboarding](../examples/onboarding.yaml) or [local popup](../examples/popup-test.yaml). The RocketEase examples target a real service. The [narrated](../examples/rocketease-narrated.yaml) and [cinematic](../examples/rocketease-cinematic.yaml) tours show timing and presentation. Validate them offline before any live run.
+
+## Review profiles
+
+A review profile turns a provider's demo-video rules into checks. Add a `review` block and give each scene the permissions it `shows`. `validate` then prints a checklist before any browser opens.
+
+```yaml
+name: Google · YouTube upload
+review:
+  profile: google                 # built-in name, or a path to your own profile file
+  permissions: [youtube.upload, youtube.readonly]
+  consent: separate               # or scripted (default): the script has a privateSignIn or manual step
+scenes:
+  - name: Upload a video
+    shows: [youtube.upload]
+    steps:
+      - action: navigate
+        url: https://app.example.com/
+      - action: caption
+        text: youtube.upload · Publish the clip to the channel.
+        duration: 4000
+        wait: false
+      # … the actions …
+      - action: assert
+        target: { text: Published }
+```
+
+| Check | Rule |
+| --- | --- |
+| Settings | The profile sets defaults, for example zoom off and captions on. A script or flag that conflicts fails. |
+| Address bar | A profile with `record.window` refuses to record without `--window`. |
+| Each permission | At least one scene `shows` it, a caption or narration in that scene names it, and that scene has an `assert`. |
+| Typos | A scene that shows a name missing from `review.permissions` fails. |
+| Consent | `scripted` needs a `privateSignIn` or `manual` step. `separate` adds an operator item: keep the supervised consent take with the video. |
+| File size | `record.maxMegabytes` is checked after recording and stored in the evidence. |
+
+Built-in profiles live in [`profiles/`](../profiles/): `google`, `meta`, `tiktok` and `linkedin`. Each one names the official pages it was written from and the date they were read. The printed `•` items are things only a person can confirm on screen, such as the app name on the consent page. A profile is a checklist, not provider policy. Read the linked sources before each submission. The [local example](../examples/review-fixture.yaml) uses [its own profile](../examples/review-profile.yaml).
+
+## Run evidence
+
+Every `record` writes a small JSON file next to the movie. A complete take owns `<name>.run.json`. A failed or partial take writes `<name>.failed-<time>.run.json` or `<name>.partial-<time>.run.json`, so a retry can still use the same name. Nothing is ever overwritten.
+
+The file holds the scenario name, path and SHA-256, the effective settings, each step's status (`done`, `skipped`, `failed`, `partial` or `not-run`) and time, the error, and the movie's size, SHA-256 and length. A review script adds its permission coverage and the open operator checks.
+
+It never stores typed text, captions, targets or cookies. URLs in error messages are cut to their origin. Supervised takes (`supervise`) do not write evidence yet.
+
+## Batches
+
+A batch records several scenarios in order. Paths are relative to the batch file.
+
+```yaml
+name: RocketEase review drafts
+out: ../recordings/review-batch   # default: recordings/<batch>-<time>/
+onFailure: stop                   # or continue
+runs:
+  - scenario: linkedin.yaml
+    out: 01-LinkedIn.mp4          # default: <scenario>.mp4
+    window: true                  # also profile, headed, browser
+    zoom: false                   # also embedded, voice, captions, highlights, brand
+```
+
+- Every run is loaded and preflighted first. One bad run stops the whole batch before any browser opens, and every problem is listed.
+- Two runs cannot write the same file. An output must stay inside the batch folder and must not exist yet.
+- A batch that opens any site other than a local file, `localhost`, `127.0.0.1`, `[::1]`, `*.localhost` or `*.test` needs `--live`. `validate` lists those sites. Check every scenario first. A valid scenario can still publish, reply or change an account.
+- The default `onFailure: stop` marks later runs `not-run`. Each run writes its own evidence. The batch writes `<batch>.batch.json` with every run's status and evidence file.
+- Settings belong in the batch file. `batch` takes no recording flags.
+
+Try it with `node bin/itsademo.js validate examples/batch.yaml`, then `node bin/itsademo.js batch examples/batch.yaml`.

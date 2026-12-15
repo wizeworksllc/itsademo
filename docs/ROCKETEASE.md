@@ -12,7 +12,7 @@ Open the [offline player](../recordings/review/index.html) for exact chapter jum
 | --- | --- | --- | --- |
 | LinkedIn | [01](../recordings/review/01-LinkedIn.mp4) · 1:53 | Page selection, sync, publication, public comment, report and Inbox reply | RocketEase sign-in and a separate LinkedIn permission list |
 | TikTok | [02](../recordings/review/02-TikTok.mp4) · 2:06 | Picker still, creator, settings, private publication and draft receipts | Sign-in, consent, both phone shots and provider-backed list or link evidence |
-| Google | [03](../recordings/review/03-Google.mp4) · 2:13 | Web sign-in return, provider warning, YouTube consent, channel, upload and public reply | Separate web-client consent, test identity reconciliation, populated metrics, Business Profile and GA4 |
+| Google | [03](../recordings/review/03-Google.mp4) · 2:13 | Web sign-in return, provider warning, YouTube consent, channel, upload and public reply | Separate web-client consent, populated metrics, Business Profile and GA4 |
 | Meta | [04](../recordings/review/04-Meta.mp4) · 3:04 | Page selection, both channels healthy, publishing, public replies and reports | Sign-in, consent, Instagram selection, messaging, ads and live webhook evidence |
 
 ## LinkedIn
@@ -42,7 +42,7 @@ The first two local takes lasted approximately 10.2 and 13.3 seconds. The succes
 | 1:44–2:00 | WizeWorks report through the upload date, with no metrics. |
 | 2:00–end | Business Profile menu and GA4 setup previews only. |
 
-The sign-in identity differed from the originally designated Google test user. The user explicitly accepted a masked WizeWorks take. Confirm test account eligibility before submitting. The permissions shown cover `youtube.readonly`, `youtube.upload`, `youtube.force-ssl` and `yt-analytics.readonly`.
+The sign-in identity differed from the Google test user named in the checklist. On December 14 the user confirmed this is the intended identity: the user's own Google account, posting to the WizeWorks brand account. No separate test user is needed for this take. The permissions shown cover `youtube.readonly`, `youtube.upload`, `youtube.force-ssl` and `yt-analytics.readonly`.
 
 The user explicitly approved public upload and the business comment test despite possible subscriber notifications. [Video UKak9WRYetc](https://www.youtube.com/watch?v=UKak9WRYetc) is the single published 12-second test. The account switcher initially had a different channel active. The dedicated profile was switched to **@wizeworks** and verified before commenting. One new business comment and one RocketEase reply were confirmed publicly. Do not publish another copy.
 
@@ -54,7 +54,7 @@ A manual Analytics refresh cleared YouTube from the degraded list. A custom peri
 - [Facebook post and thread](https://www.facebook.com/122118715563400189/posts/122138549931400189). The original receipt and the Inbox permalink shared the same post ID. The Page comment and one public reply were confirmed signed in. Signed-out Facebook reported unavailable content.
 - A fresh filtered Inbox first displayed the comment 11 minutes into monitoring. The untouched tab remained empty 75 seconds later. That observation establishes a stale open view for this test. It cannot identify webhook versus polling delivery. Confirm the event receipt, worker processing and open-tab update separately using an approved inbound test.
 - [Instagram color Reel](https://www.instagram.com/reel/Dg8tNNbhq8p/) demonstrates publishing. The [grayscale Reel](https://www.instagram.com/reel/Dg8uYMuK-pU/) is a separate comment test. Its platform-specific comment reached Inbox. One reply was marked Sent. Signed-out Instagram showed the original comment only.
-- The checklist heading says 24 permissions, while the listed steps and local connector identify 16 distinct names. Reconcile the review request before submission. No DMs were sent and no ad spend was made. A separate reviewer login, test conversations, ad account and paid confirmation require further coordination.
+- Permission count, checked December 14 in the RocketEase tree. The checklist heading says 24. Its steps and the connector's `SCOPES` list (`packages/providers/src/meta/index.ts`) both name the same 16. The Threads use case on the same Meta app adds 6 more (`packages/providers/src/threads/client.ts`), for 22. Nothing in the repository names the last 2. Check the App Review basket in the Meta console before submitting. If Threads is in the basket, it needs its own recording, and no Threads footage exists yet. No DMs were sent and no ad spend was made. A separate reviewer login, test conversations, ad account and paid confirmation require further coordination.
 
 ## Live operation safeguards
 

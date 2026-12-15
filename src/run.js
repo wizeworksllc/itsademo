@@ -13,6 +13,7 @@ import { camera } from './camera.js';
 import { chooseOption } from './select.js';
 import { prepareCheckpoint, previewSignIn } from './signin.js';
 import { locate } from './locator.js';
+import { describeOutput, evidencePath, reviewSummary, scrub, stepLog, version, writeEvidence } from './evidence.js';
 
 // A partial take is useful for editing, but must never satisfy a script
 // expecting the requested permissions recording.
@@ -148,21 +149,67 @@ async function perform(step, state) {
   await sleep(270);
 }
 
-export async function record(spec, output, options = {}) {
-  output = resolve(output);
-  if (options.window) {
-    if (process.platform !== 'win32') throw new Error('--window needs Windows');
-    options = { ...options, headed: true };
-  }
-  if (spec.steps.some(s => s.action === 'manual') && (!options.headed || !process.stdin.isTTY)) {
+async function absent(file, label) {
+  await access(file).then(() => { throw new Error(label + ' already exists: ' + file); },
+    err => { if (err.code !== 'ENOENT') throw err; });
+}
+
+// Everything that can be known before a browser opens. Batch runs call this
+// for every entry first, so run 5 cannot fail on a missing flag.
+export async function preflight(spec, output, options = {}) {
+  if (options.window && process.platform !== 'win32') throw new Error('--window needs Windows');
+  const headed = options.headed || options.window;
+  if (spec.steps.some(s => s.action === 'manual') && (!headed || !process.stdin.isTTY)) {
     throw new Error('Manual checkpoints require --headed in an interactive terminal');
   }
-  if (spec.steps.some(s => s.action === 'privateSignIn') && !options.headed) {
+  if (spec.steps.some(s => s.action === 'privateSignIn') && !headed) {
     throw new Error('Private sign-in requires --headed or --window for the person signing in');
   }
+  if (spec.review?.profile.record.window && !options.window) {
+    throw new Error(spec.review.profile.name + ' recordings need --window so the address bar is visible');
+  }
+  if (options.profile && options.browser && options.browser !== 'chrome') throw new Error('--profile requires Chrome');
+  await absent(output, 'Output');
+  await absent(evidencePath(output), 'Run evidence');
+}
+
+export async function record(spec, output, options = {}) {
+  output = resolve(output);
+  await preflight(spec, output, options);
+  if (options.window) options = { ...options, headed: true };
   await mkdir(dirname(output), { recursive: true });
-  await access(output).then(() => { throw new Error('Output already exists: ' + output); },
-    err => { if (err.code !== 'ENOENT') throw err; });
+  const log = stepLog(spec.steps);
+  const manifest = {
+    itsademo: version, kind: 'run', status: 'failed', startedAt: new Date().toISOString(), finishedAt: null,
+    scenario: { name: spec.name, file: spec.source?.file ?? null, sha256: spec.source?.sha256 ?? null },
+    settings: { brand: spec.brand.name, viewport: spec.viewport, embedded: spec.embedded, zoom: spec.zoom,
+      voice: spec.voice || false, captions: spec.captions, highlights: spec.highlights, window: Boolean(options.window),
+      profile: Boolean(options.profile), headed: Boolean(options.headed), browser: options.browser ?? 'auto' },
+    review: reviewSummary(spec.review), steps: log, error: null, output: null,
+  };
+  const finish = async status => {
+    manifest.status = status;
+    manifest.finishedAt = new Date().toISOString();
+    const file = await writeEvidence(output, manifest);
+    options.onEvidence?.(file, manifest);
+    return file;
+  };
+  let duration;
+  try {
+    duration = await take(spec, output, options, log);
+  } catch (err) {
+    const partial = err instanceof PartialRecording;
+    if (partial) manifest.output = await describeOutput(err.file, err.duration, spec.review);
+    else manifest.error = scrub(err.message);
+    err.evidence = await finish(partial ? 'partial' : 'failed').catch(() => undefined);
+    throw err;
+  }
+  manifest.output = await describeOutput(output, duration, spec.review);
+  await finish('complete');
+  return duration;
+}
+
+async function take(spec, output, options, log) {
   const tmp = await mkdtemp(join(dirname(output), '.itsademo-'));
   const draft = join(tmp, 'take.mp4');
   let browser, context, video;
@@ -171,7 +218,6 @@ export async function record(spec, output, options = {}) {
     const handoff = {};
     const settings = options.window ? { viewport: null } : { viewport: spec.viewport, deviceScaleFactor: 1 };
     if (options.profile) {
-      if (options.browser && options.browser !== 'chrome') throw new Error('--profile requires Chrome');
       const site = new URL(spec.steps[0].url);
       const dir = profilePath(site);
       if (spec.steps.some(step => step.url && new URL(step.url).origin !== site.origin)) {
@@ -208,7 +254,8 @@ export async function record(spec, output, options = {}) {
     state.timeline = timeline(video, audio);
     if (spec.presentation) state.camera = camera(spec, video, Boolean(options.window));
     let appOnly = false;
-    for (const step of spec.steps) {
+    for (const [n, step] of spec.steps.entries()) {
+      const entry = log[n];
       if (step.number === 1) {
         options.onScene?.(step);
         if (state.camera) {
@@ -216,6 +263,7 @@ export async function record(spec, output, options = {}) {
           await state.camera.scene(step);
         }
       }
+      const began = Date.now();
       try {
         video.check();
         const hidden = (!spec.highlights && step.action === 'highlight') ||
@@ -223,7 +271,11 @@ export async function record(spec, output, options = {}) {
         if (hidden) await sleep(step.duration);
         else if (await perform(step, state) === 'app-only') appOnly = true;
         video.check();
+        entry.status = hidden ? 'skipped' : appOnly ? 'partial' : 'done';
+        entry.ms = Date.now() - began;
       } catch (err) {
+        entry.status = 'failed';
+        entry.ms = Date.now() - began;
         const message = err.message.split('Call log:')[0].trim().replace(/(https?:\/\/[^\s?#]+)[?#][^\s]*/g, '$1');
         throw new Error(step.scene + ' / step ' + step.number + ' (' + step.action + '): ' + message);
       }

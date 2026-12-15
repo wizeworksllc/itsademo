@@ -12,6 +12,10 @@ At handoff, `git rev-parse --show-toplevel` reported no repository here. No bran
 
 ## Most recent work
 
+- **December 14, later.** The project is now a local Git repository (branch `main`, no remote). Added [review profiles](SCENARIOS.md#review-profiles) for Google, Meta, TikTok and LinkedIn, [run evidence](SCENARIOS.md#run-evidence) for every `record`, and the [`batch` command](SCENARIOS.md#batches). 50 tests pass. The example batch was recorded end to end.
+- The user confirmed the Google identity: their own account, posting to the WizeWorks brand account. The Meta count is 16 Meta plus 6 Threads permissions. The checklist's 24 is still 2 short. See [the ledger](ROCKETEASE.md#meta).
+- Direction: ItsaDemo! will be a public product. Build the CLI to near perfection before any hosted UI. All current videos are RocketEase reviews filmed in the WizeLens workspace. Its developer audience accepts visible test posts.
+
 - The first two Google takes stopped at about 10 and 13 seconds. One pause log reported an out-of-range Chrome window. The Windows controller now checks eligible window dimensions before switching targets, logs why it paused and turns amber on interruption. A new **52.1-second** take completed without an automatic pause.
 - The operator chose WizeWorks on the Google brand picker and approved the YouTube permissions. The sign-in identity differed from the account named in the supplied checklist. The user approved using masked footage. A separate web-client consent page was not established.
 - WizeWorks YouTube showed healthy. One approved public [12-second test](https://www.youtube.com/watch?v=UKak9WRYetc), a public business comment and one Inbox reply were completed. A signed-out viewer could see all three. The approved public test was separate from the submission screencast.
@@ -23,9 +27,9 @@ At handoff, `git rev-parse --show-toplevel` reported no repository here. No bran
 | Priority | First action | Completion evidence |
 | --- | --- | --- |
 | 1 · Google | Recheck the YouTube report for a period including the actual upload. Verify today’s channel ordering first. | The report identifies the correct channel and shows populated data. Otherwise keep the partial status. |
-| 2 · Google resources | Establish which Business Profile location, quota and populated GA4 property are available. The user controls live authorization. | Film the real decision, picker and report for each available integration. Reconcile the designated account and the missing web-client consent. |
+| 2 · Google resources | Establish which Business Profile location, quota and populated GA4 property are available. The user controls live authorization. | Film the real decision, picker and report for each available integration. Film the missing web-client consent. |
 | 3 · Remaining review evidence | Follow the [provider ledger](ROCKETEASE.md). Keep TikTok phone shots deferred until the user resumes them. | Each claimed action has real footage, a chapter and verified delivery where applicable. |
-| 4 · Product engineering | Add a deterministic test for window changes and small Chrome widgets, then improve selection by stable identity and run evidence. | Reproduce the original failure locally and verify the fix without opening a live provider. |
+| 4 · Product engineering | Add `review` blocks to the pilot scenarios, add evidence to supervised takes, then a deterministic test for window changes and selection by stable identity. | Each pilot scenario validates against its profile. Reproduce failures locally without opening a live provider. |
 
 The user prefers the recorder to do the work, see actual results and avoid repeated permissions questions. Sign-in and consent are supervised. Existing authorization covered specific test posts, new public test comments and associated replies. Those actions have already happened. Do not repeat them to obtain better footage. No authorization was established for ad spend, DMs, unrelated conversations, revocations, new account changes or external review submissions.
 

@@ -20,7 +20,10 @@ itsademo.cmd → bin/itsademo.js → loadScenario + loadBrand
 | --- | --- |
 | [CLI](../bin/itsademo.js) and [Windows launcher](../itsademo.cmd) | Parse command-specific flags, choose output, report the effective settings and convert exceptions to exit codes. |
 | [Scenario](../src/scenario.js) and [brand](../src/brand.js) | Strict field validation, local paths, brand defaults and CLI overrides. Flatten scenes and retain scene names, zero-based scene indices and one-based step numbers. |
-| [Run](../src/run.js) | Prepare speech before capture. Choose fresh or persistent context. Maintain the page stack. Wait for first navigation readiness. Execute steps serially. Settle pending cues before finalization. |
+| [Review](../src/review.js) and [profiles](../profiles/) | Load a submission profile, layer its settings under the script and check permission coverage, captions, asserts and consent. Collect every problem before failing. |
+| [Evidence](../src/evidence.js) | Write the `.run.json` manifest for each take with exclusive creation. Hash the scenario and movie. Reduce URLs to origins. |
+| [Batch](../src/batch.js) | Load and preflight every run, refuse live sites without `--live`, record in order and write the `.batch.json` report. |
+| [Run](../src/run.js) | `preflight` checks flags, profile needs and free output names before a browser opens. Prepare speech before capture. Choose fresh or persistent context. Maintain the page stack. Wait for first navigation readiness. Execute steps serially. Settle pending cues before finalization. |
 | [Locators](../src/locator.js), [cursor](../src/cursor.js), [select](../src/select.js) | Resolve scoped targets, animate a pointer and highlights, and display an HTML select menu. Temporary picker styles are cleaned up. Never click a second time to compensate for a controlled field rendering slowly. |
 | [Recorder](../src/recorder.js) | Turn event-driven page frames, native frames or approved stills into a real-time 30 fps stream. Repeat the latest frame while content is static. Pause capture time on detach and flush pending frames at finish. |
 | [Window bridge](../src/window.js) and [C# helper](../src/CaptureWindow.cs) | Size the browser, resolve its process, compile the helper, and capture the browser window. Scripted child pages are composited over a frozen opener. |
@@ -34,7 +37,7 @@ itsademo.cmd → bin/itsademo.js → loadScenario + loadBrand
 ## Runtime contracts
 
 1. `loadScenario(path, overrides)` produces the normalized specification. Use this entry point when writing tooling. Passing unchecked objects straight into the runner skips important validation.
-2. `record(spec, output, options)` returns the duration in seconds. The runner creates temporary files near the output and copies only a finished movie with exclusive creation. Browser contexts, encoders and temporary files are cleaned up in the finalization path. A website side effect has its own lifetime.
+2. `record(spec, output, options)` returns the duration in seconds. It always writes run evidence once preflight passes and reports the file through `options.onEvidence`. A thrown error carries `err.evidence`. The runner creates temporary files near the output and copies only a finished movie with exclusive creation. Browser contexts, encoders and temporary files are cleaned up in the finalization path. A website side effect has its own lifetime.
 3. Capture begins after the first navigation has loaded, including optional `startLink` and `startWhen`. `manual` settles earlier cues and stops recording time until the operator resumes. Ordinary `pause` adds time to the video.
 4. `wait: false` lets actions continue during a cue. A later cue or finalization waits for the prior cue. Camera timing and title-card offsets must also be reflected in subtitle and speech timing.
 5. Headless page capture uses Chromium screencast events. Windows `--window` includes browser chrome. A supervised browser is separate and has its own manual controller. Keep all capture paths confined to the intended browser or page.

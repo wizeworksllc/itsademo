@@ -1,0 +1,14 @@
+# A local profile for trying review checks on the bundled fixture.
+# Real submissions use a built-in profile such as google or meta.
+name: Local review fixture
+provider: local
+settings:
+  embedded: false
+  zoom: false
+  captions: true
+rules:
+  consent: true
+  captionEach: true
+  assertEach: true
+checklist:
+  - Watch the whole take before sharing it

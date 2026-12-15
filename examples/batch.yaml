@@ -1,0 +1,10 @@
+# Records two local fixtures one after another.
+# itsademo validate examples/batch.yaml   checks every run first.
+# itsademo batch examples/batch.yaml      records them.
+name: Local fixtures
+onFailure: continue
+runs:
+  - scenario: popup-test.yaml
+    out: 01-popup.mp4
+  - scenario: review-fixture.yaml
+    out: 02-review.mp4

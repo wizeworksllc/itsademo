@@ -117,7 +117,14 @@ test('an instant popup redirect can save a separate app-only movie before any pr
   await assert.rejects(result, err => err instanceof PartialRecording && err.file === saved &&
     err.duration > 0 && !err.message.includes('mock='));
   assert.equal(returns, 0);
-  assert.deepEqual((await readdir(dir)).sort(), ['take-app-only-2.mp4', 'take-app-only.mp4']);
+  const files = (await readdir(dir)).sort();
+  assert.deepEqual(files.filter(f => f.endsWith('.mp4')), ['take-app-only-2.mp4', 'take-app-only.mp4']);
+  const [evidence] = files.filter(f => /^take\.partial-.*\.run\.json$/.test(f));
+  assert.ok(evidence, 'a partial take records its own evidence');
+  const manifest = JSON.parse(await readFile(join(dir, evidence), 'utf8'));
+  assert.equal(manifest.status, 'partial');
+  assert.equal(manifest.output.file, 'take-app-only-2.mp4');
+  assert.equal(files.length, 3);
   assert.equal(await readFile(existing, 'utf8'), 'older recording');
   const {stdout} = await exec('ffmpeg', ['-v','error','-i',saved,'-vf','scale=1:1',
     '-pix_fmt','rgb24','-f','rawvideo','-'], {encoding:'buffer'});

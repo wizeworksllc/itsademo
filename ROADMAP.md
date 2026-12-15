@@ -20,7 +20,7 @@ The [RocketEase pilot](review/README.md) exercised Chrome window capture, duplic
 
 - Use a dedicated demo workspace and check which account names, posts and metrics are safe to share in submission recordings.
 - Test authorization and return with a dedicated test account and explicit permission to connect it. Verify whether each review requires the child window's own address bar.
-- Add run evidence and batch recording for the submission backlog.
+- Run evidence, batch recording and submission profiles for Google, Meta, TikTok and LinkedIn shipped on December 14, 2026. See [review profiles](docs/SCENARIOS.md#review-profiles). Next: external receipt states and evidence for supervised takes.
 
 ## Later — live broadcasting
 

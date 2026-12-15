@@ -1,0 +1,25 @@
+# LinkedIn Community Management API, Standard tier upgrade.
+# The Development tier review has no video.
+name: LinkedIn Community Management review
+provider: linkedin
+checked: "2026-12-14"
+docs:
+  - https://learn.microsoft.com/en-us/linkedin/marketing/community-management-app-review
+  - https://learn.microsoft.com/en-us/linkedin/marketing/increasing-access
+settings:
+  embedded: false
+  zoom: false
+  captions: true
+record:
+  window: true
+rules:
+  consent: true
+  captionEach: true
+  assertEach: true
+checklist:
+  - Show a user approving access through the complete OAuth flow
+  - Show each use case named in the access request form
+  - For Page Management, show posting, comment display and the commenter fields shown
+  - For Page Analytics, show post performance and the engager fields shown
+  - If the app lacks a required function, say so in the recording
+  - Close all other windows. The file must be high resolution and downloadable

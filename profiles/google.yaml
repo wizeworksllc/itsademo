@@ -1,0 +1,28 @@
+# Google OAuth app verification for sensitive and restricted scopes.
+# Machine checks cover the script. The checklist covers what only the
+# operator can confirm on screen. Recheck the sources before each submission.
+name: Google OAuth verification
+provider: google
+checked: "2026-12-14"
+docs:
+  - https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification
+  - https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification
+  - https://support.google.com/cloud/answer/13804565
+settings:
+  embedded: false
+  zoom: false
+  captions: true
+record:
+  window: true
+rules:
+  consent: true
+  captionEach: true
+  assertEach: true
+checklist:
+  - Show how the user starts the flow, including Google sign-in if the app uses it
+  - Set the consent screen language toggle to English
+  - The consent screen shows the correct app name
+  - The address bar on the consent screen includes the OAuth client ID
+  - The consent screen lists exactly the scopes in the verification request
+  - Show each OAuth client and each consent workflow the app uses
+  - Upload to YouTube as Unlisted and paste the link in the verification form

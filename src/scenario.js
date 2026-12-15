@@ -1,8 +1,10 @@
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import { loadBrand } from './brand.js';
+import { assess, loadReview, sceneShows } from './review.js';
 
 const actions = {
   navigate: ['url', 'startLink', 'startWhen', 'startTimeout'],
@@ -75,7 +77,11 @@ function validatePresentation(value) {
 export async function loadScenario(file, overrides = {}) {
   const raw = await readFile(file, 'utf8');
   const spec = file.endsWith('.json') ? JSON.parse(raw) : parse(raw, { maxAliasCount: 0 });
-  fields(spec, ['name', 'viewport', 'timeout', 'scenes', 'steps', 'presentation', 'brand', ...switches], 'scenario');
+  fields(spec, ['name', 'viewport', 'timeout', 'scenes', 'steps', 'presentation', 'brand', 'review', ...switches], 'scenario');
+  const review = 'review' in spec ? await loadReview(spec.review, file) : undefined;
+  // Profile settings sit between the built-in defaults and the script, so
+  // a review script needs no boilerplate but an explicit conflict still fails.
+  const required = review?.profile.settings ?? {};
   const brand = await loadBrand(file, spec.brand, overrides.brand);
   if ('presentation' in brand) validatePresentation(brand.presentation);
   if ('presentation' in spec) validatePresentation(spec.presentation);
@@ -84,16 +90,17 @@ export async function loadScenario(file, overrides = {}) {
   for (const key of ['embedded', 'zoom', 'highlights']) {
     if (key in spec) check(typeof spec[key] === 'boolean', key + ' must be boolean');
   }
-  const embedded = overrides.embedded ?? spec.embedded ?? Boolean(presentation || spec.brand || overrides.brand);
-  const zoom = overrides.zoom ?? spec.zoom ?? true;
-  const highlights = overrides.highlights ?? spec.highlights ?? true;
+  const embedded = overrides.embedded ?? spec.embedded ?? required.embedded ?? Boolean(presentation || spec.brand || overrides.brand);
+  const zoom = overrides.zoom ?? spec.zoom ?? required.zoom ?? true;
+  const highlights = overrides.highlights ?? spec.highlights ?? required.highlights ?? true;
   if ('voice' in spec && typeof spec.voice !== 'boolean') string(spec.voice, 'voice');
   const voiceName = typeof spec.voice === 'string' && spec.voice !== 'off' ? spec.voice : brand.voice;
-  const voice = (overrides.voice ?? (spec.voice !== false && spec.voice !== 'off')) ? voiceName : false;
+  const voiceOn = 'voice' in spec ? spec.voice !== false && spec.voice !== 'off' : required.voice ?? true;
+  const voice = (overrides.voice ?? voiceOn) ? voiceName : false;
   if ('captions' in spec) check([true, false, 'burn', 'track', 'off'].includes(spec.captions),
     'captions must be true, false, burn, track or off');
-  const captions = (overrides.captions ?? (spec.captions !== false && spec.captions !== 'off'))
-    ? (spec.captions === 'track' ? 'track' : 'burn') : 'off';
+  const captionsOn = 'captions' in spec ? spec.captions !== false && spec.captions !== 'off' : required.captions ?? true;
+  const captions = (overrides.captions ?? captionsOn) ? (spec.captions === 'track' ? 'track' : 'burn') : 'off';
   string(spec.name, 'name');
   const viewport = spec.viewport === undefined ? { width: 1280, height: 720 } : spec.viewport;
   fields(viewport, ['width', 'height'], 'viewport');
@@ -110,8 +117,12 @@ export async function loadScenario(file, overrides = {}) {
   let depth = 0;
   const steps = [];
   for (const [index, scene] of scenes.entries()) {
-    fields(scene, ['name', 'steps'], 'scene ' + (index + 1));
+    fields(scene, ['name', 'steps', 'shows'], 'scene ' + (index + 1));
     string(scene.name, 'scene name');
+    if ('shows' in scene) {
+      check(review, scene.name + ': shows requires a review block');
+      sceneShows(scene.shows, scene.name + '.shows');
+    }
     check(Array.isArray(scene.steps) && scene.steps.length, scene.name + ' needs steps');
     for (const [i, step] of scene.steps.entries()) {
       const where = scene.name + ', step ' + (i + 1);
@@ -203,9 +214,18 @@ export async function loadScenario(file, overrides = {}) {
     }
   }
   check(steps[0].action === 'navigate', 'Start with a navigate action');
+  if (review) {
+    const result = assess(review, scenes, { embedded, zoom, highlights, voice, captions });
+    Object.assign(review, result);
+    if (result.failures) {
+      const problems = result.lines.filter(line => line.state === 'fail').map(line => '\n  ✗ ' + line.text).join('');
+      throw new Error(review.profile.name + ' profile: ' + result.failures + (result.failures === 1 ? ' problem' : ' problems') + problems);
+    }
+  }
   const camera = zoom && steps.some(step => ['focus', 'wide'].includes(step.action));
   const compose = embedded || camera || presentation?.title || presentation?.outro ||
     ['fade', 'wipe'].includes(presentation?.transition);
-  return { name: spec.name, viewport, timeout, voice, captions, embedded, highlights, zoom, brand,
+  const source = { file: resolve(file), sha256: createHash('sha256').update(raw).digest('hex') };
+  return { name: spec.name, viewport, timeout, voice, captions, embedded, highlights, zoom, brand, review, source,
     presentation: compose ? presentation ?? {} : undefined, scenes: scenes.length, steps };
 }

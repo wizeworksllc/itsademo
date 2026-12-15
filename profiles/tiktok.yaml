@@ -1,0 +1,27 @@
+# TikTok for Developers app review (Login Kit, Content Posting API).
+name: TikTok app review
+provider: tiktok
+checked: "2026-12-14"
+docs:
+  - https://developers.tiktok.com/docs/en/app-review-guidelines
+  - https://developers.tiktok.com/docs/en/content-sharing-guidelines
+settings:
+  embedded: false
+  zoom: false
+  captions: true
+record:
+  window: true
+  maxMegabytes: 50
+rules:
+  consent: true
+  captionEach: true
+  assertEach: true
+checklist:
+  - The domain in the address bar matches the website URL in the app settings
+  - Show every selected product and scope. Remove unused ones before review
+  - Use the Developer Portal sandbox if the app was never approved
+  - The posting screen shows the creator nickname and a preview
+  - Privacy is chosen from a dropdown with no default value
+  - Comment, Duet and Stitch are off by default
+  - Show the commercial content disclosure and the music usage confirmation
+  - Upload at most 5 videos

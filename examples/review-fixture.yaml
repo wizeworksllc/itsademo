@@ -1,0 +1,45 @@
+# Shows how a review script maps permissions to scenes.
+# validate prints the checklist. Each permission needs a scene that shows
+# it, a caption that names it and an assert that proves the result.
+name: Local review fixture
+viewport: { width: 1280, height: 720 }
+voice: false
+review:
+  profile: review-profile.yaml
+  permissions: [accounts.read, accounts.connect]
+  consent: separate
+scenes:
+  - name: Connected accounts
+    shows: [accounts.read]
+    steps:
+      - action: navigate
+        url: popup-test.html
+      - action: caption
+        text: accounts.read · List the connected accounts.
+        duration: 2600
+        wait: false
+      - action: assert
+        target: { role: heading, name: Connected accounts }
+      - action: pause
+        duration: 1200
+  - name: Connect flow
+    shows: [accounts.connect]
+    steps:
+      - action: caption
+        text: accounts.connect · Open the provider in its own window.
+        duration: 2600
+        wait: false
+      - action: click
+        target: { role: button, name: Connect account }
+        popup: true
+      - action: assert
+        target: { role: heading, name: Sign in to continue }
+      - action: pause
+        duration: 1200
+      - action: click
+        target: { role: button, name: Cancel and return }
+      - action: return
+      - action: assert
+        target: { text: Back in the workspace. No account was connected. }
+      - action: pause
+        duration: 900
