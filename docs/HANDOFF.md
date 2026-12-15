@@ -13,7 +13,7 @@ At handoff, `git rev-parse --show-toplevel` reported no repository here. No bran
 ## Most recent work
 
 - **December 14, later.** The project is now a local Git repository (branch `main`, no remote). Added [review profiles](SCENARIOS.md#review-profiles) for Google, Meta, TikTok and LinkedIn, [run evidence](SCENARIOS.md#run-evidence) for every `record`, and the [`batch` command](SCENARIOS.md#batches). 50 tests pass. The example batch was recorded end to end.
-- The user confirmed the Google identity: their own account, posting to the WizeWorks brand account. The Meta count is 16 Meta plus 6 Threads permissions. The checklist's 24 is still 2 short. See [the ledger](ROCKETEASE.md#meta).
+- The user confirmed the Google identity: their own account, posting to the WizeWorks brand account. The Meta basket was read in the console: 16 Meta + 6 Threads permissions + `public_profile` + Marketing API Access Tier = 24. Threads has no footage yet. See [the ledger](ROCKETEASE.md#meta).
 - Direction: ItsaDemo! will be a public product. Build the CLI to near perfection before any hosted UI. All current videos are RocketEase reviews filmed in the WizeLens workspace. Its developer audience accepts visible test posts.
 
 - The first two Google takes stopped at about 10 and 13 seconds. One pause log reported an out-of-range Chrome window. The Windows controller now checks eligible window dimensions before switching targets, logs why it paused and turns amber on interruption. A new **52.1-second** take completed without an automatic pause.

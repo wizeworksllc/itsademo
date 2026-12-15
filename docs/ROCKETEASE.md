@@ -54,7 +54,12 @@ A manual Analytics refresh cleared YouTube from the degraded list. A custom peri
 - [Facebook post and thread](https://www.facebook.com/122118715563400189/posts/122138549931400189). The original receipt and the Inbox permalink shared the same post ID. The Page comment and one public reply were confirmed signed in. Signed-out Facebook reported unavailable content.
 - A fresh filtered Inbox first displayed the comment 11 minutes into monitoring. The untouched tab remained empty 75 seconds later. That observation establishes a stale open view for this test. It cannot identify webhook versus polling delivery. Confirm the event receipt, worker processing and open-tab update separately using an approved inbound test.
 - [Instagram color Reel](https://www.instagram.com/reel/Dg8tNNbhq8p/) demonstrates publishing. The [grayscale Reel](https://www.instagram.com/reel/Dg8uYMuK-pU/) is a separate comment test. Its platform-specific comment reached Inbox. One reply was marked Sent. Signed-out Instagram showed the original comment only.
-- Permission count, checked December 14 in the RocketEase tree. The checklist heading says 24. Its steps and the connector's `SCOPES` list (`packages/providers/src/meta/index.ts`) both name the same 16. The Threads use case on the same Meta app adds 6 more (`packages/providers/src/threads/client.ts`), for 22. Nothing in the repository names the last 2. Check the App Review basket in the Meta console before submitting. If Threads is in the basket, it needs its own recording, and no Threads footage exists yet. No DMs were sent and no ad spend was made. A separate reviewer login, test conversations, ad account and paid confirmation require further coordination.
+- **The App Review basket holds 24 items**, read in the Meta console on December 14 (not submitted, nothing changed):
+  - 16 Meta permissions. They match the checklist steps and the connector's `SCOPES` list (`packages/providers/src/meta/index.ts`).
+  - 6 Threads permissions: `threads_basic`, `threads_content_publish`, `threads_read_replies`, `threads_manage_replies`, `threads_manage_insights` and `threads_keyword_search` (`packages/providers/src/threads/client.ts`).
+  - `public_profile`, added by Facebook Login.
+  - The **Marketing API Access Tier** feature.
+- Meta wants a recording for every item. The current Meta draft covers none of the 6 Threads permissions. No Threads footage exists yet. The checklist must also explain `public_profile` and the Marketing API Access Tier. No DMs were sent and no ad spend was made. A separate reviewer login, test conversations, ad account and paid confirmation require further coordination.
 
 ## Live operation safeguards
 
