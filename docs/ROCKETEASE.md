@@ -61,6 +61,15 @@ A manual Analytics refresh cleared YouTube from the degraded list. A custom peri
   - The **Marketing API Access Tier** feature.
 - Meta wants a recording for every item. The current Meta draft covers none of the 6 Threads permissions. No Threads footage exists yet. The checklist must also explain `public_profile` and the Marketing API Access Tier. No DMs were sent and no ad spend was made. A separate reviewer login, test conversations, ad account and paid confirmation require further coordination.
 
+## Threads
+
+The user approved one public test post on @wize.works and one RocketEase reply to the user's own test reply (December 14). The helper is `recordings/review/threads.mjs`. Each shot validates against the `meta` profile before recording.
+
+- **Done:** one Threads-only test post, published 9:28 PM after one attempt. A signed-out viewer saw it. Lock: `qa/threads-submit.lock`. Do not publish another.
+- **Shots in `parts/`:** `threads-publish` (`threads_content_publish`), `threads-receipt` (Published row), `threads-account` (`threads_basic`, panel listing all 6 granted permissions) and `threads-listening` (`threads_keyword_search`, saved query "WizeLens on Threads", Check now, Threads feed hit). Until Meta approves public search, Threads search finds only the account's own posts.
+- **Blocked:** the user replied from another account on the older "WizeLens Test" post. At 9:40 PM the Threads Inbox filter still showed "No comments here." The adapter polls (no webhooks). The RocketEase team is investigating. No RocketEase reply was sent, so `threads_read_replies` and `threads_manage_replies` have no footage yet.
+- **Still to film:** `threads_manage_insights` once the 15-minute insights fetch has data, and the reply flow after the Inbox fix. Consent is a separate supervised take.
+
 ## Live operation safeguards
 
 The completed work is evidence, not a queue of tasks. The user authorized clearly labeled public tests on the linked business accounts and replies on new test posts. Leave personal profiles, unrelated conversations, existing DMs, TikTok drafts and paid ads alone. Consent decisions remain with the operator.
