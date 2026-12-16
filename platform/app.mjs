@@ -66,6 +66,32 @@ function el(tag,text) {
 }
 const panel=$('device-panel')
 const selectedDevice=()=>form.querySelector('input[name=target]:checked')?.dataset.device
+function showUsage(usage) {
+  $('cloud-usage').hidden=!usage
+  if (!usage) return false
+  const {available,limit,started,reserved,availableAt}=usage
+  const title='Cloud starts · '+available+' of '+limit+' available'
+  if ($('starts-left').textContent!==title) $('starts-left').textContent=title
+  const lines=[]
+  if (!available && availableAt) {
+    const time=new Date(availableAt).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})
+    lines.push('Your next start is available on '+time+' (local time).')
+  }
+  if (reserved) lines.push(reserved===1?'One start is reserved for a waiting take.':reserved+' starts are reserved for waiting takes.')
+  if (!available && reserved && started<limit) {
+    const needed=started+reserved-limit+1
+    lines.push('Cancel '+(needed===1?'a waiting take':needed+' waiting takes')+' to free a start.')
+  }
+  const help=$('starts-help')
+  help.hidden=!lines.length
+  if (help.textContent!==lines.join(' ')) help.textContent=lines.join(' ')
+  return !available
+}
+function waitingProject() {
+  const own=workspace?.cloudUsage?.waiting
+  if (own) return own
+  return {workspace:space,project:workspace?.recordingQueue?.nextProject}
+}
 function enable() {
   const target=form.elements.target.value,device=selectedDevice()
   const copied=target==='managed' && workspace?.siteCopy
@@ -96,15 +122,17 @@ function enable() {
         'Only job status returns to the workspace.':'Anyone with workspace access can review the recording.')
   }
   if (target==='managed' && !available) $('destination').textContent='The cloud runner is offline. This page will update when it’s ready.'
-  const {running,waiting,limit,nextProject}=workspace?.recordingQueue??{}
+  const exhausted=showUsage(target==='managed' && workspace?.cloudUsage)
+  const {running,waiting,limit}=workspace?.recordingQueue??{}
   const full=target==='managed' && running+waiting>=limit
   const queue=$('cloud-queue')
   queue.hidden=target!=='managed' || !(running || waiting)
   const message=queue.hidden?'':'In this workspace · '+running+' active · '+waiting+' waiting. '+
-    (full?'The queue is full. Wait for a take to finish or cancel a waiting take.':'Cloud recordings run one at a time.')
+    (full?'The queue is full.'+(exhausted?'':' Wait for a take to finish or cancel a waiting take.'):'Cloud recordings run one at a time.')
   if (queue.textContent!==message) queue.textContent=message
-  $('view-queue').hidden=queue.hidden || !nextProject || nextProject===project || busy
-  $('record').disabled=busy || full || !available || !workspace.revision || (workspace.selected.custom && !device && !managedCustom) ||
+  const next=waitingProject()
+  $('view-queue').hidden=target!=='managed' || !next.project || next.project===project || busy
+  $('record').disabled=busy || full || exhausted || !available || !workspace.revision || (workspace.selected.custom && !device && !managedCustom) ||
     workspace.jobs.some(j=>!j.assembled && j.target===target && (!device || j.device===device) && !finished.includes(j.state))
   $('resource-inspect').disabled=!live || $('record').disabled
 }
@@ -397,10 +425,10 @@ $('assemble').onclick=()=>{if (workspace) location.assign('/studio#'+space+'/'+p
 $('spaces').onchange=()=>switchTo($('spaces').value,null)
 $('projects').onchange=()=>switchTo(space,$('projects').value)
 $('view-queue').onclick=async()=>{
-  const next=workspace?.recordingQueue?.nextProject
-  if (!next || busy) return
-  await switchTo(space,next)
-  if (workspace?.selected.id===next) $('takes').focus()
+  const next=waitingProject()
+  if (!next.project || busy) return
+  await switchTo(next.workspace,next.project)
+  if (workspace?.selected.id===next.project) $('takes').focus()
 }
 function editor(kind) {
   if (!workspace) return

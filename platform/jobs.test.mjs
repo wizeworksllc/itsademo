@@ -6,7 +6,7 @@ import { superviseRecorder,recordingSlots } from './recording-supervisor.mjs'
 import { join } from 'node:path'
 import { mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { queue,leaseMs,fixtureRevision,sha,blockSize } from './jobs.mjs'
+import { queue,leaseMs,fixtureRevision,sha,blockSize,cloudStartLimit } from './jobs.mjs'
 import { accept,sampleRequest,uploadRecording } from './runner.mjs'
 import { sampleFiles } from './record.mjs'
 import { forma,presentation } from './forma.mjs'
@@ -213,6 +213,72 @@ test('cloud capacity is atomic across API instances, with independent workspaces
   const oldest=(await b.list('a')).filter(j=>j.state==='queued').at(-1)
   assert.equal((await b.claim(third)).id,oldest.id)
   assert.ok(await a.submit(user,request()))
+})
+
+test('cloud start limits are opt-in and invalid settings fail closed',()=>{
+  assert.equal(cloudStartLimit(),null)
+  assert.equal(cloudStartLimit('25'),25)
+  for (const n of ['',0,1.2,'-1','5x',null,' 2',[],[1],1000000]) assert.throws(()=>cloudStartLimit(n))
+})
+
+test('account reservations serialize across workspaces, survive restart and release on queued cancellation',async t=>{
+  const {db,config,close}=await fixture()
+  const second=pool(config)
+  t.after(async()=>{await second.end();await close()})
+  await seed(db)
+  await db.query(`INSERT INTO "user"(id,name,email,"emailVerified") VALUES('peer','Peer','peer@example.com',true);
+    INSERT INTO members(workspace,user_id,role) VALUES('a','peer','owner')`)
+  const jobs=queue(db,Date.now,undefined,1),peer=queue(second,Date.now,undefined,'1')
+  const users=[user,{...user,workspace:'b',project:'q'}],inputs=[request(),request()]
+  await jobs.publish('a',revision)
+  await jobs.publish('b',revision)
+  const results=await Promise.allSettled(users.map((u,i)=>(i?peer:jobs).submit(u,inputs[i])))
+  const won=results.findIndex(r=>r.status==='fulfilled')
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
+  assert.equal(results[1-won].reason.status,429)
+  const accepted=results[won].value
+  assert.equal((await peer.submit(users[won],inputs[won])).id,accepted.id)
+  assert.equal((await jobs.list(users[1-won].workspace)).length,0)
+  assert.deepEqual(await queue(second,Date.now,undefined,1).cloudUsage(user.id),
+    {limit:1,started:0,reserved:1,available:0,availableAt:null,waiting:{workspace:users[won].workspace,project:users[won].project}})
+  assert.equal((await jobs.cloudUsage('peer')).available,1)
+  await peer.submit({...user,id:'peer'},request())
+  await jobs.submit(user,{...request(),target:'device',device:machine.id})
+  assert.ok(await jobs.claim(machine))
+  await peer.cancel(users[won],accepted.id)
+  assert.equal((await jobs.cloudUsage(user.id)).available,1)
+  assert.ok(await jobs.submit(users[1-won],inputs[1-won]))
+  assert.equal(await queue(db).cloudUsage(user.id),null)
+})
+
+test('a cloud start expires 24 hours after claim, even after cancellation, failure or a lower limit',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  let now=1000
+  const jobs=queue(db,()=>now,undefined,2)
+  await jobs.publish('a',revision)
+  const one=request(),first=await jobs.submit(user,one)
+  now=2000
+  const a=await jobs.claim(agent)
+  await jobs.cancel(user,first.id)
+  await jobs.progress(agent,a.id,a.lease,{state:'cancelled'})
+  const second=await jobs.submit(user,request())
+  assert.deepEqual(await jobs.cloudUsage(user.id),{limit:2,started:1,reserved:1,available:0,
+    availableAt:86402000,waiting:{workspace:'a',project:'p'}})
+  now=3000
+  const b=await jobs.claim(agent)
+  now=4000
+  await jobs.progress(agent,second.id,b.lease,{state:'failed'})
+  assert.equal((await jobs.submit(user,one)).id,first.id)
+  await assert.rejects(jobs.submit(user,request()),{status:429})
+  assert.equal((await queue(db,()=>now,undefined,1).cloudUsage(user.id)).availableAt,86403000)
+  now=86401999
+  assert.equal((await jobs.cloudUsage(user.id)).available,0)
+  now++
+  assert.equal((await jobs.cloudUsage(user.id)).available,1)
+  await jobs.submit(user,request())
+  now+=1000
+  assert.deepEqual(await jobs.cloudUsage(user.id),{limit:2,started:0,reserved:1,available:1,availableAt:null})
 })
 
 test('queued jobs survive restart, abandoned work is interrupted once and never replayed',async t=>{
@@ -434,7 +500,7 @@ test('private control is bound to the author, original tab, project, preparing w
   const {db}=await fixture(t)
   await seed(db)
   let now=Date.now()
-  const jobs=queue(db,()=>now)
+  const jobs=queue(db,()=>now,undefined,2)
   const custom=customRevision({...blank(),url:'https://demo.example/account'})
   await db.query('UPDATE projects SET draft=$1 WHERE id=$2',[JSON.stringify(custom.draft),user.project])
   await jobs.publish(user.workspace,custom)
@@ -448,8 +514,13 @@ test('private control is bound to the author, original tab, project, preparing w
   now+=20000
   await assert.rejects(jobs.controlAuthor({...user,id:'someone-else'},orphan.id),{status:404})
   assert.equal(await jobs.controlAuthor(user,job.id),'queued')
+  assert.equal((await jobs.cloudUsage(user.id)).available,0)
   now+=11000
+  // No worker poll or dashboard refresh between timeout and resubmission.
+  const replacement=await submit({...input,request:randomUUID()})
   assert.equal((await jobs.get('a',orphan.id)).state,'cancelled')
+  await jobs.cancel(user,replacement.id)
+  assert.equal((await jobs.cloudUsage(user.id)).available,1)
   assert.equal(job.interactive,true)
   assert.equal(job.controller,undefined)
   await assert.rejects(submit({...input,controller:worker.publicKey}),{status:409})

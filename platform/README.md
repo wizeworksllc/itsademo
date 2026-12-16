@@ -114,7 +114,7 @@ The pilot supports up to 10 scenes and 100 compiled steps with voice off. Each j
 
 The public [site connections guide](../web/public/site-connections.html) is available at [the local website](http://127.0.0.1:4174/site-connections) and [the workspace](http://127.0.0.1:4175/site-connections). Serve `/site-connections`, `/site-connections.css` and `/site-connections.mjs` on both hosts with the shared fonts, logo, favicon and `base.css`.
 
-For the local preview, apply [migration 011](migrations/011_project_resources.sql) and rebuild the recorder. The preview runs migrations on startup. Enable the same options on the API and managed supervisor. Microsoft sign-in is independent and optional.
+For the local preview, apply migrations through [012](migrations/012_cloud_starts.sql) and rebuild the recorder. The preview runs migrations on startup. Enable the same options on the API and managed supervisor. Microsoft sign-in is independent and optional.
 
 ```sh
 npm run build:record --prefix platform
@@ -168,7 +168,7 @@ The cache needs the commands in [the local ACL](local-keys.mjs), including singl
 
 Blocked-site lists use authenticated encryption bound to the job ID, a 30-minute expiry and the current project version. Saving the project or changing permissions invalidates older entries across replicas. A cache outage hides optional lists without blocking the workspace. A configured but unavailable cache stops startup. Never fall back to process memory on one replica.
 
-Only the preview and site lists are shared. The managed supervisor still calls its own API with that process’s runner credential. A cache cannot transfer a live browser between hosts or restore a closed tab. Test hosted routing, capacity, authentication and container isolation in staging. No SQL migration beyond 011 is needed.
+Only the preview and site lists are shared. The managed supervisor still calls its own API with that process’s runner credential. A cache cannot transfer a live browser between hosts or restore a closed tab. Test hosted routing, capacity, authentication and container isolation in staging. The cache itself needs no extra SQL migration.
 
 #### Live sign-in example
 
@@ -192,7 +192,7 @@ For Google, use a [paired computer and dedicated Chrome profile](#record-a-custo
 
 #### Runner configuration for deployment
 
-The API and trusted recorder supervisor must use the same destination policy. Live access defaults to off. Use `--docker-record` and a freshly built image. Apply migrations through [011](migrations/011_project_resources.sql) and rebuild `itsademo-record:sandbox-v3` before switching workers. Avoid mixed versions. A live job pins its exact script revision and origin policy and fails if either no longer matches.
+The API and trusted recorder supervisor must use the same destination policy. Live access defaults to off. Use `--docker-record` and a freshly built image. Apply migrations through [012](migrations/012_cloud_starts.sql) and rebuild `itsademo-record:sandbox-v3` before switching workers. Avoid mixed versions. A live job pins its exact script revision and origin policy and fails if either no longer matches.
 
 `ITSADEMO_LIVE_SITES` is a JSON map of exact starting origins to their required asset and API origins. Without `--live-public`, only the listed starting origins are eligible. With that flag, other eligible sites can contact their own starting origin plus any enabled [project site connections](#project-site-connections). A configured offline copy takes precedence for its matching revision. Example for PowerShell with an explicit allowlist only
 
@@ -203,7 +203,7 @@ npm run dev:docker --prefix platform
 
 The Chromium container keeps `--network=none` and uses a [loopback proxy](live-proxy.mjs). The [host relay](live-network.mjs) accepts an index into the approved list and connects to port 443 only. It checks every returned IPv4 address against the special-range exclusions, then pins one address for that origin for the take. Chromium handles TLS, site cookies and certificate verification. The relay limits each take to 32 concurrent connections, 256 total and 96 MiB of framed traffic per direction. The supervisor retains workspace tokens, job leases and storage access.
 
-Keep this preview behind local development access. Before enabling public traffic in a hosted environment, use a separate egress boundary that denies private, infrastructure and deployment-specific addresses, enforce account usage budgets alongside the [workspace queue limits](#cloud-recording-capacity) and verify tenant isolation. The supervisor needs a supported isolated container runtime. Never mount the engine socket in a recording container. The [network tests](live.test.mjs) use synthetic addresses. `npm run test:live --prefix platform` is an explicit external test using HTTPBin's public demo API, including closed-tab recovery, cancellation and redirect denial.
+Keep this preview behind local development access. Before enabling public traffic in a hosted environment, use a separate egress boundary that denies private, infrastructure and deployment-specific addresses, configure [account limits](#account-cloud-starts) alongside the [workspace queue limits](#cloud-recording-capacity) and verify tenant isolation. The supervisor needs a supported isolated container runtime. Never mount the engine socket in a recording container. The [network tests](live.test.mjs) use synthetic addresses. `npm run test:live --prefix platform` is an explicit external test using HTTPBin's public demo API, including closed-tab recovery, cancellation and redirect denial.
 
 ### Offline Forma recordings
 
@@ -394,7 +394,21 @@ The [queue](jobs.mjs) picks the oldest eligible take. A workspace can have one a
 
 While a private preview waits, the author’s tab polls once per second. PostgreSQL saves a check-in at most every five seconds. After 30 seconds without a saved check-in, the next queue operation cancels the waiting preview. The three-minute sign-in timer starts on the worker. Signed-out requests and recordings already underway can continue after the tab closes.
 
-Run `npm run test:live:capacity --prefix platform` with local PostgreSQL and the recorder image. The test uses HTTPBin, two temporary accounts and three phone-sized previews. It checks concurrent browsers, workspace isolation, full-queue messaging, cancellation and the next waiting preview. Verify sustained load, host cleanup, usage budgets and account-level abuse limits separately before public launch.
+Run `npm run test:live:capacity --prefix platform` with local PostgreSQL and the recorder image. The test uses HTTPBin, two temporary accounts and three phone-sized previews. It checks concurrent browsers, workspace isolation, full-queue messaging, cancellation and the next waiting preview. Verify sustained load, host cleanup, storage budgets and signup abuse controls separately before public launch.
+
+### Account cloud starts
+
+Set `ITSADEMO_CLOUD_STARTS_24H` on every API instance to limit how often one signed-in person can start a cloud browser across all their workspaces. For example, use `ITSADEMO_CLOUD_STARTS_24H=20` for a staging test. This is a rolling 24-hour window. The setting accepts whole numbers from 1 through 999999. Leave it unset for unrestricted development. The separate workspace queue and worker limits still apply.
+
+Apply [migration 012](migrations/012_cloud_starts.sql) before starting this version. The preview applies it automatically. Use the same setting and version on every server and keep their clocks synchronized. PostgreSQL records the start time at worker claim even when the limit is off. Older takes with no recorded start time are excluded. Lowering a limit leaves accepted work in place and can delay the next available start.
+
+- A waiting request reserves one start. Cancelling before a worker claims it returns that reservation. An abandoned private request releases it when it expires.
+- Once a worker claims a take, it counts for 24 hours, including setup failures, private previews, site checks, interruptions and cancellations. Continuing from sign-in into recording uses the same start. A repeated submission with the original request ID and details returns the original job.
+- Paired devices and assembly exports never use cloud starts. Storage size, rendering time, multiple signups and request rates need separate controls.
+
+`/v1/workspace` returns `cloudUsage` for the signed-in account only. It is null when disabled. Otherwise it contains `limit`, `started`, `reserved`, `available` and `availableAt`. The last field gives the next opening in Unix milliseconds when exhausted, or null if a start is already available or all places are reserved. While full, `waiting` can link to the author's oldest waiting project in a workspace they still belong to. A new submission over the limit returns HTTP 429. Refresh the workspace before starting another take.
+
+Run `npm run test:live:capacity --prefix platform` to verify the mobile shortcut from an empty workspace to a waiting project. Run `node platform/check.mjs` to check a one-start limit through sign-out, playback, paired recording and export. The [public site guide](../web/public/site-connections.html) explains starts in plain language.
 
 ### Recording worker recovery
 

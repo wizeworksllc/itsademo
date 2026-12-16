@@ -6,7 +6,7 @@ import { mkdir,mkdtemp,writeFile,readFile,rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadScenario } from '../src/scenario.js'
-import { queue,fixtureRevision,requireThat,blockSize } from './jobs.mjs'
+import { queue,fixtureRevision,requireThat,blockSize,cloudStartLimit } from './jobs.mjs'
 import { sendVideo } from './video.mjs'
 import { accounts } from './auth.mjs'
 import { providers } from './mail.mjs'
@@ -73,8 +73,9 @@ async function read(req,binary,bodyLimit=4096) {
 
 export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
   dockerRender=false,dockerRecord=false,recordWorkers=1,site,liveSites,publicSites=false,liveMicrosoft=false,
-  projectResources=false,authOptions,storage={},database,sessionCache,launchRecorder}={}) {
+  projectResources=false,authOptions,storage={},database,sessionCache,launchRecorder,cloudStarts}={}) {
   const slots=recordingSlots(dockerRecord,recordWorkers)
+  cloudStartLimit(cloudStarts)
   if (projectResources && !publicSites) throw Error('Project connections require public live recording.')
   if (renderToken!==undefined && !/^[a-f0-9]{64}$/.test(renderToken)) throw Error('Expected a 32-byte hex render credential.')
   if (renderToken && dockerRender) throw Error('For an external renderer, select Docker on the worker itself.')
@@ -90,7 +91,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
   if (!database) throw Error('A PostgreSQL database is required.')
   const db=pool(database)
   const links=devices(db)
-  const jobs=queue(db,Date.now,media)
+  const jobs=queue(db,Date.now,media,cloudStarts)
   let cache,controls,hints
   const brands=brandService(db,media)
   const assembly=assemblyService(db,jobs,brands)
@@ -340,7 +341,8 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
           siteCopy:copy?{sha256:copy,captured:site.copy.captured}:null,live,manageResources,
           microsoft,
           brand:scope.draft.brand?.name,plan:revision?.plan,issue:scope.issue,scenes:scope.draft.scenes.map(s=>s.name),
-          runners,jobs:recent,recordingQueue:await jobs.recordingQueue(user.workspace)})
+          runners,jobs:recent,recordingQueue:await jobs.recordingQueue(user.workspace),
+          cloudUsage:await jobs.cloudUsage(user.id)})
       }
       if (path==='/v1/jobs') {
         const approved={snapshot:copy,live:jobPolicy(live,liveMicrosoft,body)?.id}
@@ -431,6 +433,7 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
     database:await databaseConfig(process.env),renderToken:process.env.ITSADEMO_RENDER_TOKEN,
     liveSites:JSON.parse(process.env.ITSADEMO_LIVE_SITES??'{}'),
     recordWorkers:process.env.ITSADEMO_RECORD_WORKERS,
+    cloudStarts:process.env.ITSADEMO_CLOUD_STARTS_24H,
     publicSites:process.argv.includes('--live-public'),
     projectResources:process.argv.includes('--project-resources'),
     liveMicrosoft:process.argv.includes('--live-microsoft'),

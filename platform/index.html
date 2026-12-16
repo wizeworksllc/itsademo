@@ -95,6 +95,14 @@
         </div>
       </div>
       <p id="destination">You can close this tab after recording starts.</p>
+      <div id="cloud-usage" hidden>
+        <details>
+          <summary id="starts-left"></summary>
+          <p>Each time ItsaDemo begins setting up a cloud browser, it uses one start for 24 hours across all your workspaces. This includes private previews and site checks, even if setup fails or you stop early.</p>
+          <p>Waiting takes reserve a start. Cancel while waiting to get it back. Paired computers and video exports don’t use starts.</p>
+        </details>
+        <p id="starts-help" role="status" hidden></p>
+      </div>
       <p id="cloud-queue" role="status" hidden></p>
       <button type="button" id="view-queue" hidden>View next waiting project</button>
       <button class="btn primary" id="record" disabled><i data-icon="record"></i><span id="record-label">Start recording</span></button>

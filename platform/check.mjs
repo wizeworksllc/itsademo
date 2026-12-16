@@ -24,7 +24,7 @@ if (storage.ITSADEMO_MEDIA_BACKEND==='azurite') {
 const isolated=await fixture()
 const dockerRender=process.argv.includes('--docker-render')
 const dockerRecord=process.argv.includes('--docker-record')
-const server=await start({database:isolated.config,port:0,folder,storage,dockerRender,dockerRecord})
+const server=await start({database:isolated.config,port:0,folder,storage,dockerRender,dockerRecord,cloudStarts:1})
 const {origin}=server
 const errors=[]
 let browser,runner
@@ -99,6 +99,10 @@ try {
   }
   const phone=await open(390,true)
   const ws=await (await post(phone,'workspace')).json()
+  assert.equal(ws.cloudUsage.available,1)
+  await phone.click('#starts-left')
+  assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await phone.click('#starts-left')
   assert.equal(ws.runners.length,1)
   const ready=Promise.withResolvers()
   const pairing=deviceCommand('pair','Studio laptop',{...cli,
@@ -199,11 +203,17 @@ try {
   assert.equal((await visitor.request.get(privateVideo)).status(),404)
   assert.equal((await visitor.request.head(privateVideo.replace('/movie','/download'))).status(),404)
   const recorded=await (await post(desktop,'workspace')).json()
+  assert.equal(other.cloudUsage.available,1)
+  assert.equal(recorded.cloudUsage.available,0)
+  assert.ok(recorded.cloudUsage.availableAt>Date.now())
+  assert.equal(await desktop.isDisabled('#record'),true)
+  assert.match(await desktop.innerText('#starts-help'),/next start is available/)
   for (const scope of [other,recorded]) for (const action of ['movie','report','cancel','status'])
     assert.equal((await post(visitor,'jobs/'+recorded.jobs[0].id+'/'+action,{},scope)).status(),404)
   await visitor.close()
   console.log('Mobile submission, closed tab, fresh desktop session, playback, report and MP4 checks passed')
   await desktop.check('[value=device]')
+  assert.ok(await desktop.isHidden('#cloud-usage'))
   await desktop.click('#record')
   await desktop.waitForSelector('[data-state=recording]')
   await desktop.locator('article').getByText('Cancel',{exact:true}).click()
@@ -241,6 +251,13 @@ try {
   await tablet.waitForSelector('#dashboard:visible')
   assert.equal(await tablet.textContent('#project'),'Separate walkthrough')
   const separate={active:{id:await tablet.inputValue('#spaces')},selected:{id:await tablet.inputValue('#projects')}}
+  const separateProject=await (await post(tablet,'workspace',{},separate)).json()
+  assert.equal(separateProject.cloudUsage.availableAt,recorded.cloudUsage.availableAt)
+  assert.equal(await tablet.isDisabled('#record'),true)
+  const denied=await post(tablet,'jobs',{target:'managed',request:randomUUID(),revision:separateProject.revision},separate)
+  assert.equal(denied.status(),429)
+  assert.match((await denied.json()).error,/across all workspaces/)
+  console.log('Account limit persisted across workspaces without blocking device recording')
   await tablet.selectOption('#spaces',ws.active.id)
   await tablet.waitForSelector('article[data-state=completed]')
   await tablet.click('#logout')

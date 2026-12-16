@@ -9,6 +9,14 @@ export const sha=bytes=>createHash('sha256').update(bytes).digest('hex')
 export const leaseMs=15000
 const recordingLimit=5
 const queueTimeout=30000
+const dayMs=24*60*60*1000
+
+export function cloudStartLimit(value) {
+  if (value===undefined) return null
+  if (!['number','string'].includes(typeof value) || !/^[1-9]\d{0,5}$/.test(String(value)))
+    throw Error('ITSADEMO_CLOUD_STARTS_24H must be a positive whole number up to 999999.')
+  return Number(value)
+}
 export const maxMovie=1024**3
 export const blockSize=2*1024**2
 const count=file=>Math.ceil(file.movie_bytes/file.block_size)
@@ -25,7 +33,32 @@ export function requireThat(condition,code=400,message='Invalid request.') {
 }
 
 // Job ownership and publication are checked again at the database boundary.
-export function queue(db,now=Date.now,media) {
+export function queue(db,now=Date.now,media,limitSetting) {
+  const limit=cloudStartLimit(limitSetting)
+  // A waiting take changes from reserved to started in a single UPDATE.
+  // Reading both states in one snapshot keeps a concurrent claim from
+  // counting twice or leaving a gap for a new submission.
+  async function usage(client,author) {
+    if (limit===null) return null
+    const {started,reserved,release}=await row(client,`SELECT
+      count(cloud_started)::int AS started,
+      count(*) FILTER (WHERE state='queued')::int AS reserved,
+      (array_agg(cloud_started ORDER BY cloud_started DESC NULLS FIRST))[$3]::float8 AS release
+      FROM jobs WHERE author=$1 AND target='managed' AND assembly IS NULL
+        AND (state='queued' OR cloud_started>$2)`,author,now()-dayMs,limit)
+    return {limit,started,reserved,available:Math.max(0,limit-started-reserved),
+      availableAt:release===null?null:release+dayMs}
+  }
+  async function cloudUsage(author) {
+    const result=await usage(db,author)
+    if (result?.reserved && !result.available) {
+      result.waiting=await row(db,`SELECT j.workspace,j.project_id AS project
+        FROM jobs j JOIN members m ON m.workspace=j.workspace AND m.user_id=j.author
+        WHERE j.author=$1 AND j.target='managed' AND j.assembly IS NULL AND j.state='queued'
+        ORDER BY j.ordinal LIMIT 1`,author)
+    }
+    return result
+  }
   async function capacity(client,workspace) {
     const at=now()
     const {running,waiting,next}=await row(client,`SELECT
@@ -43,11 +76,16 @@ export function queue(db,now=Date.now,media) {
     await db.query('DELETE FROM recording_files WHERE id=$1',[ref.id])
     return true
   }
-  async function expire() {
+  async function expireWaiting(client,author=null) {
     // Only private previews depend on a live tab while waiting. A signed-out
     // recording survives the tab closing, as does a take already underway.
-    await db.query(`UPDATE jobs SET state='cancelled',updated=$1 WHERE state='queued'
-      AND target='managed' AND controller IS NOT NULL AND updated<=$2`,[now(),now()-queueTimeout])
+    const at=now()
+    await client.query(`UPDATE jobs SET state='cancelled',updated=$1 WHERE state='queued'
+      AND target='managed' AND controller IS NOT NULL AND updated<=$2
+      AND ($3::text IS NULL OR author=$3)`,[at,at-queueTimeout,author])
+  }
+  async function expire() {
+    await expireWaiting(db)
     // Execution may already have changed an external system. Never requeue.
     await db.query("UPDATE jobs SET state='interrupted',updated=$1,lease=NULL,expires=NULL WHERE expires<=$1",[now()])
   }
@@ -96,6 +134,7 @@ export function queue(db,now=Date.now,media) {
     return bytes
   }
   return {
+    cloudUsage,
     recordingQueue:workspace=>capacity(db,workspace),
     async cleanup() {
       await expire()
@@ -132,7 +171,13 @@ export function queue(db,now=Date.now,media) {
           }
         }
         // Serialize admission across projects and API instances in this workspace.
-        if (target==='managed') await client.query('SELECT pg_advisory_xact_lock(2,hashtext($1))',[workspace])
+        if (target==='managed') {
+          if (limit!==null) {
+            await client.query('SELECT pg_advisory_xact_lock(4,hashtext($1))',[author])
+            await expireWaiting(client,author)
+          }
+          await client.query('SELECT pg_advisory_xact_lock(2,hashtext($1))',[workspace])
+        }
         const current=await row(client,'SELECT version,draft IS NOT NULL AS custom FROM projects WHERE workspace=$1 AND id=$2 FOR SHARE',workspace,project)
         requireThat(current,404,'Project unavailable.')
         requireThat(current.custom===!!plan && current.version===version,409,'The project changed. Review the new version first.')
@@ -141,8 +186,11 @@ export function queue(db,now=Date.now,media) {
           VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(workspace,author,request) DO NOTHING`,
           [randomUUID(),workspace,author,request,revision,target,device,now(),project,profile,storage,snapshot,live,controller])
         if (target==='managed' && inserted.rowCount) {
-          const {running,waiting,limit}=await capacity(client,workspace)
-          requireThat(running+waiting<=limit,429,'This workspace’s cloud recording queue is full. Wait for a take to finish or cancel a waiting take.')
+          const slots=await capacity(client,workspace)
+          requireThat(slots.running+slots.waiting<=slots.limit,429,'This workspace’s cloud recording queue is full. Wait for a take to finish or cancel a waiting take.')
+          const account=await usage(client,author)
+          if (account) requireThat(account.started+account.reserved<=limit,429,
+            'You’ve reached your cloud browser limit across all workspaces. Check your available starts before trying again.')
         }
         const job=await row(client,`SELECT id,revision,target,device,project_id,profile,storage,snapshot,live,controller,assembly IS NOT NULL AS assembled FROM jobs
           WHERE workspace=$1 AND author=$2 AND request=$3`,workspace,author,request)
@@ -196,6 +244,7 @@ export function queue(db,now=Date.now,media) {
         if (recording) await client.query('SELECT pg_advisory_xact_lock(3,1)')
         const lease=randomUUID(),at=now()
         const job=await row(client,`UPDATE jobs SET runner=$1,lease=$2,expires=$3,
+          cloud_started=CASE WHEN $10::boolean THEN $4::bigint ELSE NULL END,
           state=CASE WHEN assembly IS NOT NULL THEN 'rendering' WHEN storage IS NULL THEN 'preparing' ELSE 'awaiting' END,updated=$4
           WHERE id=(SELECT j.id FROM jobs j WHERE ($5::boolean OR j.workspace=$6) AND j.target=$7 AND (j.device IS NULL OR j.device=$1)
             AND (j.assembly IS NOT NULL)=$8 AND j.state='queued' AND (j.controller IS NULL OR j.updated>$9)

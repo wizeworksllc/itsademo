@@ -193,8 +193,8 @@ async function checkCapacity(origin,phone,home,post,headers,draft,open) {
   assert.deepEqual(b.recordingQueue,{running:1,waiting:0,limit:5,nextProject:null})
   assert.deepEqual([a.jobs[0].runner,b.jobs[0].runner].sort(),['managed-docker-1','managed-docker-2'])
   assert.equal((await second.post('/v1/jobs/'+a.jobs[0].id+'/control',{after:0},second.headers)).status(),404)
-  // Fill the remaining places behind the private preview. The fresh project
-  // has no jobs of its own, so only the workspace limit can disable Record.
+  // Fill the remaining places behind the private preview, then check the
+  // same account from an empty workspace with a separate queue.
   const submit=()=>post('/v1/jobs',{target:'managed',revision:a.revision,live:a.live.id,request:randomUUID()},headers)
   const extra=[]
   for (let i=0;i<3;i++) {
@@ -205,19 +205,39 @@ async function checkCapacity(origin,phone,home,post,headers,draft,open) {
   assert.equal((await submit()).status(),429)
   await fresh.locator('#cloud-queue').filter({hasText:'queue is full'}).waitFor()
   assert.equal(await fresh.isDisabled('#record'),true)
+  assert.equal((await home()).cloudUsage.reserved,4)
+  assert.equal((await other()).cloudUsage.available,4)
+  assert.match(await fresh.textContent('#starts-left'),/0 of 5 available/)
   assert.ok(await fresh.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await fresh.screenshot({path:folder+'/full.png',fullPage:true})
-  for (const id of extra) assert.equal((await (await post('/v1/jobs/'+id+'/cancel',{},headers)).json()).state,'cancelled')
-  await fresh.waitForSelector('#record:enabled')
+  await fresh.click('#new-space')
+  await fresh.fill('#title','Other workspace')
+  await fresh.click('#save')
+  await fresh.waitForFunction(()=>document.querySelector('#spaces').selectedOptions[0]?.textContent==='Other workspace')
+  await fresh.waitForSelector('#cloud-queue',{state:'hidden'})
+  assert.equal(await fresh.isDisabled('#record'),true)
+  assert.match(await fresh.innerText('#starts-help'),/4 starts are reserved/)
+  await fresh.screenshot({path:folder+'/usage.png',fullPage:true})
   await fresh.click('#view-queue')
   await fresh.waitForSelector('article[data-state=queued]')
   assert.equal(await fresh.inputValue('#projects'),project)
-  assert.equal(await fresh.innerText('article[data-state=queued] span'),'Waiting for a cloud browser')
+  assert.equal(await fresh.inputValue('#spaces'),headers['X-Workspace'])
+  await fresh.selectOption('#spaces',{label:'Other workspace'})
+  for (const id of extra) assert.equal((await (await post('/v1/jobs/'+id+'/cancel',{},headers)).json()).state,'cancelled')
+  // The button enables after the first cancellation. Wait for the dashboard
+  // poll that includes all three cancellations before checking its total.
+  assert.equal((await home()).cloudUsage.available,3)
+  await fresh.locator('#starts-left').filter({hasText:'3 of 5 available'}).waitFor()
+  await fresh.waitForSelector('#record:enabled')
+  assert.equal(await fresh.isHidden('#view-queue'),true)
+  assert.equal(await queued.innerText('article[data-state=queued] span'),'Waiting for a cloud browser')
   await fresh.close()
   await stop(phone)
   await queued.waitForSelector('#private-screen:visible')
   assert.equal((await other()).jobs[0].state,'preparing')
   await Promise.all([stop(queued),stop(parallel)])
+  assert.equal((await home()).cloudUsage.started,2)
+  assert.equal((await home()).cloudUsage.reserved,0)
   assert.deepEqual((await home()).recordingQueue,{waiting:0,running:0,limit:5,nextProject:null})
   assert.deepEqual((await other()).recordingQueue,{waiting:0,running:0,limit:5,nextProject:null})
   assert.deepEqual(errors,[])
@@ -226,7 +246,7 @@ async function checkCapacity(origin,phone,home,post,headers,draft,open) {
 
 async function run() {
   const options={database:isolated.config,port:0,folder,renderWorkers:0,dockerRecord:true,
-    recordWorkers:capacity?2:1,
+    recordWorkers:capacity?2:1,cloudStarts:capacity?5:undefined,
     launchRecorder:recovery?launchRecorder:undefined,
     sessionCache:shared || (recovery && process.argv.includes('--local-cache'))?await cacheConfig({},true):undefined,
     publicSites:true,projectResources:connections,liveMicrosoft:interactive,authOptions:{send:async msg=>messages.push(msg)}}
