@@ -17,6 +17,7 @@ const help = `ItsaDemo!  ·  Your app. On cue.
   itsademo record <scenario.yaml>          Record a browser walkthrough
   itsademo batch <batch.yaml> [--live]     Record every scenario in a batch, one after another
   itsademo redact <movie.mp4> --masks <file.yaml>  Export a silent masked copy
+  itsademo join <a.mp4> <b.mp4> [...] -o <out.mp4>  Join clips in order, one chapter per clip
 
   --out, -o <file.mp4>     Choose a new MP4 filename
   --headed                 Show the browser for manual checkpoints
@@ -59,6 +60,22 @@ async function main() {
     return console.log('Saved a silent masked copy without separate subtitle tracks. Review before sharing.\n  ' + out);
   }
   if (values.masks !== undefined) throw new Error('--masks requires redact');
+  if (command === 'join') {
+    if (!file || !extra.length || !values.out || Object.keys(values).some(key => key !== 'out')) {
+      throw new Error('Usage: itsademo join <a.mp4> <b.mp4> [...] -o <out.mp4>');
+    }
+    const { joinMovies } = await import('../src/join.js');
+    const result = await joinMovies([file, ...extra], values.out, { onPart: part => {
+      const run = part.evidence;
+      const note = !run ? 'no run evidence' : !run.matches ? 'changed after recording' :
+        run.kind + ' ' + run.status + (run.scenario ? ' · ' + run.scenario : '');
+      console.log('  ' + basename(part.file) + '  ' + part.seconds.toFixed(1) + 's  ' + note);
+    } });
+    const size = result.manifest.output.withinSizeLimit === false ? '\n  Over the review profile size limit.' : '';
+    console.log('\n  Joined ' + result.parts.length + ' clips · ' + result.seconds.toFixed(1) + 's\n  ' +
+      resolve(values.out) + '\n  ' + result.evidence + size);
+    return;
+  }
   if (values.live !== undefined && command !== 'batch') throw new Error('--live requires batch');
   if (command === 'batch') {
     if (!file || extra.length || Object.keys(values).some(key => key !== 'live')) {

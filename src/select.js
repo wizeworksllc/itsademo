@@ -51,10 +51,12 @@ function preparePicker(select) {
 export async function chooseOption(page, target, step, position) {
   const occurrence = step.occurrence ?? 1;
   const direct = async () => {
-    if (step.occurrence === undefined) return target.selectOption({ label: step.label });
-    const index = await target.evaluate((el, {label, occurrence}) =>
-      Array.from(el.options).filter(o => o.label === label)[occurrence - 1]?.index, {label:step.label, occurrence});
-    if (index === undefined) throw new Error('Requested option occurrence is missing');
+    if (step.occurrence === undefined && step.value === undefined) return target.selectOption({ label: step.label });
+    const index = await target.evaluate((el, {label, occurrence, value}) => (value === undefined
+      ? Array.from(el.options).filter(o => o.label === label)[occurrence - 1]
+      : Array.from(el.options).find(o => o.label === label && o.value === value))?.index, {label:step.label, occurrence, value:step.value});
+    if (index === undefined) throw new Error(step.value === undefined ? 'Requested option occurrence is missing'
+      : 'No option has this label and value');
     return target.selectOption({ label: step.label, index });
   };
   if (step.showMenu === false) return direct();
@@ -71,15 +73,20 @@ export async function chooseOption(page, target, step, position) {
       throw new Error('Dropdown did not open. Use showMenu: false for direct selection.');
     }
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('itsademo:picker', { detail: true })));
-    option = await page.waitForFunction(({ select, label, occurrence }) => {
+    option = await page.waitForFunction(({ select, label, occurrence, value }) => {
       if (!select.isConnected || !select.matches(':open')) throw new Error('Dropdown closed before selection');
-      const match = Array.from(select.options).filter(o => o.label === label)[occurrence - 1];
-      if (!match) return false;
+      const match = (value === undefined ? Array.from(select.options).filter(o => o.label === label)[occurrence - 1] : Array.from(select.options).find(o => o.label === label && o.value === value));
+      if (!match) {
+        if (value !== undefined && Array.from(select.options).some(o => o.value === value)) {
+          throw new Error('The option with this value has a different label');
+        }
+        return false;
+      }
       if (match.matches(':disabled') || !match.getClientRects().length) {
         throw new Error('The requested option is disabled or hidden');
       }
       return match;
-    }, { select, label: step.label, occurrence });
+    }, { select, label: step.label, occurrence, value: step.value });
     await sleep(390);
     // Aim past the label so the pointer leaves the words readable.
     const offset = await glide(page, option.asElement(), position, .85);
@@ -87,10 +94,10 @@ export async function chooseOption(page, target, step, position) {
     await option.asElement().click({ position: offset });
     // Controlled fields may briefly restore the old value while a route or
     // query updates. Wait for the result without ever clicking a second time.
-    await page.waitForFunction(({ select, label, occurrence }) =>
+    await page.waitForFunction(({ select, label, occurrence, value }) =>
       !select.isConnected || (!select.matches(':open') && select.selectedOptions[0]?.label === label &&
-        select.selectedOptions[0] === Array.from(select.options).filter(o => o.label === label)[occurrence - 1]),
-    { select, label: step.label, occurrence }).catch(err => {
+        select.selectedOptions[0] === (value === undefined ? Array.from(select.options).filter(o => o.label === label)[occurrence - 1] : Array.from(select.options).find(o => o.label === label && o.value === value))),
+    { select, label: step.label, occurrence, value: step.value }).catch(err => {
       if (err.name === 'TimeoutError') throw new Error('The dropdown did not commit the requested option');
       throw err;
     });

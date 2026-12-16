@@ -18,13 +18,14 @@ const actions = {
   wide: ['duration'],
   narrate: ['text', 'say', 'wait', 'duration'],
   caption: ['text', 'duration', 'wait'],
-  select: ['target', 'label', 'showMenu', 'occurrence'],
+  select: ['target', 'label', 'showMenu', 'occurrence', 'value'],
   upload: ['target', 'file'],
   type: ['target', 'text', 'delay'],
   fill: ['target', 'text'],
   press: ['key'],
-  waitFor: ['target', 'state'],
-  assert: ['target', 'state'],
+  waitFor: ['target', 'state', 'timeout', 'reload'],
+  assert: ['target', 'state', 'timeout', 'reload'],
+  reload: [],
   pause: ['duration'],
   manual: ['message'],
   return: [],
@@ -131,6 +132,13 @@ export async function loadScenario(file, overrides = {}) {
       fields(step, ['action', ...actions[action]], where);
       if (actions[action].includes('target')) target(step.target, where + '.target');
       if ('state' in step) check(['visible', 'hidden'].includes(step.state), where + ': invalid state');
+      // Some apps finish work in the background and never repaint. reload
+      // reloads the page between tries until timeout, never past it.
+      if ('timeout' in step) integer(step.timeout, 100, 600000, where + '.timeout');
+      if ('reload' in step) {
+        integer(step.reload, 1000, 60000, where + '.reload');
+        check(step.reload < (step.timeout ?? spec.timeout ?? 15000), where + ': reload must be shorter than the step timeout');
+      }
       if (action === 'navigate') {
         if ('startLink' in step) {
           check(steps.length === 0 && 'startWhen' in step, where + ': startLink requires startWhen on the first navigation');
@@ -200,6 +208,12 @@ export async function loadScenario(file, overrides = {}) {
       if (action === 'select') {
         string(step.label, where + '.label');
         if ('occurrence' in step) integer(step.occurrence, 1, 10000, where + '.occurrence');
+        // value picks one of several options with the same label by its
+        // stable value, such as a channel ID. The label is still checked.
+        if ('value' in step) {
+          string(step.value, where + '.value');
+          check(!('occurrence' in step), where + ': use value or occurrence, not both');
+        }
         if ('showMenu' in step) check(typeof step.showMenu === 'boolean', where + '.showMenu must be boolean');
       }
       if (action === 'upload') {

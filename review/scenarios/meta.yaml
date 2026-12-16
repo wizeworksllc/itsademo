@@ -7,8 +7,13 @@ embedded: false
 voice: false
 zoom: false
 captions: burn
+review:
+  profile: meta
+  permissions: [instagram_basic, instagram_manage_insights]
+  consent: separate  # filmed in a supervised take
 scenes:
   - name: Connected accounts
+    shows: [instagram_basic]
     steps:
       - action: navigate
         url: https://app.rocketease.com/
@@ -42,6 +47,9 @@ scenes:
         text: instagram_basic · Review the connected Instagram business account.
         duration: 3800
         wait: false
+      - action: assert
+        target:
+          css: li:has(:text-is("Instagram Business account")):visible
       - action: highlight
         target:
           css: li:has(:text-is("Instagram Business account")):visible
@@ -49,6 +57,7 @@ scenes:
       - action: pause
         duration: 800
   - name: Channel analytics
+    shows: [instagram_manage_insights]
     steps:
       - action: click
         target:
@@ -66,7 +75,7 @@ scenes:
         target:
           label: Channel
         label: wizeworks
-        occurrence: 2
+        value: d47877aa-3802-4378-af6c-05a82a48bd36  # Instagram channel ID
       - action: assert
         target:
           css: section[aria-label="Audience growth"]:has-text("Instagram")

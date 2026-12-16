@@ -1,0 +1,12 @@
+# Read-only check of the RocketEase review scenarios. Nothing is posted.
+# google-login.yaml is left out: it needs a signed-out browser.
+# node bin/itsademo.js batch review/check-batch.yaml --live
+name: RocketEase review check
+out: ../recordings/review/checks
+onFailure: continue
+runs:
+  - { scenario: scenarios/google.yaml, out: 02-google.mp4, window: true, profile: true }
+  - { scenario: scenarios/linkedin.yaml, out: 03-linkedin.mp4, window: true, profile: true }
+  - { scenario: scenarios/tiktok.yaml, out: 04-tiktok.mp4, window: true, profile: true }
+  - { scenario: scenarios/meta.yaml, out: 05-meta.mp4, window: true, profile: true }
+  - { scenario: scenarios/facebook.yaml, out: 06-facebook.mp4, window: true, profile: true }

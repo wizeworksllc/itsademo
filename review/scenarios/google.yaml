@@ -7,8 +7,13 @@ embedded: false
 voice: false
 zoom: false
 captions: burn
+review:
+  profile: google
+  permissions: [youtube.readonly, business.manage, analytics.readonly]
+  consent: separate  # filmed in a supervised take
 scenes:
   - name: YouTube and Business Profile
+    shows: [youtube.readonly, business.manage]
     steps:
       - action: navigate
         url: https://app.rocketease.com/
@@ -26,6 +31,12 @@ scenes:
         target:
           role: button
           name: Connect account
+      - action: assert
+        target:
+          text: YouTube
+          within:
+            role: menu
+            name: Connect account
       - action: pause
         duration: 900
       - action: caption
@@ -53,6 +64,7 @@ scenes:
       - action: pause
         duration: 2800
   - name: Google Analytics 4
+    shows: [analytics.readonly]
     steps:
       - action: caption
         text: Open Tracking to configure a conversion source.

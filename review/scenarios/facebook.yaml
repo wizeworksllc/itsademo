@@ -7,6 +7,10 @@ embedded: false
 voice: false
 zoom: false
 captions: burn
+review:
+  profile: meta
+  permissions: [read_insights, pages_read_engagement]
+  consent: separate  # filmed in a supervised take
 scenes:
   - name: Facebook and Instagram health
     steps:
@@ -38,6 +42,7 @@ scenes:
       - action: pause
         duration: 750
   - name: Facebook Page analytics
+    shows: [read_insights, pages_read_engagement]
     steps:
       - action: click
         target:
@@ -55,7 +60,7 @@ scenes:
         target:
           label: Channel
         label: WizeWorks
-        occurrence: 2
+        value: d6a63ad8-4411-454b-81f8-d56e941764d5  # Facebook Page channel ID
       - action: assert
         target:
           css: section[aria-label="Cross-channel trend"]:has-text("Facebook")

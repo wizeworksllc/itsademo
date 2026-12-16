@@ -140,3 +140,16 @@ test('scrub keeps only the origin of every URL', () => {
     'Navigation to https://app.example.com failed');
   assert.equal(scrub('at "http://127.0.0.1:4100/a#b"'), 'at "http://127.0.0.1:4100"');
 });
+
+test('every RocketEase review scenario passes its review profile', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const { loadScenario } = await import('../src/scenario.js');
+  const files = (await readdir('review/scenarios')).filter(name => name.endsWith('.yaml'));
+  assert.ok(files.length >= 6);
+  for (const name of files) {
+    const spec = await loadScenario('review/scenarios/' + name);
+    assert.ok(spec.review, name + ' has a review block');
+    assert.equal(spec.review.failures, 0, name);
+    assert.ok(!spec.steps.some(step => 'occurrence' in step), name + ' picks duplicate names by stable value');
+  }
+});

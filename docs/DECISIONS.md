@@ -13,15 +13,18 @@
 | Treat completed production actions as evidence | A video can fail after publication. Verify external state and reuse footage. Never create a second public action merely to reconstruct a missing file. |
 | Review profiles are checklists, not policy | Each built-in profile cites official pages and the date they were read. Machine checks cover only what the script proves. Screen details stay with the operator. |
 | Batches validate everything first and need `--live` for real sites | A batch can repeat irreversible actions. Stop on the first failure by default. |
+| Reload waits are bounded | `reload` reloads only inside one step's timeout and reports how many tries it made. A missing result still fails the take. |
+| Pick duplicate names by value | Channel order in RocketEase Analytics changed between December 14 and 15. `value` uses the option's channel ID and still checks the label. |
+| `join` keeps evidence links | A joined file lists each clip's hash and its own evidence, so a reviewer can trace every chapter to a recorded run. Clips with a caption track are refused, not silently dropped. |
 | Defer broadcast work | The user wants to preserve the idea. Discovery can follow a reliable recording workflow. See [the roadmap](../ROADMAP.md). |
 
 ## Suggested next engineering work
 
 These are proposals, not existing commands or committed product requirements.
 
-1. **Exercise native controller transitions.** Build a local Windows fixture with a main window, a small non-recordable widget and a legitimate popup. Verify that the main take continues through the widget, follows the valid popup, returns correctly, pauses on external focus and never automatically resumes after a privacy pause. Test minimization and closure. The supervised stream tests currently cover protocol behavior.
-2. **Select channels by stable identity.** The Analytics control showed multiple entries named WizeWorks. The observed exact-case order after YouTube was TikTok, Facebook, LinkedIn and YouTube. Lowercase labels are distinct. This order can change. The current `occurrence` field counts from 1. Prefer a verified channel identifier or a matching visible network and handle. Fail safely on ambiguity. Do not turn observed positions into permanent business rules.
-3. **Extend run evidence to external outcomes.** Shipped December 14, 2026: a local manifest with scenario hash, settings, step outcomes, timing and output hash, plus batch reports. Still open: an external receipt reference, separate submitted, externally confirmed and unknown states, evidence for supervised takes, and an explicit recovery path for ambiguous outcomes.
+1. **Exercise native controller transitions on screen.** Shipped December 15, 2026: the window choice is a pure rule inside the controller, tested through `Supervised.exe --choose` (widget, popup, other apps, minimized, return to the earlier target). Still open: an on-screen fixture for focus loss, minimization and closure, and proof that a privacy pause never resumes by itself.
+2. **Select channels by stable identity.** Shipped December 15, 2026: `select` accepts `value`. The RocketEase review scenarios use channel IDs.
+3. **Extend run evidence to external outcomes.** Shipped: run evidence, batch reports, supervised evidence and join evidence. Still open: an external receipt reference, separate submitted, externally confirmed and unknown states, and an explicit recovery path for ambiguous outcomes.
 4. **Separate reusable capture from pilot edits.** The offline review script currently knows filenames, mask rectangles and checklist indices. Stable chapter identifiers, a validated edit plan and a preflight for missing sources would reduce manual errors. Keep immutable original footage.
 5. **Make repeatable recordings easier to review.** Consider locally generated contact sheets with masks, accessible captions and a report of changed scenes. Keep unreviewed previews private. Evaluate batch recording first on read-only local fixtures.
 

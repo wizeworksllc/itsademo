@@ -172,6 +172,16 @@ Run `.\itsademo.cmd redact recordings\tour.mp4 --masks tour.masks.yaml` to write
 
 **Review the full copy before sharing.** Boxes stay fixed during each range. Check for movement during scrolling, transitions and zooms. Frames outside the specified ranges are unchanged. A new recording can have different timing even at the same resolution.
 
+## Join clips into one video
+
+Use `join` when a review needs a main take and a short proof clip in one file.
+
+```powershell
+.\itsademo.cmd join recordings\main.mp4 recordings\proof.mp4 -o recordings\review.mp4
+```
+
+Clips play in the order given, scaled to the first clip's size. Each clip becomes a chapter. The command also writes `review.run.json`, which links every clip to its own run evidence. See [join clips](docs/SCENARIOS.md#join-clips).
+
 ## Reuse a brand across tours
 
 The [cinematic script](examples/rocketease-cinematic.yaml) uses the [ItsaDemo! profile](brands/itsademo.yaml). To apply the [RocketEase profile](brands/rocketease.yaml) for one recording, run these commands from the project folder.

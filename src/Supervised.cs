@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -6,6 +7,59 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+
+// One top-level window as the controller sees it. Handle is the stable
+// identity: Windows never reuses it while the window exists.
+struct Candidate {
+    public long Handle; public int Pid; public string Kind;
+    public bool Visible, Minimized; public int Width, Height;
+}
+
+// The window choice, kept free of Windows calls so tests can drive it.
+static class Choice {
+    public static bool Eligible(Candidate c, int pid) {
+        return c.Handle!=0 && c.Pid==pid && c.Visible && !c.Minimized && c.Kind=="Chrome_WidgetWin_1"
+            && c.Width>=320 && c.Width<=8192 && c.Height>=220 && c.Height<=8192;
+    }
+    // 1. The focused window, so a consent popup the operator opens is followed.
+    // 2. The current target, so a tooltip or a click elsewhere never moves it.
+    // 3. The most recent earlier target that still exists.
+    // 4. The largest eligible window; the lowest handle breaks a tie.
+    public static long Pick(int pid, long active, long current, IList<long> history, IList<Candidate> all) {
+        var by=new Dictionary<long,Candidate>();
+        foreach(var c in all) if(Eligible(c,pid)) by[c.Handle]=c;
+        if(by.ContainsKey(active)) return active;
+        if(by.ContainsKey(current)) return current;
+        for(int i=history.Count-1;i>=0;i--) if(by.ContainsKey(history[i])) return history[i];
+        long best=0; long area=-1;
+        foreach(var c in by.Values) {
+            long a=(long)c.Width*c.Height;
+            if(a>area || (a==area && c.Handle<best)) { best=c.Handle; area=a; }
+        }
+        return best;
+    }
+    // Test mode: read "pid", "active", "current", "history" and "window" lines.
+    public static int Run(System.IO.TextReader input) {
+        int pid=0; long active=0,current=0; var history=new List<long>(); var all=new List<Candidate>();
+        string line;
+        while((line=input.ReadLine())!=null) {
+            var f=line.Trim().Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
+            if(f.Length==0) continue;
+            switch(f[0]) {
+                case "pid": pid=int.Parse(f[1]); break;
+                case "active": active=long.Parse(f[1]); break;
+                case "current": current=long.Parse(f[1]); break;
+                case "history": for(int i=1;i<f.Length;i++) history.Add(long.Parse(f[i])); break;
+                case "window": all.Add(new Candidate{Handle=long.Parse(f[1]),Pid=int.Parse(f[2]),Kind=f[3],
+                    Visible=f[4]=="1",Minimized=f[5]=="1",Width=int.Parse(f[6]),Height=int.Parse(f[7])}); break;
+                default: throw new Exception("Unknown line: "+f[0]);
+            }
+        }
+        Console.Out.WriteLine(Pick(pid,active,current,history,all));
+        Console.Out.Flush();
+        return 0;
+    }
+}
 
 // This controller only receives a process ID for a newly launched dedicated
 // Chrome. It never reads browser data or uses desktop-wide capture.
@@ -36,33 +90,40 @@ class Supervised : Form {
     bool startedInChrome;
     protected override bool ShowWithoutActivation { get { return true; } }
 
-    bool Ours(IntPtr h) {
-        int pid;
-        GetWindowThreadProcessId(h,out pid);
-        if (pid!=chrome.Id || chrome.HasExited || IsIconic(h) || !IsWindowVisible(h)) return false;
-        var kind = new System.Text.StringBuilder(128);
+    readonly List<long> history=new List<long>();
+    Candidate Describe(IntPtr h) {
+        var c=new Candidate{Handle=h.ToInt64()};
+        if(h==IntPtr.Zero) return c;
+        GetWindowThreadProcessId(h,out c.Pid);
+        var kind=new System.Text.StringBuilder(128);
         GetClassName(h,kind,128);
-        return kind.ToString()=="Chrome_WidgetWin_1";
+        c.Kind=kind.ToString(); c.Visible=IsWindowVisible(h); c.Minimized=IsIconic(h);
+        Rect r;
+        if(GetWindowRect(h,out r)) { c.Width=r.Right-r.Left; c.Height=r.Bottom-r.Top; }
+        return c;
+    }
+    bool Ours(IntPtr h) {
+        if(chrome.HasExited || h==IntPtr.Zero) return false;
+        var c=Describe(h);
+        return c.Pid==chrome.Id && c.Visible && !c.Minimized && c.Kind=="Chrome_WidgetWin_1";
     }
     // Tooltips and account bubbles share the normal Chrome window class.
-    // Check the bounds before selecting a target, not after switching to it.
-    bool CaptureWindow(IntPtr h) {
-        Rect r;
-        if(!Ours(h) || !GetWindowRect(h,out r)) return false;
-        int w=r.Right-r.Left,hgt=r.Bottom-r.Top;
-        return w>=320 && w<=8192 && hgt>=220 && hgt<=8192;
-    }
+    // Choice checks the bounds before selecting a target, not after switching to it.
     IntPtr BrowserWindow() {
+        if(chrome.HasExited) return IntPtr.Zero;
+        var all=new List<Candidate>();
+        EnumWindows(delegate(IntPtr h, IntPtr state) { all.Add(Describe(h)); return true; },IntPtr.Zero);
         var active=GetForegroundWindow();
-        if(CaptureWindow(active)) return active;
-        if(CaptureWindow(target)) return target;
-        IntPtr result=IntPtr.Zero;
-        EnumWindows(delegate(IntPtr h, IntPtr state) {
-            if(!CaptureWindow(h)) return true;
-            result=h;
-            return false;
-        },IntPtr.Zero);
-        return result;
+        if(active!=IntPtr.Zero && !all.Exists(c=>c.Handle==active.ToInt64())) all.Add(Describe(active));
+        return new IntPtr(Choice.Pick(chrome.Id,active.ToInt64(),target.ToInt64(),history,all));
+    }
+    void Use(IntPtr next) {
+        if(next==target) return;
+        if(target!=IntPtr.Zero) { history.Remove(target.ToInt64()); history.Add(target.ToInt64()); }
+        target=next;
+        Rect r;
+        if(recording && next!=IntPtr.Zero && GetWindowRect(next,out r))
+            Console.Error.WriteLine("Window changed: "+(r.Right-r.Left)+"x"+(r.Bottom-r.Top));
     }
     void Signal(int n) { pipe.Write(n); pipe.Flush(); }
     void Pause(string why, bool interrupted=false) {
@@ -122,7 +183,7 @@ class Supervised : Form {
         else if(startedInChrome && active!=Handle && active!=IntPtr.Zero) {
             Pause("Chrome lost focus. Return to a safe screen and click Record to resume.",true);return;
         }
-        target=BrowserWindow();
+        Use(BrowserWindow());
         if(duration.Elapsed.TotalMinutes>=10) {
             Pause("Time limit reached. Save or discard this take.",true);toggle.Enabled=false;return;
         }
@@ -175,6 +236,7 @@ class Supervised : Form {
         SetProcessDPIAware(); Application.EnableVisualStyles();
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         try {
+            if(args.Length==1 && args[0]=="--choose") return Choice.Run(Console.In);
             using(var p=Process.GetProcessById(int.Parse(args[0])))
             using(var app=new Supervised(p)) Application.Run(app);
             return 0;

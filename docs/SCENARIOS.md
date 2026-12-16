@@ -71,10 +71,10 @@ Targets accept one of `role`, `label`, `text`, `testId` or `css`. Only a role ca
 
 | Actions | Authoring guidance |
 | --- | --- |
-| `navigate`, `waitFor`, `assert` | First navigation can follow a same-origin `startLink` before waiting for `startWhen`. Use `startTimeout` for that wait. Assert visible or hidden states. |
+| `navigate`, `waitFor`, `assert`, `reload` | First navigation can follow a same-origin `startLink` before waiting for `startWhen`. Use `startTimeout` for that wait. Assert visible or hidden states. `timeout` sets one step's wait. `reload: 5000` reloads the page every 5 seconds until the target appears or the step times out. Use it when the app finishes work in the background and does not repaint. `reload` on its own reloads the page once. |
 | `click`, `hover`, `press`, `scroll` | Use `popup: true` on a click and `return` after the child closes. Scope menus when a name appears twice. |
 | `type`, `fill`, `upload` | Both text actions replace existing input. Type sends consecutive keystrokes with default 72 ms delay. Upload may immediately send the selected file to the site. |
-| `select` | Choose a label on a real HTML select. The in-page picker opens and the cursor moves over the option when supported. `occurrence` starts at 1. `showMenu: false` selects directly. Script custom dropdowns with clicks. |
+| `select` | Choose a label on a real HTML select. The in-page picker opens and the cursor moves over the option when supported. When several options share a label, prefer `value`: the option's fixed value, such as a channel ID. The label must still match. `occurrence` (the Nth option with that label, from 1) breaks when the order changes. `showMenu: false` selects directly. Script custom dropdowns with clicks. |
 | `highlight`, `focus`, `wide` | Outline a target or move the camera. Zoom ranges from 1 to 3. Camera moves default to 700 ms. Reframe after a scroll or navigation. |
 | `narrate`, `caption`, `pause` | Use short cue text up to 180 characters. `say` controls pronunciation. `wait: false` overlaps actions. A timed pause remains in the video. |
 | `manual`, `previewSignIn`, `privateSignIn` | Use [the capture guide](CAPTURE.md) to choose an appropriate boundary. Both sign-in actions must be the final main-page step. |
@@ -123,7 +123,21 @@ Every `record` writes a small JSON file next to the movie. A complete take owns 
 
 The file holds the scenario name, path and SHA-256, the effective settings, each step's status (`done`, `skipped`, `failed`, `partial` or `not-run`) and time, the error, and the movie's size, SHA-256 and length. A review script adds its permission coverage and the open operator checks.
 
-It never stores typed text, captions, targets or cookies. URLs in error messages are cut to their origin. Supervised takes (`supervise`) do not write evidence yet.
+It never stores typed text, captions, targets or cookies. URLs in error messages are cut to their origin.
+
+`supervise` writes evidence too, with `kind: supervised`. It holds the site's origin, the result (`complete`, `discarded` or `failed`) and a list of events with times: `record`, `pause` with its reason, `window` when the captured Chrome window changes, and `waiting`. The controller writes only fixed messages, so no page text reaches the file.
+
+## Join clips
+
+`join` puts clips in order in one MP4:
+
+```
+itsademo join 01-main.mp4 02-proof.mp4 -o review.mp4
+```
+
+Every clip is scaled to the size and frame rate of the first one. If any clip has sound, clips without sound get silence. Each clip becomes one chapter, named after its scenario when its evidence exists. A clip with a separate caption track is refused: record it with burned captions.
+
+The join writes `review.run.json` with `kind: join`. It lists every clip with its SHA-256 and the clip's own evidence: status, scenario, review profile, and `matches: false` if the clip changed after recording. A clip with no evidence is listed too. When all clips share one built-in review profile, its size limit is checked.
 
 ## Batches
 

@@ -7,8 +7,13 @@ embedded: false
 voice: false
 zoom: false
 captions: burn
+review:
+  profile: linkedin
+  permissions: [rw_organization_admin, r_organization_social]
+  consent: separate  # filmed in a supervised take
 scenes:
   - name: Connected accounts
+    shows: [rw_organization_admin]
     steps:
       - action: navigate
         url: https://app.rocketease.com/
@@ -42,6 +47,9 @@ scenes:
         text: rw_organization_admin · Check the connected WizeWorks Page.
         duration: 3800
         wait: false
+      - action: assert
+        target:
+          css: li:has(:text-is("LinkedIn Page")):visible
       - action: highlight
         target:
           css: li:has(:text-is("LinkedIn Page")):visible
@@ -49,6 +57,7 @@ scenes:
       - action: pause
         duration: 800
   - name: Channel analytics
+    shows: [r_organization_social]
     steps:
       - action: click
         target:
@@ -66,7 +75,7 @@ scenes:
         target:
           label: Channel
         label: WizeWorks
-        occurrence: 3
+        value: ab1f2e2e-f8b2-4b31-a910-e497fa3dd4e0  # LinkedIn Page channel ID
       - action: assert
         target:
           css: section[aria-label="Cross-channel trend"]:has-text("LinkedIn")

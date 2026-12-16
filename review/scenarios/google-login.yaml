@@ -2,15 +2,24 @@ name: RocketEase · Sign-in entry
 viewport: { width: 1920, height: 1080 }
 voice: false
 embedded: false
-steps:
-  - action: navigate
-    url: https://app.rocketease.com/
-    startWhen: { role: button, name: Continue with Google }
-  - action: caption
-    text: rocketease-web · Start Google sign-in at app.rocketease.com.
-    duration: 5200
-    wait: false
-  - action: hover
-    target: { role: button, name: Continue with Google }
-  - action: pause
-    duration: 3600
+review:
+  profile: google
+  permissions: [openid, email, profile]  # apps/platform/lib/sso/config.ts in RocketEase
+  consent: separate  # filmed in a supervised take
+scenes:
+  - name: Sign-in entry
+    shows: [openid, email, profile]
+    steps:
+      - action: navigate
+        url: https://app.rocketease.com/
+        startWhen: { role: button, name: Continue with Google }
+      - action: assert
+        target: { role: button, name: Continue with Google }
+      - action: caption
+        text: openid · email · profile · rocketease-web · Start Google sign-in at app.rocketease.com.
+        duration: 5200
+        wait: false
+      - action: hover
+        target: { role: button, name: Continue with Google }
+      - action: pause
+        duration: 3600

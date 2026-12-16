@@ -7,8 +7,13 @@ embedded: false
 voice: false
 zoom: false
 captions: burn
+review:
+  profile: tiktok
+  permissions: [user.info.basic, user.info.profile, user.info.stats]
+  consent: separate  # filmed in a supervised take
 scenes:
   - name: Connected accounts
+    shows: [user.info.basic, user.info.profile]
     steps:
       - action: navigate
         url: https://app.rocketease.com/
@@ -42,6 +47,9 @@ scenes:
         text: user.info.basic · user.info.profile · Check the connected creator.
         duration: 3800
         wait: false
+      - action: assert
+        target:
+          css: li:has(:text-is("TikTok account")):visible
       - action: highlight
         target:
           css: li:has(:text-is("TikTok account")):visible
@@ -49,6 +57,7 @@ scenes:
       - action: pause
         duration: 800
   - name: Channel analytics
+    shows: [user.info.stats]
     steps:
       - action: click
         target:
@@ -66,7 +75,7 @@ scenes:
         target:
           label: Channel
         label: WizeWorks
-        occurrence: 1
+        value: 3312ea45-b871-49e1-907d-1e6b5d01bafe  # TikTok channel ID
       - action: assert
         target:
           css: section[aria-label="Audience growth"]:has-text("TikTok")

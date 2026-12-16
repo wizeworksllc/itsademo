@@ -104,6 +104,11 @@ async function perform(step, state) {
     case 'narrate':
     case 'caption': return state.timeline.cue(step);
     case 'press': return page.keyboard.press(step.key);
+    case 'reload': {
+      const response = await page.reload({ waitUntil: 'load' });
+      if (response && response.status() >= 400) throw new Error('Reload returned HTTP ' + response.status());
+      return;
+    }
   }
   const target = locate(page, step.target);
   if (step.action === 'upload') {
@@ -121,10 +126,7 @@ async function perform(step, state) {
     await target.scrollIntoViewIfNeeded();
     return;
   }
-  if (['assert', 'waitFor'].includes(step.action)) {
-    await target.waitFor({ state: step.state ?? 'visible' });
-    return;
-  }
+  if (['assert', 'waitFor'].includes(step.action)) return waitForTarget(page, target, step, state.timeout);
   await glide(page, target, position);
   await sleep(125);
   if (step.action === 'previewSignIn' || step.action === 'privateSignIn') {
@@ -147,6 +149,27 @@ async function perform(step, state) {
     await target.pressSequentially(step.text, { delay: step.delay ?? 72 });
   }
   await sleep(270);
+}
+
+// Wait for a target. With reload, reload the page each time a try runs
+// out, so work done in the background appears without a manual step.
+export async function waitForTarget(page, target, step, fallback) {
+  const wanted = { state: step.state ?? 'visible' };
+  const limit = step.timeout ?? fallback;
+  if (!step.reload) return target.waitFor({ ...wanted, timeout: limit });
+  const end = Date.now() + limit;
+  for (let tries = 1; ; tries++) {
+    try {
+      return await target.waitFor({ ...wanted, timeout: Math.max(1, Math.min(step.reload, end - Date.now())) });
+    } catch (err) {
+      if (err.name !== 'TimeoutError') throw err;
+      if (Date.now() >= end) {
+        throw new Error('Not ' + wanted.state + ' after ' + tries + (tries === 1 ? ' try' : ' tries') + ' in ' + limit + 'ms');
+      }
+      const response = await page.reload({ waitUntil: 'load' });
+      if (response && response.status() >= 400) throw new Error('Reload returned HTTP ' + response.status());
+    }
+  }
 }
 
 async function absent(file, label) {
