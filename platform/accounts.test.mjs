@@ -1,12 +1,78 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
-import { mkdtemp,rm } from 'node:fs/promises'
+import { randomUUID,scryptSync } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { mkdtemp,readFile,readdir,rm } from 'node:fs/promises'
+import { inspect } from 'node:util'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { start } from './dev.mjs'
 import { queue,fixtureRevision } from './jobs.mjs'
 import { providers } from './mail.mjs'
+
+test('signup and reset persist only salted scrypt hashes',async t=>{
+  const folder=await mkdtemp(join(tmpdir(),'itsademo-passwords-'))
+  const server=await start({folder,port:0,workers:false})
+  const db=new DatabaseSync(join(folder,'accounts.sqlite'),{readOnly:true})
+  t.after(async()=>{
+    db.close()
+    await server.close()
+    await rm(folder,{recursive:true,force:true,maxRetries:3})
+  })
+  const password=randomUUID(),replacement=randomUUID()
+  // Keep assertions boolean so failures never print a password, hash or link.
+  const containsSecret=value=>value.includes(password) || value.includes(replacement)
+  let logged=false
+  for (const method of ['debug','info','log','warn','error']) {
+    t.mock.method(console,method,(...args)=>{logged ||= containsSecret(inspect(args))})
+  }
+  async function post(path,body) {
+    const res=await fetch(server.origin+'/api/auth/'+path,{method:'POST',
+      headers:{origin:server.origin,'Content-Type':'application/json'},body:JSON.stringify(body)})
+    assert.ok(!containsSecret(await res.text()) && !containsSecret(JSON.stringify([...res.headers])),
+      'Password appeared in an auth response')
+    return res.status
+  }
+  function verifyStored(email,input) {
+    const row=db.prepare('SELECT a.password FROM account a JOIN user u ON a.userId=u.id WHERE a.providerId=? AND u.email=?')
+      .get('credential',email)
+    assert.ok(/^[a-f0-9]{32}:[a-f0-9]{128}$/.test(row?.password),'Unexpected password storage format')
+    const [salt,key]=row.password.split(':')
+    // Independently check the installed Better Auth scrypt parameters.
+    const derived=scryptSync(input,salt,64,{N:16384,r:16,p:1,maxmem:64*1024*1024})
+    assert.ok(derived.toString('hex')===key,'Stored value is not the expected scrypt hash')
+    return salt
+  }
+  const email='owner@example.com',other='other@example.com'
+  for (const address of [email,other]) {
+    assert.equal(await post('sign-up/email',{email:address,name:'Test',password}),200)
+  }
+  const salt=verifyStored(email,password)
+  assert.ok(verifyStored(other,password)!==salt,'Two accounts shared a salt')
+  const mail=join(folder,'mail')
+  async function link(kind) {
+    for (const file of await readdir(mail)) {
+      const text=await readFile(join(mail,file),'utf8')
+      if (file.startsWith(kind+'-') && text.startsWith('To: '+email+'\n'))
+        return new URLSearchParams(text.split('#')[1].split('\n')[0]).get(kind)
+    }
+    assert.fail('Missing test message')
+  }
+  assert.equal(await post('verify-email',{token:await link('verify')}),200)
+  assert.equal(await post('sign-in/email',{email,password}),200)
+  assert.equal(await post('request-password-reset',{email}),200)
+  assert.equal(await post('reset-password',{token:await link('reset'),newPassword:replacement}),200)
+  assert.ok(verifyStored(email,replacement)!==salt,'Reset reused the old salt')
+  assert.equal(await post('sign-in/email',{email,password}),401)
+  assert.equal(await post('sign-in/email',{email,password:replacement}),200)
+  assert.ok(!logged,'Password appeared in server logs')
+  // Include SQLite write-ahead logs while the server is still running.
+  for (const entry of await readdir(folder,{recursive:true,withFileTypes:true})) {
+    if (!entry.isFile()) continue
+    assert.ok(!containsSecret(await readFile(join(entry.parentPath,entry.name))),
+      'Password appeared in a preview file')
+  }
+})
 
 test('Better Auth sessions, project revisions and workspace isolation survive restart',async t=>{
   const folder=await mkdtemp(join(tmpdir(),'itsademo-accounts-'))

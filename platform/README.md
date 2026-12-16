@@ -19,6 +19,8 @@ Use **New project** to create independent Forma walkthroughs. The plus beside **
 
 [Better Auth](https://better-auth.com/docs/basic-usage) handles registration, verification, recovery, sign-in, session cookies and sign-out. [The auth module](auth.mjs) runs migrations at startup and stores accounts, rate limits and sessions in `platform/.local/accounts.sqlite`. The signing secret comes from `BETTER_AUTH_SECRET` or a randomly generated `platform/.local/auth.key`. Keep it private and consistent across restarts.
 
+[Better Auth hashes passwords with scrypt](https://better-auth.com/docs/authentication/email-password#configuration) and a fresh random salt at registration and reset. The credential row stores the salt and hash. The [password storage test](accounts.test.mjs) verifies the hash independently and checks for plaintext in preview files, mail, logs and responses. Review the test parameters when upgrading Better Auth. The preview runs over loopback HTTP. Use HTTPS before accepting sign-ins over a network.
+
 Unverified users, including accounts from the earlier preview, must confirm their address. Signing in with the correct password lets them request a fresh link. Verification links expire in an hour. Choose **Forgot password?** to request a single-use link valid for 15 minutes. Saving a new password ends existing sessions. Sign in again to return to the same projects.
 
 ### Provider settings for local development

@@ -15,6 +15,15 @@ const errors=[]
 let browser
 try {
   const email='owner@example.com',password=randomUUID()
+  const replacement=randomUUID()
+  const containsPassword=text=>text.includes(password) || text.includes(replacement)
+  async function checkStorage(page) {
+    const state=await page.context().storageState({indexedDB:true})
+    const session=await page.evaluate(()=>JSON.stringify(sessionStorage))
+    assert.ok(!containsPassword(JSON.stringify(state)) && !containsPassword(session),
+      'A test password appeared in browser storage')
+    assert.ok(!await page.inputValue('#password'),'Password field was not cleared')
+  }
   const post=async(page,path,body={},scope)=>page.request.post(origin+'/v1/'+path,{headers:{
     origin,'X-Itsademo':'preview',...(scope?{'X-Workspace':scope.active.id,'X-Project':scope.selected.id}:{})},data:body})
   browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
@@ -40,7 +49,10 @@ try {
   async function open(width,signup=false) {
     const page=await browser.newPage({viewport:{width,height:width<500?844:940}})
     page.setDefaultTimeout(12000)
-    page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
+    page.on('console',message=>{
+      if (containsPassword(message.text())) errors.push('A test password appeared in console output')
+    })
+    page.on('pageerror',e=>errors.push(containsPassword(e.message)?'Password in page error':e.message))
     await page.goto(origin)
     await page.waitForSelector('#access:visible')
     assert.equal(await page.isVisible('#google'),false)
@@ -52,6 +64,7 @@ try {
       await page.fill('#password',password)
       await page.click('#enter')
       await page.waitForSelector('#login-info:visible')
+      await checkStorage(page)
       assert.match(await page.textContent('#login-info'),/platform\/.local\/mail/)
       assert.equal((await post(page,'workspace')).status(),401)
       await confirm(page,email)
@@ -63,6 +76,7 @@ try {
     assert.equal(await page.textContent('#login-error'),'')
     await page.waitForSelector('#managed.online')
     await page.waitForSelector('#device.online')
+    await checkStorage(page)
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     return page
   }
@@ -161,15 +175,16 @@ try {
   await tablet.goto(resetURL)
   await tablet.getByLabel('New password',{exact:true}).waitFor()
   assert.equal(tablet.url(),origin+'/')
-  const replacement=randomUUID()
   await tablet.fill('#password',replacement)
   await tablet.click('#enter')
   await tablet.waitForSelector('#login-info:visible')
   assert.match(await tablet.textContent('#login-info'),/Password saved/)
+  await checkStorage(tablet)
   await tablet.fill('#email',email)
   await tablet.fill('#password',replacement)
   await tablet.click('#enter')
   await tablet.waitForSelector('#dashboard:visible')
+  await checkStorage(tablet)
   assert.equal(await tablet.locator('article').count(),3)
   console.log('Local mailbox verification and password recovery passed')
   assert.ok(!JSON.stringify(after).includes('lease'))
