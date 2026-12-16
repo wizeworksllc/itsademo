@@ -13,6 +13,7 @@ import { captionRange } from '../web/public/caption-plan.mjs'
 import { artwork } from '../web/local-takes.mjs'
 import { uploadRecording } from './runner.mjs'
 import { normalize } from './render-plan.mjs'
+import { createContainer,renderImage } from './docker-render.mjs'
 
 const hex=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value)
 const maxBytes=1024**3
@@ -45,17 +46,23 @@ async function render(dir,kind,signal) {
   } finally {signal.removeEventListener('abort',stop)}
 }
 
-async function prepare(dir,{kind,sources,kit,plan:input},request,signal) {
+async function prepare(dir,{kind,sources,kit,plan:input},request,signal,image) {
   const plan=kind==='probe'?null:normalize(input)
   const expected=new Map()
   if (plan) for (const clip of plan.clips) if (!clip.card) expected.set(clip.take,clip.sha256)
   check(Array.isArray(sources) && sources.length===(plan?expected.size:1))
+  let total=0
   for (const {take,checksum} of sources) {
     check(hex(take) && hex(checksum) && (!plan || expected.get(take)===checksum))
     expected.delete(take)
     const path=join(dir,plan?take+'.mp4':'source.mp4')
     const response=await request('source',{take})
     const size=Number(response.headers.get('content-length'))
+    total+=size
+    if (image && total>=2*maxBytes) {
+      await response.body.cancel()
+      throw Error('The sources exceed the render container scratch space.')
+    }
     check(Number.isSafeInteger(size) && size>8 && size<=maxBytes)
     await pipeline(response.body,createWriteStream(path,{flags:'wx',mode:0o600}),{signal})
     check(await hashFile(path)===checksum)
@@ -77,7 +84,7 @@ async function prepare(dir,{kind,sources,kit,plan:input},request,signal) {
 }
 
 // Only the broker knows database identities, object names and storage credentials.
-export async function listen({origin,token,folder=tmpdir()},shutdown) {
+export async function listen({origin,token,folder=tmpdir(),image},shutdown) {
   const url=new URL(origin)
   check(url.origin===origin && url.protocol==='http:' && url.hostname==='127.0.0.1' && hex(token))
   async function send(path,data,lease,signal,headers={}) {
@@ -113,8 +120,9 @@ export async function listen({origin,token,folder=tmpdir()},shutdown) {
       await beat()
       signal.throwIfAborted()
       dir=await mkdtemp(join(folder,'itsademo-render-'))
-      await prepare(dir,job,request,signal)
-      const report=await render(dir,kind,signal)
+      await prepare(dir,job,request,signal,image)
+      signal.throwIfAborted()
+      const report=image?await (await createContainer(image)).run(dir,kind,signal):await render(dir,kind,signal)
       if (kind==='probe') return await call('details',report)
       const file=join(dir,'movie.mp4')
       check(report.output.bytes<=maxBytes)
@@ -154,6 +162,7 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
   const stop=new AbortController()
   for (const signal of ['disconnect','SIGINT','SIGTERM']) process.once(signal,()=>stop.abort())
   const config=process.send?(await once(process,'message'))[0]:{
+    image:process.argv.includes('--docker-render')?await renderImage():undefined,
     origin:process.env.ITSADEMO_RENDER_ORIGIN || 'http://127.0.0.1:4175',token:process.env.ITSADEMO_RENDER_TOKEN}
   delete process.env.ITSADEMO_RENDER_TOKEN
   await listen(config,stop.signal)

@@ -23,7 +23,8 @@ const renderToken=sha(randomUUID())
 function startWorker() {
   const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>
     /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE|ITSADEMO_FFMPEG|ITSADEMO_FFPROBE)$/i.test(name)))
-  worker=spawn(process.execPath,['platform/render-worker.mjs'],{windowsHide:true,stdio:'inherit',
+  const flags=process.argv.includes('--docker-render')?['--docker-render']:[]
+  worker=spawn(process.execPath,['platform/render-worker.mjs',...flags],{windowsHide:true,stdio:'inherit',
     env:{...env,ITSADEMO_RENDER_ORIGIN:origin,ITSADEMO_RENDER_TOKEN:renderToken}})
 }
 async function stopWorker() {

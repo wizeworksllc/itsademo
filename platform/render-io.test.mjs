@@ -1,0 +1,49 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { Readable } from 'node:stream'
+import { mkdtemp,readFile,rm,writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { inputs,unpack,result,receive } from './render-io.mjs'
+
+async function folder(t) {
+  const path=await mkdtemp(join(tmpdir(),'itsademo-io-'))
+  t.after(()=>rm(path,{force:true,recursive:true}))
+  return path
+}
+function message(header,body='') {
+  const text=Buffer.from(JSON.stringify(header))
+  const size=Buffer.alloc(4)
+  size.writeUInt32BE(text.length)
+  return Readable.from([size,text,Buffer.from(body)])
+}
+async function* fragmented(chunks) {
+  for await (const chunk of chunks) for (const byte of chunk) yield Buffer.from([byte])
+}
+
+test('render files and results survive arbitrary pipe boundaries',async t=>{
+  const source=await folder(t),inside=await folder(t)
+  const video=Buffer.from([0,240,255,4,120,0,0])
+  const name='a'.repeat(64)+'.mp4'
+  await writeFile(join(source,name),video)
+  await writeFile(join(source,'assembly.json'),'[]')
+  assert.equal(await unpack(fragmented(inputs(source,'export')),inside),'export')
+  assert.deepEqual(await readFile(join(inside,name)),video)
+  await writeFile(join(inside,'movie.mp4'),video)
+  const report={kind:'assembly',status:'complete',output:{
+    bytes:video.length,sha256:createHash('sha256').update(video).digest('hex')}}
+  assert.deepEqual(await receive(fragmented(result(report,inside)),source,'export'),report)
+  assert.deepEqual(await readFile(join(source,'movie.mp4')),video)
+})
+
+test('reject unexpected paths, duplicate names, oversized files and broken streams',async t=>{
+  const dir=await folder(t)
+  for (const files of [[['../source.mp4',1]],[['source.mp4',1],['source.mp4',1]],[['source.mp4',1024**3+1]]])
+    await assert.rejects(unpack(message({kind:'probe',files},'xx'),dir),/Invalid render stream/)
+  for (const body of ['x','xxx'])
+    await assert.rejects(unpack(message({kind:'probe',files:[['source.mp4',2]]},body),await folder(t)),/Invalid render stream/)
+  await assert.rejects(unpack(Readable.from([Buffer.alloc(4,255)]),dir),/Invalid render stream/)
+  await assert.rejects(receive(message({kind:'assembly',status:'complete',output:{bytes:2,sha256:'wrong'}},'ab'),dir,'export'),
+    /Invalid render stream/)
+})

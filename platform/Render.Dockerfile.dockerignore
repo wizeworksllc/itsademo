@@ -1,0 +1,17 @@
+**
+!package.json
+!package-lock.json
+!src/evidence.js
+!src/redact.js
+!web/local-assembly.mjs
+!web/local-masks.mjs
+!web/local-audio.mjs
+!web/public/cut-plan.mjs
+!web/public/annotation-plan.mjs
+!web/public/camera-plan.mjs
+!web/public/title-card.mjs
+!web/public/mask-plan.mjs
+!web/public/mix-plan.mjs
+!web/public/caption-plan.mjs
+!platform/render.mjs
+!platform/render-io.mjs

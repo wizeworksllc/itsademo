@@ -68,7 +68,30 @@ The [assembly service](assembly-service.mjs) verifies the project and pins the p
 
 To test an independently started renderer, set `ITSADEMO_RENDER_TOKEN` to the same freshly generated 32-byte lowercase hex secret in the API and one worker environment. This switches the API to a single external worker slot. Keep the token out of command arguments and source control. Start the API normally and run `npm run render-worker --prefix platform` from the checkout in the worker environment. The worker uses `http://127.0.0.1:4175` by default. For another loopback port set `ITSADEMO_RENDER_ORIGIN`. Give the worker its own writable temporary directory and access to FFmpeg, FFprobe and the repository dependencies. It needs no database, mail, account or Blob Storage credentials. The worker token can claim jobs across workspaces, so keep it private and rotate it by restarting both processes with a new value.
 
-This preview separates processes on a trusted development machine. The API and workers still share the operating system user. Azure hosting needs separate runtime identities, restricted network access, resource limits, disposable storage and cleanup after abrupt termination. The external worker currently accepts loopback HTTP only.
+### Disposable Docker renders
+
+With Docker Desktop in Linux container mode and the [local infrastructure](#try-the-local-preview) running, use these commands from the repository root. Stop the existing port 4175 preview first if it is already running.
+
+```sh
+npm run build:render --prefix platform
+npm run dev:docker --prefix platform
+```
+
+For an independently started worker, start the API with the external worker token as described above. Use `npm run render-worker --prefix platform -- --docker-render` in the worker environment. For either mode the worker needs access to the local Docker engine. Rebuild the [image](Render.Dockerfile) and restart the worker after changing rendering code. The worker resolves `itsademo-render:preview` to a local image ID at startup. A missing image or failed container stops that operation. The normal `npm run dev --prefix platform` command keeps the original host renderer.
+
+Each probe, preview and assembly export gets a fresh [container](docker-render.mjs). The host worker handles authorization, downloads and uploads. It [streams](render-io.mjs) the selected inputs through standard input and checks the result length and SHA-256 before using the returned video. Docker receives no job token, database or storage credentials, host directory mount or Docker socket inside the container. The application server and recording browsers still run outside these containers.
+
+| Per-container setting | Local value |
+| --- | --- |
+| CPU and memory | 2 CPUs, 3 GiB including temporary files, no additional swap |
+| Scratch space | 2 GiB in `/tmp` shared by staged originals, artwork, intermediate files and the output |
+| Process limit | 256 |
+| Runtime | UID and GID 1000, read-only root, all capabilities dropped, no new privileges |
+| Connectivity | No network, no published ports, Docker logging disabled |
+
+Leave space on the host for its private staging directory as well. The worker downloads full originals even for short trims. Large inputs can exhaust scratch space before reaching the 1 GiB output limit. Docker removes containers when they exit. The worker explicitly removes its own container on cancellation. If the host shuts down abruptly, check for abandoned staging directories and inspect `docker ps -a --filter label=app.itsademo.role=render` before cleanup.
+
+The API and supervising workers share a trusted development machine. The external worker currently accepts loopback HTTP only. Azure hosting still needs independent identities, authenticated service networking and cleanup after host loss.
 
 ### Record a custom Studio project
 
@@ -214,6 +237,8 @@ The author, workspace and request UUID identify a single submission. Retrying th
 The API checks report shape, expected script and step identities, successful steps, MP4 signature, file size, duration metadata and SHA-256. It checks the lease again at commit. These checks detect mismatched files. They do not establish that an untrusted runner recorded a genuine business outcome.
 
 ## Checks
+
+Run `npm run test:docker --prefix platform` with the Compose services running to build the image, inspect the applied limits, cancel a running container and exercise both independently started and API-managed workers. The checks use disposable test databases and Azurite containers. They verify branded and multi-recording exports, previews, browser closure, retry and cancellation.
 
 Run `npm test` from the root for CLI tests only. Run `npm run test:platform` with the Compose services running for platform integration tests. These also exercise concurrent project edits, simultaneous first visits, deduplicated submissions and independent queue consumers.
 

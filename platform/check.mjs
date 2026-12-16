@@ -22,7 +22,8 @@ if (storage.ITSADEMO_MEDIA_BACKEND==='azurite') {
     .getContainerClient(storage.ITSADEMO_MEDIA_CONTAINER)
 }
 const isolated=await fixture()
-const server=await start({database:isolated.config,port:0,folder,storage})
+const dockerRender=process.argv.includes('--docker-render')
+const server=await start({database:isolated.config,port:0,folder,storage,dockerRender})
 const {origin}=server
 const errors=[]
 let browser,runner
@@ -333,6 +334,7 @@ try {
   await tablet.waitForSelector('article:first-child[data-state=completed],article:first-child[data-state=failed]',{timeout:45000})
   const result=(await (await post(tablet,'workspace',{},after)).json()).jobs[0]
   assert.ok(result.assembled)
+  if (dockerRender) assert.match(result.runner,/^render-docker-/)
   assert.equal(result.state,'completed')
   const report=await (await post(tablet,'jobs/'+result.id+'/report',{},after)).json()
   assert.equal(report.kind,'assembly')

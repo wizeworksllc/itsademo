@@ -18,6 +18,7 @@ import { assemblyService } from './assembly-service.mjs'
 import { mediaStore } from './media.mjs'
 import { brandService } from './brands.mjs'
 import { prepare } from '../web/local-takes.mjs'
+import { renderImage } from './docker-render.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
@@ -64,8 +65,10 @@ async function read(req,binary,bodyLimit=4096) {
   return bytes
 }
 
-export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,authOptions,storage={},database}={}) {
+export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,dockerRender=false,authOptions,storage={},database}={}) {
   if (renderToken!==undefined && !/^[a-f0-9]{64}$/.test(renderToken)) throw Error('Expected a 32-byte hex render credential.')
+  if (renderToken && dockerRender) throw Error('For an external renderer, select Docker on the worker itself.')
+  const image=dockerRender?await renderImage():undefined
   await mkdir(folder,{recursive:true})
   const media=await mediaStore(folder,storage)
   if (!database) throw Error('A PostgreSQL database is required.')
@@ -89,7 +92,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       renderChildren.delete(child)
       if (!closing) setTimeout(()=>{if (!closing) renderer(id,token())},1000).unref()
     })
-    child.send({origin,token:key})
+    child.send({origin,token:key,image})
   }
   const credentials=new Map(agents.map(agent=>[token(),{...agent,lastSeen:0}]))
   const children=[]
@@ -319,7 +322,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
     identity=await accounts(db,origin,folder,authOptions)
     library=workspaces(db,origin,brands)
     if (renderToken) renderer('render-external',renderToken)
-    else for (let i=0;i<renderWorkers;i++) renderer('render-'+(i+1),token())
+    else for (let i=0;i<renderWorkers;i++) renderer((image?'render-docker-':'render-')+(i+1),token())
     if (workers) for (const [key,agent] of credentials) {
       const env={...process.env}
       for (const key of Object.keys(env))
@@ -336,7 +339,8 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {
   const app=await start({authOptions:providers(process.env),storage:{ITSADEMO_MEDIA_BACKEND:'azurite',...process.env},
-    database:await databaseConfig(process.env),renderToken:process.env.ITSADEMO_RENDER_TOKEN})
+    database:await databaseConfig(process.env),renderToken:process.env.ITSADEMO_RENDER_TOKEN,
+    dockerRender:process.argv.includes('--docker-render')})
   console.log('ItsaDemo! runner preview   '+app.origin)
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,app.close)
 }

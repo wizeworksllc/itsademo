@@ -10,8 +10,11 @@
     "infra:stop": "docker compose stop",
     "migrate": "node database.mjs",
     "dev": "node dev.mjs",
+    "build:render": "cd .. && docker build -t itsademo-render:preview -f platform/Render.Dockerfile .",
+    "dev:docker": "node dev.mjs --docker-render",
     "render-worker": "node render-worker.mjs",
-    "test": "node --test jobs.test.mjs accounts.test.mjs",
+    "test": "node --test jobs.test.mjs accounts.test.mjs render-io.test.mjs",
+    "test:docker": "npm run build:render && cd .. && node --test platform/docker-render.test.mjs && node platform/brand-check.mjs --docker-render && node platform/check.mjs --azurite --docker-render",
     "test:azurite": "cd .. && node platform/check.mjs --azurite",
     "test:brands": "cd .. && node platform/brand-check.mjs"
   },
