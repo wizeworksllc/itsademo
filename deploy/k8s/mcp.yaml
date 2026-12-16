@@ -1,0 +1,48 @@
+# Stateless MCP guide and compiler (mcp/server.mjs). No credentials.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app.kubernetes.io/name: mcp }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: mcp }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets: [{ name: ghcr-pull }]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mcp
+          image: itsademo-mcp
+          ports: [{ name: http, containerPort: 4180 }]
+          env:
+            - { name: MCP_ORIGIN, value: https://mcp.itsademo.app }
+            - { name: MCP_BIND, value: 0.0.0.0 }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 192Mi }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp
+spec:
+  selector: { app.kubernetes.io/name: mcp }
+  ports:
+    - { name: http, port: 80, targetPort: http }

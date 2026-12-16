@@ -1,0 +1,224 @@
+# Build the three images and deploy them to the shared AKS cluster.
+#
+# The infrastructure (database, vault, storage, routes, DNS and the deploy
+# identity) lives in wizeworksllc/wize-infrastructure (itsademo.tf) and must
+# be released first. Its `itsademo_github_setup` output sets the AZURE_*
+# repository variables used here.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: { contents: read }
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: platform, file: platform/Dockerfile }
+          - { name: site, file: deploy/site/Dockerfile }
+          - { name: mcp, file: mcp/Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Each Dockerfile runs an import smoke test, so a pull request build is a check.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          push: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+          provenance: false
+          tags: |
+            ghcr.io/wizeworksllc/itsademo-${{ matrix.name }}:sha-${{ github.sha }}
+            ghcr.io/wizeworksllc/itsademo-${{ matrix.name }}:latest
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }},ignore-error=true
+
+  deploy:
+    needs: [images]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions: { contents: read, id-token: write }
+    concurrency: { group: deploy-itsademo-prod, cancel-in-progress: false }
+    env:
+      RESOURCE_GROUP: rg-sparx-prod-cus
+      CLUSTER: aks-sparx-prod-cus
+      NAMESPACE: itsademo
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Get cluster credentials
+        run: az aks get-credentials --resource-group "$RESOURCE_GROUP" --name "$CLUSTER" --overwrite-existing
+
+      # Vault names use hyphens; the app reads underscores. A missing required
+      # secret stops the release before anything changes in the cluster.
+      - name: Read secrets from Key Vault
+        env:
+          VAULT: ${{ vars.AZURE_KEY_VAULT_NAME }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : > /tmp/itsademo.env
+          get() { az keyvault secret show --vault-name "$VAULT" --name "$1" --query value -o tsv 2>/dev/null; }
+
+          # Written by wize-infrastructure, except RESEND-API-KEY and
+          # ITSADEMO-MAIL-FROM, which a person loads. Without mail nobody can
+          # verify an account, so the API refuses to start.
+          required=(ITSADEMO_DATABASE_URL BETTER_AUTH_SECRET AZURE_STORAGE_ACCOUNT AZURE_STORAGE_KEY
+            ITSADEMO_RENDER_TOKEN RESEND_API_KEY ITSADEMO_MAIL_FROM)
+          optional=(GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET)
+          missing=()
+          for name in "${required[@]}"; do
+            if value=$(get "${name//_/-}"); then printf '%s=%s\n' "$name" "$value" >> /tmp/itsademo.env
+            else missing+=("${name//_/-}"); fi
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing required secrets in $VAULT: ${missing[*]}"
+            exit 1
+          fi
+          for name in "${optional[@]}"; do
+            if value=$(get "${name//_/-}"); then printf '%s=%s\n' "$name" "$value" >> /tmp/itsademo.env; echo "optional secret present: $name"; fi
+          done
+
+          # Owner credentials go to a separate Secret that no Deployment mounts.
+          printf '%s' "$(get DATABASE-ADMIN-URL)" > /tmp/admin-url
+          printf '%s' "$(get ITSADEMO-APP-PASSWORD)" > /tmp/app-password
+          [ -s /tmp/admin-url ] && [ -s /tmp/app-password ] || { echo "::error::Missing DATABASE-ADMIN-URL or ITSADEMO-APP-PASSWORD"; exit 1; }
+
+          # Private images: a read:packages token, loaded by a person.
+          if user=$(get GHCR-PULL-USER) && token=$(get GHCR-PULL-TOKEN); then
+            printf '%s' "$user" > /tmp/ghcr-user; printf '%s' "$token" > /tmp/ghcr-token
+          else
+            echo "::warning::No GHCR-PULL-USER/GHCR-PULL-TOKEN in $VAULT. Pods can pull only if the packages are public."
+          fi
+
+      - name: Apply namespace and secrets
+        run: |
+          set -euo pipefail
+          kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic itsademo-env -n "$NAMESPACE" --from-env-file=/tmp/itsademo.env \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic db-admin -n "$NAMESPACE" \
+            --from-file=DATABASE_ADMIN_URL=/tmp/admin-url --from-file=ITSADEMO_APP_PASSWORD=/tmp/app-password \
+            --dry-run=client -o yaml | kubectl apply -f -
+          if [ -s /tmp/ghcr-token ]; then
+            kubectl create secret docker-registry ghcr-pull -n "$NAMESPACE" --docker-server=ghcr.io \
+              --docker-username="$(cat /tmp/ghcr-user)" --docker-password="$(cat /tmp/ghcr-token)" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          fi
+          echo "ENV_HASH=$(sha256sum /tmp/itsademo.env | cut -c1-16)" >> "$GITHUB_ENV"
+          rm -f /tmp/itsademo.env /tmp/admin-url /tmp/app-password /tmp/ghcr-user /tmp/ghcr-token
+
+      # The server admin creates the app role and hands it the database. The
+      # API then runs its own numbered migrations at startup as the database
+      # owner, exactly as in the local preview. Idempotent.
+      #
+      # GRANT itsademo_app TO CURRENT_USER: since PostgreSQL 16 a role's
+      # creator has ADMIN on it but cannot SET ROLE to it, and changing an
+      # owner requires that.
+      - name: Ensure the application role
+        run: |
+          set -euo pipefail
+          kubectl delete job db-role -n "$NAMESPACE" --ignore-not-found
+          kubectl apply -n "$NAMESPACE" -f - <<'JOBSPEC'
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: db-role
+          spec:
+            backoffLimit: 1
+            ttlSecondsAfterFinished: 600
+            template:
+              metadata:
+                labels: { app.kubernetes.io/name: db-role }
+              spec:
+                restartPolicy: Never
+                enableServiceLinks: false
+                automountServiceAccountToken: false
+                containers:
+                  - name: psql
+                    image: postgres:18-alpine
+                    command: ['sh', '-c']
+                    args:
+                      - |
+                        cat <<'SQL' | psql "${DATABASE_ADMIN_URL}?sslmode=require" -v ON_ERROR_STOP=1 -v app_password="$ITSADEMO_APP_PASSWORD"
+                        DO $do$
+                        BEGIN
+                          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'itsademo_app') THEN
+                            CREATE ROLE itsademo_app LOGIN;
+                          END IF;
+                        END
+                        $do$;
+                        ALTER ROLE itsademo_app LOGIN PASSWORD :'app_password';
+                        GRANT itsademo_app TO CURRENT_USER;
+                        ALTER DATABASE itsademo OWNER TO itsademo_app;
+                        SQL
+                    env:
+                      - name: DATABASE_ADMIN_URL
+                        valueFrom: { secretKeyRef: { name: db-admin, key: DATABASE_ADMIN_URL } }
+                      - name: ITSADEMO_APP_PASSWORD
+                        valueFrom: { secretKeyRef: { name: db-admin, key: ITSADEMO_APP_PASSWORD } }
+          JOBSPEC
+          if ! kubectl wait --for=condition=complete job/db-role -n "$NAMESPACE" --timeout=180s; then
+            echo "::error::Role job did not complete. Logs follow."
+            kubectl logs job/db-role -n "$NAMESPACE" --tail=100 || true
+            exit 1
+          fi
+
+      - name: Pin image tags and apply
+        working-directory: deploy/k8s
+        run: |
+          set -euo pipefail
+          sed -i "s|newTag: latest|newTag: sha-${GITHUB_SHA}|g; s|__ENV_HASH__|${ENV_HASH}|g" kustomization.yaml
+          if grep -q '__ENV_HASH__\|newTag: latest' kustomization.yaml; then
+            echo "::error::Image tags or ENV_HASH were not substituted."
+            exit 1
+          fi
+          kubectl kustomize . | grep 'image:'
+          kubectl apply -k . --prune -l app.kubernetes.io/managed-by=itsademo-release \
+            --prune-allowlist=apps/v1/Deployment --prune-allowlist=core/v1/Service \
+            --prune-allowlist=networking.k8s.io/v1/NetworkPolicy
+
+      - name: Wait for rollout
+        run: |
+          set -euo pipefail
+          failed=0
+          for name in app render site mcp; do
+            if ! kubectl rollout status -n "$NAMESPACE" "deploy/$name" --timeout=600s; then
+              echo "::error::Rollout of $name did not complete."
+              kubectl describe deploy "$name" -n "$NAMESPACE" || true
+              kubectl logs -n "$NAMESPACE" "deploy/$name" --tail=100 || true
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### ItsaDemo deployment"
+            echo '```'
+            kubectl -n "$NAMESPACE" get deploy,svc,job 2>&1 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,38 @@
+# Applied by .github/workflows/deploy.yml into namespace `itsademo` on the
+# shared AKS cluster. The workflow pins every image to the commit SHA and
+# stamps ENV_HASH so a rotated secret rolls the pods that read it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: itsademo
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: itsademo
+      app.kubernetes.io/managed-by: itsademo-release
+    includeSelectors: false
+resources:
+  - app.yaml
+  - render.yaml
+  - site.yaml
+  - mcp.yaml
+  - network-policy.yaml
+images:
+  - name: itsademo-platform
+    newName: ghcr.io/wizeworksllc/itsademo-platform
+    newTag: latest
+  - name: itsademo-site
+    newName: ghcr.io/wizeworksllc/itsademo-site
+    newTag: latest
+  - name: itsademo-mcp
+    newName: ghcr.io/wizeworksllc/itsademo-mcp
+    newTag: latest
+patches:
+  - target: { kind: Deployment, name: app }
+    patch: |
+      - op: add
+        path: /spec/template/metadata/annotations/itsademo.app~1env-hash
+        value: __ENV_HASH__
+  - target: { kind: Deployment, name: render }
+    patch: |
+      - op: add
+        path: /spec/template/metadata/annotations/itsademo.app~1env-hash
+        value: __ENV_HASH__

@@ -1,0 +1,51 @@
+# Render worker: claims export, preview and probe jobs from the API over the
+# in-cluster Service and runs FFmpeg in this pod. It holds only the render
+# token: no database, storage or mail credentials. Always on, because previews
+# wait at most 30 seconds for a worker.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: render
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  # One worker slot per token, so the old pod stops before the new one claims.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: render }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: render }
+      annotations: {}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets: [{ name: ghcr-pull }]
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: render
+          image: itsademo-platform
+          args: [node, platform/render-worker.mjs]
+          env:
+            - { name: ITSADEMO_RENDER_ORIGIN, value: http://app.itsademo.svc.cluster.local }
+            - name: ITSADEMO_RENDER_TOKEN
+              valueFrom:
+                secretKeyRef: { name: itsademo-env, key: ITSADEMO_RENDER_TOKEN }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "2", memory: 3Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 4Gi }
