@@ -33,7 +33,7 @@ spec:
           args: [node, platform/serve.mjs]
           ports: [{ name: http, containerPort: 4175 }]
           env:
-            - { name: ITSADEMO_PUBLIC_ORIGIN, value: https://app.itsademo.app }
+            - { name: ITSADEMO_PUBLIC_ORIGIN, value: https://studio.itsademo.app }
             - { name: ITSADEMO_INTERNAL_HOST, value: app.itsademo.svc.cluster.local }
             - { name: ITSADEMO_DATA_DIR, value: /tmp/itsademo }
             - { name: ITSADEMO_MEDIA_CONTAINER, value: itsademo-private }

@@ -1,5 +1,5 @@
 # Marketing site for itsademo.app: the home and "your AI" pages from web/public,
-# served as static files. Studio lives on app.itsademo.app.
+# served as static files. Studio lives on studio.itsademo.app.
 # Build from the repository root: docker build -f deploy/site/Dockerfile .
 FROM node:24-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5 AS fonts
 WORKDIR /build
