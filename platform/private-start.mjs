@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import { endpoint,encode } from './private-channel.mjs'
 import { checkSite } from './site-copy.mjs'
+import { toScenario } from '../web/public/model.mjs'
+import { locate } from '../src/locator.js'
 
 const credentials=['[type=password]','[autocomplete~=one-time-code]','[autocomplete~=username]',
   '[autocomplete~=current-password]','[autocomplete~=new-password]'].map(s=>'input'+s+':visible').join(',')
@@ -16,22 +18,35 @@ export async function privateStart(page,request,exchange,guard) {
   const url=new URL(request.draft.url).href
   const site=new URL(url).origin,provider=request.live?.signin?.[0]
   const end=Date.now()+180000
-  let token=null,approvedEpoch,notice='',ack=0
+  // A client-side route can work after sign-in but fail on a full reload.
+  // Only keep it when the first scripted assertion can verify it in place.
+  const first=toScenario(request.draft).scenes[0].steps.find(step=>!['navigate','narrate','caption'].includes(step.action))
+  const marker=first?.action==='assert'?locate(page,first.target):null
+  let token=null,approvedEpoch,notice='',ack=0,documentOK=false
+  page.on('response',response=>{
+    const req=response.request()
+    if (req.isNavigationRequest() && req.frame()===page.mainFrame())
+      documentOK=response.ok() && URL.parse(response.url())?.origin===site
+  })
   const safeStart=async()=>{
+    if (!documentOK || page.url()!==url) return false
     for (const frame of page.frames()) if (await frame.locator(credentials).count()) return false
+    if (marker && !await marker.isVisible().catch(()=>false)) return false
     const {tab,visited}=guard.current()
-    return tab===page && (!provider || visited) && page.url()===url
+    return tab===page && (!provider || visited) && documentOK && page.url()===url
   }
-  const load=async()=>{
+  const load=async(destination=url)=>{
     token=null
-    const response=await page.goto(url,{waitUntil:'domcontentloaded',timeout:20000})
+    await page.goto(destination,{waitUntil:'domcontentloaded',timeout:20000})
     await wait(500)
-    return response?.ok()
   }
   await load()
   while (Date.now()<end) {
     const {tab,epoch}=guard.current()
-    if (token && (approvedEpoch!==epoch || !await safeStart())) token=null
+    if (token && (approvedEpoch!==epoch || !await safeStart())) {
+      token=null
+      notice='The first screen changed. Check the start page again.'
+    }
     const origin=URL.parse(tab.url())?.origin
     if (tab!==page && tab.url()==='about:blank') {await wait(120);continue}
     checkSite(origin===site || (provider && origin===provider))
@@ -43,7 +58,9 @@ export async function privateStart(page,request,exchange,guard) {
     })
     if (!jpeg || guard.current().epoch!==epoch) continue
     checkSite(jpeg.length<570000)
-    const screen=await channel.seal({jpeg:encode(jpeg),ready,notice,ack,origin,epoch,popup:tab!==page,
+    const home=tab===page && origin===site && (page.url()!==site+'/' || !documentOK)
+    const screen=await channel.seal({jpeg:encode(jpeg),ready,ack,origin,epoch,popup:tab!==page,home,
+      notice:notice || (home && !documentOK?'The site returned an error. Open the site home to sign in.':''),
       seconds:Math.ceil((end-Date.now())/1000)})
     const {inputs}=await exchange({key:session.publicKey,screen})
     for (const message of inputs) {
@@ -72,14 +89,22 @@ export async function privateStart(page,request,exchange,guard) {
         checkSite(!token)
         if (action.type==='closePopup' && tab!==page) {
           await tab.close()
+        } else if (action.type==='home' && home) {
+          await load(site+'/')
         } else if (action.type==='check') {
           if (tab!==page || origin!==site) notice='Finish sign-in and return to the app first.'
           else if (provider && !guard.current().visited) notice='Choose Microsoft in the app before checking the start page.'
-          else if (await load() && await safeStart()) {
-            token=randomUUID()
-            approvedEpoch=guard.current().epoch
+          else {
+            if (!marker || page.url()!==url) await load()
+            const checked=guard.current().epoch
+            if (await safeStart() && checked===guard.current().epoch) {
+              token=randomUUID()
+              approvedEpoch=checked
+            } else if (!documentOK) notice='The site returned an error. Open the site home to sign in.'
+            else if (page.url()!==url || await page.locator(credentials).count())
+              notice='The starting page redirected or still shows a sign-in field. Finish signing in and check again.'
+            else notice='The first screen is missing the expected content. Check your first step and try again.'
           }
-          else notice='The starting page redirected or still shows a sign-in field. Finish signing in and check again.'
         } else if (action.type==='click') {
           const {x,y}=action
           checkSite(Number.isInteger(x) && Number.isInteger(y) && x>=0 && x<width && y>=0 && y<height)

@@ -112,16 +112,22 @@ The pilot supports up to 10 scenes and 100 compiled steps with voice off. Each j
 
 #### Private sign-in
 
-1. Set the project URL to the protected page where the video should begin. Use a trusted site and a disposable demo account. Review the script and the allowed destinations before starting.
-2. Select **Sign in before recording** and **Open private browser**. Sign in within three minutes. Tap a field in the preview, type in the masked box and choose **Send text**. Use **Tab** or **Enter** to advance. The site receives the text just as it would in a normal browser. Keep this tab open and active.
-3. Choose **Check start page**. The same browser reloads the exact starting URL. A redirect or a detected password, username or one-time-code field keeps capture off. Inspect the preview for sensitive data. Choose **Back** to keep working or **Cancel** to discard the session.
+1. Set the project URL to the exact protected page where the video should begin. Start the first scene with an `assert` step for something unique to that screen, such as the catalog heading. Use a trusted site and a disposable demo account. Review the script and the allowed destinations before starting.
+2. Select **Sign in before recording** and **Open private browser**. Sign in within three minutes. If the protected address returns an error or has no login link, choose **Open site home**. This opens the root of the same site and keeps the project URL unchanged. Tap a field in the preview, type in the masked box and choose **Send text**. Use **Tab** or **Enter** to advance. The site receives the text just as it would in a normal browser. Keep this tab open and active.
+3. Choose **Check start page**. If the URL already matches and the first step is `assert`, the recorder checks that target in place. Otherwise it loads the starting URL in the same browser. An error response, a different URL, a missing assertion target or a detected sign-in field keeps capture off. Inspect the preview for sensitive data. Choose **Back** to keep working or **Cancel** to discard the session.
 4. Choose **Start recording** only when the page is safe to share. The recorder rechecks the document before capture. Once recording starts you may close the tab. The workspace receives the video and report. The `live.privateStart` flag records an approved handoff. It does not prove authentication or redact anything displayed during recording.
 
 The default sign-in method keeps navigation on the original site. Every take starts with a fresh profile. Closing or reloading the tab loses the session key. A 20-second gap in polling during the preview stops the handoff. Sign-in cannot be resumed from another tab.
 
 The [tab](private-panel.mjs) and [recorder](private-start.mjs) use per-take [Web Crypto keys](private-channel.mjs). The API persists the tab’s public key and relays encrypted screen and input packets in process memory. The recorder handles the plaintext in its disposable browser. The API, served code, browser and worker remain trusted. Require HTTPS outside loopback, disable request body logging, and route both sides to the same API process. Restarting that process loses the handoff.
 
-Run `npm run test:private --prefix platform` with Chrome and FFmpeg for intercepted same-site, redirect and popup logins using an ephemeral password and an HttpOnly cookie. It checks the recorded frames, logs and output files. Run `npm run test:live:private --prefix platform` for a phone-sized preview, approval, playback, download, cancellation and redirect checks against HTTPBin in Docker. That test sends no credentials to HTTPBin.
+Run `npm run test:private --prefix platform` with Chrome and FFmpeg for intercepted same-site, client-side route, redirect and popup logins using an ephemeral password and an HttpOnly cookie. It checks the recorded frames, logs and output files. Run `npm run test:live:private --prefix platform` for a phone-sized preview, approval, playback, download, cancellation and redirect checks against HTTPBin in Docker. That test sends no credentials to HTTPBin.
+
+#### Live sign-in example
+
+Import [Find a product by price](examples/live-store.json) as a Studio project. Choose **Cloud runner**, **Sign in before recording**, then **Open private browser**. Use the standard sample account displayed on the [Sauce Labs training store](https://www.saucedemo.com/) in the private preview. Once Products appears, check the start page and approve the first screen. The walkthrough sorts by price, opens the bike light and returns to the catalog. It leaves the cart alone.
+
+`npm run test:live:store --prefix platform` exercises this project using a phone-sized touch viewport, local Docker and the public store. It reads the sample values from the training page at runtime. The test closes the author tab after capture starts, checks playback and the downloaded checksum, compares each frame against the empty login form and abandons a second private session. The visual comparison catches a matching login screen. It cannot detect arbitrary personal data. Review the video before sharing it.
 
 #### Microsoft work or school preview
 

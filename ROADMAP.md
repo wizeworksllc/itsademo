@@ -18,7 +18,7 @@ Windows capture shows [scripted popups](examples/popup-test.yaml) over the opene
 
 An author must be able to record a live public website or web app from a phone, tablet or desktop with no CLI installation or paired computer. Both signed-out and signed-in workflows must pass the [cloud recording acceptance tests](docs/PLATFORM.md#cloud-recording-launch-requirements). Forma and offline copies are test aids.
 
-The local [live recording pilot](platform/README.md#live-public-recording) supports signed-out public pages, backend requests and private same-origin sign-in in the same managed browser session. An optional [Microsoft preview](platform/README.md#microsoft-work-or-school-preview) handles private redirects and popups. Next verify a protected live app with a test tenant. Google requires a trusted browser. Both paths need cloud verification for launch. Keep the CLI available for public sites, internal networks, localhost and trusted desktop sessions.
+The local [live recording pilot](platform/README.md#live-public-recording) supports signed-out public pages, backend requests and private same-origin sign-in in the same managed browser session. An optional [Microsoft preview](platform/README.md#microsoft-work-or-school-preview) handles private redirects and popups. The [public store walkthrough](platform/README.md#live-sign-in-example) exercises a real site login in local Docker. Verify Microsoft separately with a test tenant. Google requires a trusted browser. Both paths need cloud verification for launch. Keep the CLI available for public sites, internal networks, localhost and trusted desktop sessions.
 
 ## App review workflows
 

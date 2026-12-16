@@ -30,9 +30,9 @@ export async function privatePanel(post,job,session,site,provider) {
     if (!after || waiting || starting || queue.length>=32) return
     if (ready && !['resume','back'].includes(action.type)) return
     queue.push({...action,epoch})
-    if (['check','back','resume','text'].includes(action.type)) {
+    if (['home','check','back','resume','text'].includes(action.type)) {
       waiting=-1
-      $('check').disabled=$('resume').disabled=$('back').disabled=$('send').disabled=true
+      $('home').disabled=$('check').disabled=$('resume').disabled=$('back').disabled=$('send').disabled=true
       hint.textContent='Waiting for the cloud browser…'
     }
   }
@@ -52,6 +52,7 @@ export async function privatePanel(post,job,session,site,provider) {
   })
   on(text,'keydown',event=>{if (event.key==='Enter') $('send').click()})
   on($('check'),'click',()=>{text.value='';send({type:'check'})})
+  on($('home'),'click',()=>{text.value='';send({type:'home'})})
   on($('back'),'click',()=>send({type:'back'}))
   on($('popup'),'click',()=>send({type:'closePopup'}))
   on($('resume'),'click',()=>{
@@ -96,7 +97,8 @@ export async function privatePanel(post,job,session,site,provider) {
         $('time').textContent=Math.floor(frame.seconds/60)+':'+String(frame.seconds%60).padStart(2,'0')
         if (waiting===0 || (waiting>0 && frame.ack>=waiting)) {
           waiting=0
-          $('check').disabled=$('resume').disabled=$('back').disabled=$('send').disabled=false
+          $('home').disabled=$('check').disabled=$('resume').disabled=$('back').disabled=$('send').disabled=false
+          $('home').hidden=!frame.home
           ready=frame.ready
           $('controls').hidden=!!ready
           $('check').hidden=!!ready || !canCheck
@@ -106,7 +108,7 @@ export async function privatePanel(post,job,session,site,provider) {
             frame.notice || (atProvider?'Verify the Microsoft address before sending text. Complete sign-in to return to the app.':
               frame.popup?'Finish in the sign-in window. Close it when the app confirms you’re signed in.':
               provider?'Choose Microsoft in the app. Once you return, check the start page.':
-              'Tap a field, then send text. After signing in, check the start page to reload it in this browser.')
+              'Tap a field, then send text. After signing in, check the start page to preview the first screen.')
         }
       }
       await wait(220)

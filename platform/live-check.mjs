@@ -1,25 +1,88 @@
-// Opt-in integration test. The only external service is HTTPBin's demo API.
+// Opt-in integration tests against HTTPBin or the public Sauce Labs training store.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { mkdir,mkdtemp,readFile,writeFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { start } from './dev.mjs'
 import { fixture } from './fixtures.mjs'
 import { readEditable } from '../web/public/model.mjs'
 import { sha } from './jobs.mjs'
+import { setTimeout as wait } from 'node:timers/promises'
 
 await mkdir('./platform/.local',{recursive:true})
 const folder=await mkdtemp('./platform/.local/live-workspace-')
 console.log(folder)
 const isolated=await fixture(),messages=[],errors=[]
-const interactive=process.argv.includes('--private')
+const store=process.argv.includes('--store')
+const interactive=store || process.argv.includes('--private')
 let server,browser
-try {
+
+async function storeLogin(phone) {
+  // Use the public sample values displayed by the demo itself. Never accept
+  // a user account or reuse a browser profile for this test.
+  const page=await browser.newPage()
+  const root='https://www.saucedemo.com/'
+  await page.goto(root)
+  await page.waitForSelector('#login_credentials')
+  assert.equal(page.url(),root)
+  const samples=await Promise.all(['#login_credentials','.login_password'].map(async selector=>
+    (await page.innerText(selector)).split('\n')[1]?.trim()))
+  await page.close()
+  assert.ok(samples.every(value=>value?.length>4))
+  const screen=phone.locator('#private-screen')
+  const tap=async y=>{
+    const {width,height}=await screen.boundingBox()
+    await screen.tap({position:{x:width/2,y:height*y/810}})
+  }
+  if (await phone.isVisible('#private-home')) {
+    await phone.click('#private-home')
+    await phone.waitForSelector('#private-home',{state:'hidden'})
+  }
+  await phone.waitForSelector('#private-send:enabled')
+  // Compare the unfilled training form with every decoded frame. Never
+  // save the private preview or sample a screen after entering login data.
+  const form=await screen.evaluate(canvas=>{
+    const sample=document.createElement('canvas')
+    sample.width=64
+    sample.height=36
+    const ctx=sample.getContext('2d')
+    ctx.imageSmoothingQuality='high'
+    ctx.drawImage(canvas,0,0,64,36)
+    return Array.from(ctx.getImageData(0,0,64,36).data).filter((_,i)=>i%4!==3)
+  })
+  for (const [index,value] of samples.entries()) {
+    await tap(index?225:174)
+    await phone.fill('#private-text',value)
+    await phone.tap('#private-send')
+    await phone.waitForSelector('#private-send:enabled')
+    assert.equal(await phone.inputValue('#private-text'),'')
+  }
+  await phone.tap('[data-key=Enter]')
+  await phone.waitForSelector('#private-home:visible')
+  console.log('Signed in through the touch panel. Checking the protected start.')
+  return (movie,metadata)=>{
+    for (const sample of samples)
+      assert.ok(!movie.includes(sample) && !metadata.includes(sample),'Sample sign-in data found in output.')
+    const pixels=execFileSync(process.env.ITSADEMO_FFMPEG || 'ffmpeg',
+      ['-v','error','-i',folder+'/movie.mp4','-vf','scale=64:36','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],
+      {windowsHide:true,maxBuffer:32*1024*1024})
+    assert.ok(pixels.length && pixels.length%form.length===0)
+    for (let offset=0;offset<pixels.length;offset+=form.length) {
+      let distance=0
+      for (let i=0;i<form.length;i++) distance+=Math.abs(form[i]-pixels[offset+i])
+      assert.ok(distance/form.length>8,'Possible login screen in frame '+offset/form.length)
+    }
+    console.log('Compared',pixels.length/form.length,'decoded frames against the public sign-in form.')
+  }
+}
+
+async function run() {
   server=await start({database:isolated.config,port:0,folder,renderWorkers:0,dockerRecord:true,
     publicSites:true,liveMicrosoft:interactive,authOptions:{send:async msg=>messages.push(msg)}})
   const {origin}=server
   browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
-  const context=await browser.newContext({viewport:{width:390,height:844}})
+  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:store})
   const post=(path,data={},scope={})=>context.request.post(origin+path,{data,headers:{origin,'X-Itsademo':'preview',...scope}})
   const login={email:'live@example.com',password:randomUUID()}
   assert.ok((await post('/api/auth/sign-up/email',{...login,name:'Live tester'})).ok())
@@ -27,7 +90,9 @@ try {
   assert.ok((await post('/api/auth/sign-in/email',login)).ok())
   const ws=await (await post('/v1/workspace')).json()
   const headers={'X-Workspace':ws.active.id,'X-Project':ws.selected.id}
-  const draft=readEditable(JSON.parse(await readFile(new URL('./examples/live-uuid.json',import.meta.url),'utf8')))
+  const example=store?'./examples/live-store.json':'./examples/live-uuid.json'
+  const draft=readEditable(JSON.parse(await readFile(new URL(example,import.meta.url),'utf8')))
+  if (store) assert.equal(draft.url,'https://www.saucedemo.com/inventory.html')
   const created=await (await post('/v1/projects/create',{draft},headers)).json()
   headers['X-Project']=created.project
   const home=async()=> (await post('/v1/workspace',{},headers)).json()
@@ -39,7 +104,7 @@ try {
     assert.equal((await post('/v1/jobs',signedOut,headers)).status(),400)
   }
   assert.equal(siteCopy,null)
-  assert.deepEqual(live.origins,['https://httpbin.org'])
+  assert.deepEqual(live.origins,[new URL(draft.url).origin])
   for (const extra of [{live:null},{live:'f'.repeat(64)},{snapshot:live.id},{storage:'local'},{profile:true}]) {
     assert.equal((await post('/v1/jobs',{target:'managed',revision,request:randomUUID(),live:live.id,...extra},headers)).status(),400)
   }
@@ -51,6 +116,7 @@ try {
     return page
   }
   const phone=await open()
+  let clean
   await phone.waitForSelector('#record:enabled')
   assert.match(await phone.textContent('#record'),/Record live site/)
   assert.equal(await phone.isVisible('#storage'),false)
@@ -62,7 +128,8 @@ try {
     await phone.waitForSelector('#private-screen:visible')
     assert.ok(await phone.evaluate(()=>document.querySelector('#private-panel').scrollWidth<=document.querySelector('#private-panel').clientWidth))
     assert.equal((await home()).jobs[0].state,'preparing')
-    await phone.screenshot({path:folder+'/private.png'})
+    if (store) clean=await storeLogin(phone)
+    else await phone.screenshot({path:folder+'/private.png'})
     await phone.click('#private-check')
     await phone.waitForSelector('#private-resume:visible')
     await phone.click('#private-back')
@@ -83,7 +150,7 @@ try {
   const report=await (await post('/v1/jobs/'+job.id+'/report',{},headers)).json()
   assert.equal(report.live.policy,live.id)
   assert.equal(!!report.live.privateStart,interactive)
-  assert.ok(report.live.documents>=1 && report.live.apiResponses>=(interactive?1:2))
+  assert.ok(report.live.documents>=1 && report.live.apiResponses>=(store?0:interactive?1:2))
   assert.equal(report.scenario.sha256,revision)
   assert.ok(report.steps.every(s=>s.status==='done'))
   assert.equal(report.settings.profile,false)
@@ -93,9 +160,43 @@ try {
   await review.click('#download')
   const download=await pending
   await download.saveAs(folder+'/movie.mp4')
-  assert.equal(sha(await readFile(folder+'/movie.mp4')),report.output.sha256)
+  const movie=await readFile(folder+'/movie.mp4')
+  assert.equal(sha(movie),report.output.sha256)
+  if (store) {
+    clean(movie,JSON.stringify({draft,job,report}))
+    assert.deepEqual(errors,[])
+    assert.deepEqual(report.steps.filter(s=>s.step===1).map(s=>s.scene),draft.scenes.map(s=>s.name))
+    console.log('Protected catalog, sorting, details, return and MP4 playback passed.',report.output.seconds,'seconds')
+  }
   await writeFile(folder+'/report.json',JSON.stringify(report,null,2))
   await review.click('#review .close')
+  if (store) {
+    // A second take must return to sign-in. Abandon the private panel
+    // before approval and check that no part of that take can be retrieved.
+    await review.check('#private-start')
+    await review.click('#record')
+    await review.waitForSelector('#private-screen:visible')
+    await review.click('#private-check')
+    await review.getByText(/site returned an error|still shows a sign-in field/).waitFor()
+    assert.equal(await review.isVisible('#private-resume'),false)
+    const pendingJob=(await home()).jobs[0]
+    assert.notEqual(pendingJob.id,job.id)
+    assert.equal(pendingJob.state,'preparing')
+    await review.close()
+    const path='/v1/jobs/'+pendingJob.id+'/'
+    let abandoned
+    for (let i=0;i<35;i++) {
+      await wait(1000)
+      abandoned=await (await post(path+'status',{},headers)).json()
+      if (['failed','cancelled'].includes(abandoned.state)) break
+      assert.ok(['preparing','cancelling'].includes(abandoned.state))
+    }
+    assert.ok(['failed','cancelled'].includes(abandoned.state) && !abandoned.checksum)
+    for (const file of ['movie','report']) assert.equal((await post(path+file,{},headers)).status(),404)
+    assert.deepEqual(errors,[])
+    console.log('A fresh take required sign-in. Closing the tab before approval released no MP4 or report.')
+    return
+  }
   if (interactive) {
     await review.check('#private-start')
     await review.selectOption('#private-provider','microsoft')
@@ -132,6 +233,9 @@ try {
   assert.equal((await post('/v1/jobs/'+refused.id+'/report',{},headers)).status(),404)
   assert.deepEqual(errors,[])
   console.log('Live HTTPS recording verified after tab close. Playback, MP4, cancellation and redirect denial passed.',report.live)
+}
+try {
+  await run()
 } finally {
   await browser?.close()
   await server?.close()
