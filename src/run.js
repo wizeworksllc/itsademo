@@ -15,6 +15,7 @@ import { chooseOption } from './select.js';
 import { prepareCheckpoint, previewSignIn } from './signin.js';
 import { locate } from './locator.js';
 import { describeOutput, evidencePath, reviewSummary, scrub, stepLog, version, writeEvidence } from './evidence.js';
+import { gatherSecrets, hide } from './secrets.js';
 
 // A partial take is useful for editing, but must never satisfy a script
 // expecting the requested permissions recording.
@@ -144,12 +145,87 @@ async function perform(step, state) {
     return;
   }
   await target.click();
-  if (step.action === 'fill') await target.fill(step.text);
-  if (step.action === 'type') {
-    await target.fill('');
-    await target.pressSequentially(step.text, { delay: step.delay ?? 72 });
-  }
+  await enter(target, step, state);
   await sleep(270);
+}
+
+// Type or fill text. A secret only goes into a password box, so the
+// browser shows dots and the value never appears on camera.
+async function enter(target, step, state) {
+  if (step.action !== 'type' && step.action !== 'fill') return;
+  let text = step.text;
+  if (step.secret) {
+    if (!await target.evaluate(el => el instanceof HTMLInputElement && el.type === 'password')) {
+      throw new Error('The secret ' + step.secret + ' can only go into a password box. Nothing was typed.');
+    }
+    text = state.secrets.get(step.secret);
+  }
+  if (step.action === 'fill') return target.fill(text);
+  await target.fill('');
+  await target.pressSequentially(text, { delay: step.delay ?? 72 });
+}
+
+// A step by an actor: a second browser, off camera, such as a test
+// customer who sends the message the recording then answers.
+async function performActor(step, state) {
+  const actor = state.actors.get(step.actor);
+  const page = actor.page;
+  switch (step.action) {
+    case 'navigate': {
+      const response = await page.goto(step.url, { waitUntil: 'load' });
+      if (response && response.status() >= 400) throw new Error('Navigation returned HTTP ' + response.status());
+      return;
+    }
+    case 'pause': return sleep(step.duration);
+    case 'press': return page.keyboard.press(step.key);
+    case 'reload': {
+      const response = await page.reload({ waitUntil: 'load' });
+      if (response && response.status() >= 400) throw new Error('Reload returned HTTP ' + response.status());
+      return;
+    }
+  }
+  const target = locate(page, step.target);
+  if (['assert', 'waitFor'].includes(step.action)) return waitForTarget(page, target, step, state.timeout);
+  if (step.action === 'upload') return target.setInputFiles(step.file);
+  if (step.action === 'select') {
+    if (step.value) return target.selectOption({ value: step.value });
+    return target.selectOption({ label: step.label });
+  }
+  await target.click();
+  await enter(target, step, state);
+}
+
+// Open each actor's browser. An actor with a profile uses its own signed-in
+// Chrome profile for that site (itsademo login <site> --as <name>).
+async function openActors(spec, options) {
+  const actors = new Map();
+  let browser;
+  try {
+    for (const actor of spec.actors ?? []) {
+      const headless = !(actor.visible || options.headed);
+      let context;
+      if (actor.profile) {
+        context = await chromium.launchPersistentContext(profilePath(actor.profile, actor.name), {
+          channel: 'chrome', executablePath: process.env.ITSADEMO_CHROME, headless, chromiumSandbox: true,
+          viewport: { width: 1280, height: 800 },
+        });
+      } else {
+        browser ??= await launch(options.browser, !headless);
+        context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      }
+      context.setDefaultTimeout(spec.timeout);
+      actors.set(actor.name, { context, page: context.pages()[0] ?? await context.newPage() });
+    }
+  } catch (err) {
+    await closeActors({ actors, browser });
+    throw err;
+  }
+  return { actors, browser };
+}
+
+async function closeActors(cast) {
+  for (const { context } of cast?.actors.values() ?? []) await context.close().catch(() => {});
+  await cast?.browser?.close().catch(() => {});
 }
 
 // Wait for a target. With reload, reload the page each time a try runs
@@ -193,6 +269,12 @@ export async function preflight(spec, output, options = {}) {
     throw new Error(spec.review.profile.name + ' recordings need --window so the address bar is visible');
   }
   if (options.profile && options.browser && options.browser !== 'chrome') throw new Error('--profile requires Chrome');
+  for (const actor of spec.actors ?? []) {
+    if (!actor.profile) continue;
+    await access(profilePath(actor.profile, actor.name)).catch(() => {
+      throw new Error('Actor ' + actor.name + ' is not signed in. Run: itsademo login ' + actor.profile + ' --as ' + actor.name);
+    });
+  }
   await absent(output, 'Output');
   await absent(evidencePath(output), 'Run evidence');
   for (const outcome of spec.outcomes ?? []) {
@@ -250,10 +332,13 @@ export async function record(spec, output, options = {}) {
     options.onEvidence?.(file, manifest);
     return file;
   };
-  let duration;
+  let duration, secrets = new Map();
   try {
-    duration = await take(spec, output, options, log, manifest.outcomes);
+    // Asked before any browser records, so the take itself runs unattended.
+    secrets = options.secrets ?? await gatherSecrets(spec.secrets, { scenario: spec.name });
+    duration = await take(spec, output, { ...options, secrets }, log, manifest.outcomes);
   } catch (err) {
+    err.message = hide(err.message, secrets);
     for (const outcome of manifest.outcomes) if (outcome.state === 'submitted') outcome.state = 'unknown';
     err.outcomes = manifest.outcomes;
     const partial = err instanceof PartialRecording;
@@ -271,7 +356,7 @@ export async function record(spec, output, options = {}) {
 async function take(spec, output, options, log, outcomes) {
   const tmp = await mkdtemp(join(dirname(output), '.itsademo-'));
   const draft = join(tmp, 'take.mp4');
-  let browser, context, video;
+  let browser, context, video, cast;
   try {
     const audio = await prepareNarration(spec);
     const handoff = {};
@@ -308,7 +393,9 @@ async function take(spec, output, options, log, outcomes) {
     await context.addInitScript(installCursor, { highlights: spec.highlights, color });
     const helper = options.window && await compileCapture(tmp);
     video = recorder(draft, spec.viewport, helper);
+    cast = await openActors(spec, options);
     const state = { pages: [page], video, color, handoff, control, viewport: spec.viewport, timeout: spec.timeout,
+      secrets: options.secrets ?? new Map(), actors: cast.actors,
       position: { x: spec.viewport.width * .54, y: spec.viewport.height * .65 } };
     state.timeline = timeline(video, audio);
     if (spec.presentation) state.camera = camera(spec, video, Boolean(options.window));
@@ -338,6 +425,7 @@ async function take(spec, output, options, log, outcomes) {
         const hidden = (!spec.highlights && step.action === 'highlight') ||
           (!spec.zoom && ['focus', 'wide'].includes(step.action));
         if (hidden) await sleep(step.duration);
+        else if (step.actor) await performActor(step, state);
         else if (await perform(step, state) === 'app-only') appOnly = true;
         video.check();
         if (outcome) outcome.state = 'submitted';
@@ -345,7 +433,8 @@ async function take(spec, output, options, log, outcomes) {
           const confirmed = outcomes.find(o => o.name === step.confirms);
           if (step.receipt) {
             const origins = [...new Set(spec.steps.filter(s => s.action === 'navigate').map(s => new URL(s.url).origin))];
-            confirmed.receipt = await readReceipt(locate(state.pages.at(-1), step.target), origins);
+            const where = step.actor ? state.actors.get(step.actor).page : state.pages.at(-1);
+            confirmed.receipt = await readReceipt(locate(where, step.target), origins);
           }
           if (confirmed.state === 'submitted') Object.assign(confirmed, { state: 'confirmed', confirmedAt: new Date().toISOString() });
         }
@@ -354,14 +443,16 @@ async function take(spec, output, options, log, outcomes) {
       } catch (err) {
         entry.status = 'failed';
         entry.ms = Date.now() - began;
-        const message = err.message.split('Call log:')[0].trim().replace(/(https?:\/\/[^\s?#]+)[?#][^\s]*/g, '$1');
-        throw new Error(step.scene + ' / step ' + step.number + ' (' + step.action + '): ' + message);
+        const message = hide(err.message.split('Call log:')[0].trim(), state.secrets).replace(/(https?:\/\/[^\s?#]+)[?#][^\s]*/g, '$1');
+        throw new Error(step.scene + ' / step ' + step.number + ' (' + step.action + (step.actor ? ', ' + step.actor : '') + '): ' + message);
       }
     }
     await state.timeline.settle();
     if (!appOnly && last.capture !== 'still') await sleep(650);
     let duration = await video.finish();
     let source = draft, cues = state.timeline.cues, captions = spec.captions;
+    await closeActors(cast);
+    cast = undefined;
     if (appOnly || state.camera) {
       await context.close();
       context = undefined;
@@ -382,6 +473,7 @@ async function take(spec, output, options, log, outcomes) {
     return duration;
   } finally {
     await video?.abort();
+    await closeActors(cast);
     await context?.close().catch(() => {});
     await browser?.close().catch(() => {});
     await rm(tmp, { recursive: true, force: true });

@@ -11,11 +11,12 @@ import { formatReview } from '../src/review.js';
 const help = `ItsaDemo!  ·  Your app. On cue.
 
   itsademo init [directory]                Copy a working project
-  itsademo login <https://site>            Open a dedicated Chrome profile for sign-in
+  itsademo login <https://site> [--as name]  Open a dedicated Chrome profile for sign-in, or one for an actor
   itsademo supervise <https://site>        Open standard Chrome with manual capture controls (Windows)
   itsademo validate <file.yaml>            Check a script or batch without opening a browser
   itsademo record <scenario.yaml>          Record a browser walkthrough
   itsademo batch <batch.yaml> [--live]     Record every scenario in a batch, one after another
+  itsademo secret list|set|forget [name]   See, change or remove saved passwords
   itsademo redact <movie.mp4> --masks <file.yaml>  Export a silent masked copy
   itsademo join <a.mp4> <b.mp4> [...] -o <out.mp4>  Join clips in order, one chapter per clip
 
@@ -47,6 +48,7 @@ async function main() {
       window: { type: 'boolean' },
       masks: { type: 'string' },
       live: { type: 'boolean' },
+      as: { type: 'string' },
     },
   });
   if (values.help || !command || command === 'help') return console.log(help);
@@ -91,6 +93,23 @@ async function main() {
     if (complete !== batch.runs.length) process.exitCode = 1;
     return;
   }
+  if (command === 'secret') {
+    const { forgetSecret, listSecrets, setSecret } = await import('../src/secrets.js');
+    const usage = 'Usage: itsademo secret list | itsademo secret set <name> | itsademo secret forget <name>';
+    if (Object.keys(values).length || extra.length > 1) throw new Error(usage);
+    if (file === 'list' && !extra.length) {
+      const names = await listSecrets();
+      return console.log(names.length ? names.join('\n') : 'No saved passwords.');
+    }
+    if (file === 'set' && extra.length === 1) {
+      await setSecret(extra[0]);
+      return console.log('Saved ' + extra[0] + '.');
+    }
+    if (file === 'forget' && extra.length === 1) {
+      return console.log(await forgetSecret(extra[0]) ? 'Removed ' + extra[0] + '.' : 'No saved ' + extra[0] + '.');
+    }
+    throw new Error(usage);
+  }
   if (command === 'supervise') {
     if (!file || extra.length || Object.keys(values).some(key => key !== 'out')) {
       throw new Error('Usage: itsademo supervise <https://site> [-o clip.mp4]');
@@ -100,10 +119,13 @@ async function main() {
     return supervise(file, out);
   }
   if (extra.length || !['init', 'login', 'record', 'validate'].includes(command)) throw new Error(help);
+  if (command === 'login') {
+    if (!file || Object.keys(values).some(key => key !== 'as')) throw new Error('Usage: itsademo login <https://site> [--as actor]');
+    return login(file, values.as);
+  }
   if (command !== 'record' && Object.keys(values).some(k => command !== 'validate' || !(switches.includes(k) || k === 'brand'))) {
     throw new Error('Recording flags require record');
   }
-  if (command === 'login') return login(file);
   if (command === 'init') {
     const dest = resolve(file ?? 'itsademo-example');
     await mkdir(join(dest, 'examples'), { recursive: true });

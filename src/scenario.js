@@ -20,8 +20,8 @@ const actions = {
   caption: ['text', 'duration', 'wait'],
   select: ['target', 'label', 'showMenu', 'occurrence', 'value', 'outcome'],
   upload: ['target', 'file', 'outcome'],
-  type: ['target', 'text', 'delay'],
-  fill: ['target', 'text'],
+  type: ['target', 'text', 'secret', 'delay'],
+  fill: ['target', 'text', 'secret'],
   press: ['key', 'outcome'],
   waitFor: ['target', 'state', 'timeout', 'reload', 'confirms', 'receipt'],
   assert: ['target', 'state', 'timeout', 'reload', 'confirms', 'receipt'],
@@ -30,6 +30,35 @@ const actions = {
   manual: ['message'],
   return: [],
 };
+
+// Steps another browser can run off camera, for a second person such as a
+// test customer who sends the message the recording then answers.
+const actorActions = ['navigate', 'click', 'type', 'fill', 'press', 'select', 'upload', 'waitFor', 'assert', 'reload', 'pause'];
+const secretName = /^[a-z][a-z0-9-]{1,63}$/;
+
+function actorsBlock(value) {
+  const out = new Map();
+  if (value === undefined) return out;
+  check(value && typeof value === 'object' && !Array.isArray(value), 'actors must be a mapping of names');
+  for (const [name, actor] of Object.entries(value)) {
+    check(/^[a-z][a-z0-9-]{0,31}$/.test(name), 'actors: ' + name + ' must use a-z, 0-9 and -, and start with a letter');
+    fields(actor ?? {}, ['profile', 'visible'], 'actors.' + name);
+    const entry = { name, profile: null, visible: false };
+    if (actor && 'profile' in actor) {
+      string(actor.profile, 'actors.' + name + '.profile');
+      const site = new URL(actor.profile);
+      check(site.protocol === 'https:' && site.origin === actor.profile,
+        'actors.' + name + '.profile must be an exact HTTPS origin, such as https://www.facebook.com');
+      entry.profile = site.origin;
+    }
+    if (actor && 'visible' in actor) {
+      check(typeof actor.visible === 'boolean', 'actors.' + name + '.visible must be boolean');
+      entry.visible = actor.visible;
+    }
+    out.set(name, entry);
+  }
+  return out;
+}
 
 function check(ok, message) {
   if (!ok) throw new Error(message);
@@ -78,7 +107,8 @@ function validatePresentation(value) {
 export async function loadScenario(file, overrides = {}) {
   const raw = await readFile(file, 'utf8');
   const spec = file.endsWith('.json') ? JSON.parse(raw) : parse(raw, { maxAliasCount: 0 });
-  fields(spec, ['name', 'viewport', 'timeout', 'scenes', 'steps', 'presentation', 'brand', 'review', ...switches], 'scenario');
+  fields(spec, ['name', 'viewport', 'timeout', 'scenes', 'steps', 'presentation', 'brand', 'review', 'actors', ...switches], 'scenario');
+  const actors = actorsBlock(spec.actors);
   const review = 'review' in spec ? await loadReview(spec.review, file) : undefined;
   // Profile settings sit between the built-in defaults and the script, so
   // a review script needs no boilerplate but an explicit conflict still fails.
@@ -132,7 +162,18 @@ export async function loadScenario(file, overrides = {}) {
       const where = scene.name + ', step ' + (i + 1);
       const action = step?.action;
       check(typeof action === 'string' && Object.hasOwn(actions, action), where + ': unknown action ' + action);
-      fields(step, ['action', ...actions[action]], where);
+      fields(step, ['action', ...actions[action], ...(actorActions.includes(action) ? ['actor'] : [])], where);
+      if ('actor' in step) {
+        check(actors.has(step.actor), where + ': actor ' + step.actor + ' is not listed under actors');
+        if (action === 'navigate') {
+          check(!['startLink', 'startWhen', 'startTimeout'].some(key => key in step), where + ': an actor navigation cannot start the recording');
+          const profile = actors.get(step.actor).profile;
+          if (profile) check(new URL(step.url).origin === profile,
+            where + ': actor ' + step.actor + ' must stay on ' + profile + ', its signed-in site');
+        }
+        check(steps.length > 0, where + ': the recording starts with a main-page navigation, not an actor');
+        check(!depth, where + ': an actor cannot act while a popup is open');
+      }
       if (actions[action].includes('target')) target(step.target, where + '.target');
       if ('state' in step) check(['visible', 'hidden'].includes(step.state), where + ': invalid state');
       // Some apps finish work in the background and never repaint. reload
@@ -205,7 +246,14 @@ export async function loadScenario(file, overrides = {}) {
           integer(step.duration, 250, 60000, where + '.duration');
         }
       }
-      if (action === 'type' || action === 'fill') check(typeof step.text === 'string', where + '.text must be a string');
+      if (action === 'type' || action === 'fill') {
+        // A secret, such as a password, is asked for before the run and typed
+        // here. It is never stored in the script, evidence, captions or errors.
+        check(('text' in step) !== ('secret' in step), where + ': use text or secret, not both');
+        if ('secret' in step) check(typeof step.secret === 'string' && secretName.test(step.secret),
+          where + ': secret is a short name, such as rocketease-password (a-z, 0-9 and -)');
+        else check(typeof step.text === 'string', where + '.text must be a string');
+      }
       if ('delay' in step) integer(step.delay, 0, 1000, where + '.delay');
       if (action === 'press') string(step.key, where + '.key');
       if (action === 'select') {
@@ -246,6 +294,13 @@ export async function loadScenario(file, overrides = {}) {
     }
   }
   check(steps[0].action === 'navigate', 'Start with a navigate action');
+  check(!steps.at(-1).actor, 'End with a main-page step, so the recording ends on camera');
+  const used = new Set(steps.filter(s => s.actor).map(s => s.actor));
+  for (const name of actors.keys()) check(used.has(name), 'actors.' + name + ' is listed but no step uses it');
+  for (const name of used) {
+    const first = steps.find(s => s.actor === name);
+    check(first.action === 'navigate', first.scene + ', step ' + first.number + ': actor ' + name + ' must navigate first');
+  }
   for (const outcome of outcomes.values()) {
     check(outcome.confirmed, outcome.at + ': outcome ' + outcome.name + ' needs a later assert with confirms: ' + outcome.name);
   }
@@ -265,6 +320,7 @@ export async function loadScenario(file, overrides = {}) {
     ['fade', 'wipe'].includes(presentation?.transition);
   const source = { file: resolve(file), sha256: createHash('sha256').update(raw).digest('hex') };
   return { name: spec.name, viewport, timeout, voice, captions, embedded, highlights, zoom, brand, review, source,
-    outcomes: outcomeList,
+    outcomes: outcomeList, actors: [...actors.values()],
+    secrets: [...new Set(steps.filter(s => s.secret).map(s => s.secret))],
     presentation: compose ? presentation ?? {} : undefined, scenes: scenes.length, steps };
 }

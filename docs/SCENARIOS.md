@@ -145,8 +145,51 @@ Some steps change something outside the recording: a post, a reply, a hidden com
 - Before the click, the recorder writes `<scenario>.reply-sent.lock` next to the scenario. From then on, `record`, `batch` and `validate` refuse that scenario. Never repeat an outside change to get a better take. Delete the lock only after you check that the change did not happen.
 - The evidence lists each outcome as `not-run`, `confirmed` or `unknown`. `unknown` means the step started but nothing proved the result. The change may exist. Check the site before any retry.
 - A batch stops on an `unknown` outcome, even with `onFailure: continue`. A batch cannot run the same outcome twice.
-- Every `outcome` needs a later `confirms`. Allowed on `click`, `press`, `select` and `upload`.
+- Every `outcome` needs a later `confirms`. Allowed on `click`, `press`, `select` and `upload`, also by an actor.
 - Add `receipt: link` to the confirming step to keep the link on the confirmed element (the element, its nearest link, or the first link inside it). A link to another site, such as the public post, is kept without its query. A link inside the recorded app can carry account IDs, so the evidence keeps only its origin and SHA-256. No link fails the step, and the outcome stays `unknown`.
+
+## Passwords (secrets)
+
+Some steps need a password, such as an identity check before a paid action. Name the password. Never write it in the script.
+
+```yaml
+- action: type
+  target: { label: Password }
+  secret: rocketease-password     # a-z, 0-9 and -
+```
+
+- Before any browser records, ItsaDemo opens a small page and asks for each password it does not have. The page works on Windows, macOS and Linux.
+- "Remember on this computer" saves it in the system's own password store: Credential Manager on Windows, Keychain on macOS, the Secret Service on Linux. With no store, the password is used for that run only.
+- The recording then runs by itself. At the step, ItsaDemo types the password into the box.
+- A secret only goes into a password box (`input type=password`), so the video shows dots. Any other box fails the step, and nothing is typed.
+- The password never goes into the script, the evidence, captions, logs or error messages.
+- `itsademo secret list` shows saved names, never values. `itsademo secret set <name>` changes one. `itsademo secret forget <name>` removes one.
+- For unattended developer runs, set `ITSADEMO_SECRET_<NAME>`, such as `ITSADEMO_SECRET_ROCKETEASE_PASSWORD`. It wins over a saved one.
+- Allowed on `type` and `fill`.
+
+## Actors
+
+An actor is a second person in the demo, such as a test customer who sends the message the recording then answers. An actor has its own browser. It is never on camera.
+
+```yaml
+actors:
+  fan: { profile: https://www.facebook.com }   # its signed-in site; leave out for a fresh browser
+scenes:
+  - name: Reply to a message
+    steps:
+      - { action: navigate, url: https://app.example.com/inbox }
+      - { action: navigate, actor: fan, url: https://www.facebook.com/messages/t/123 }
+      - { action: type, actor: fan, target: { label: Message }, text: "It's working." }
+      - { action: press, actor: fan, key: Enter, outcome: dm-sent }
+      - { action: assert, target: { text: "It's working." }, reload: 5000, timeout: 120000, confirms: dm-sent }
+```
+
+- Sign the actor in once: `itsademo login https://www.facebook.com --as fan`. It gets its own Chrome profile, apart from the main one.
+- An actor with `profile` must stay on that site.
+- Actor steps: `navigate`, `click`, `type`, `fill`, `press`, `select` (a plain list box), `upload`, `waitFor`, `assert`, `reload` and `pause`. The first actor step must be `navigate`.
+- The recording starts and ends on a main-page step. An actor cannot act while a popup is open.
+- Actors run without a window. Add `visible: true`, or record with `--headed`, to watch one.
+- Outcomes, locks and secrets work the same on actor steps.
 
 ## Join clips
 
