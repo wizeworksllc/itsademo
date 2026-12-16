@@ -5,7 +5,7 @@ ItsaDemo runs on the shared WizeWorks AKS cluster (`aks-sparx-prod-cus`) in name
 | Host | Service | Source |
 | --- | --- | --- |
 | `itsademo.app` (`www` redirects) | `site` | [deploy/site](site/) — the home and "your AI" pages from `web/public` |
-| `app.itsademo.app` | `app` | [platform/serve.mjs](../platform/serve.mjs) — API and Studio |
+| `studio.itsademo.app` | `app` | [platform/serve.mjs](../platform/serve.mjs) — API and Studio |
 | `mcp.itsademo.app` | `mcp` | [mcp/server.mjs](../mcp/server.mjs) |
 | (none) | `render` | [platform/render-worker.mjs](../platform/render-worker.mjs) — exports, previews and probes |
 
@@ -29,7 +29,7 @@ az keyvault secret set --vault-name kv-itsademo-prod-cus --name RESEND-API-KEY -
 az keyvault secret set --vault-name kv-itsademo-prod-cus --name ITSADEMO-MAIL-FROM --value 'ItsaDemo! <noreply@itsademo.app>'
 az keyvault secret set --vault-name kv-itsademo-prod-cus --name GHCR-PULL-USER --value '<github user>'
 az keyvault secret set --vault-name kv-itsademo-prod-cus --name GHCR-PULL-TOKEN --value '<classic token, read:packages only>'
-# Optional Google sign-in. Redirect URI: https://app.itsademo.app/api/auth/callback/google
+# Optional Google sign-in. Redirect URI: https://studio.itsademo.app/api/auth/callback/google
 az keyvault secret set --vault-name kv-itsademo-prod-cus --name GOOGLE-CLIENT-ID --value '<id>'
 az keyvault secret set --vault-name kv-itsademo-prod-cus --name GOOGLE-CLIENT-SECRET --value '<secret>'
 ```

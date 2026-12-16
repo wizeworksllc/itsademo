@@ -172,6 +172,9 @@ jobs:
                         ALTER ROLE itsademo_app LOGIN PASSWORD :'app_password';
                         GRANT itsademo_app TO CURRENT_USER;
                         ALTER DATABASE itsademo OWNER TO itsademo_app;
+                        -- Azure leaves public owned by azure_pg_admin, not the
+                        -- database owner, so the app could not create tables.
+                        ALTER SCHEMA public OWNER TO itsademo_app;
                         SQL
                     env:
                       - name: DATABASE_ADMIN_URL
