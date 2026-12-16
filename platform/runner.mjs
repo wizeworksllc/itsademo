@@ -209,7 +209,22 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
           ...(job.live?{live:jobPolicy(livePolicy(approved,customRevision(job.draft),publicSites),liveMicrosoft,job)}:
             {copy:site.copy,snapshot:job.snapshot})}
           :sampleRequest(origin,job,draft)
-        const control=job.controller?packet=>call(path+'control',packet,job.lease,{},signal):undefined
+        const suggest=!!(request.live && projectResources && publicSites &&
+          !policies.some(p=>p.origins[0]===request.live.origins[0]))
+        if (suggest) request.suggest=true
+        let privateStart=!!job.controller,reported=false
+        const control=privateStart || suggest?async packet=>{
+          if (privateStart) {
+            const reply=await call(path+'control',packet,job.lease,{},signal)
+            if (packet.done===true) privateStart=false
+            return reply
+          }
+          if (!suggest || reported || !Array.isArray(packet.suggestions)) throw Error('Unexpected recorder message.')
+          reported=true
+          // A missed tip must never discard a good recording.
+          await call(path+'suggestions',{sites:packet.suggestions},job.lease,{},signal).catch(()=>{})
+          return {}
+        }:undefined
         await runManaged(recorder,request,signal,update,complete,control)
       } else await runScriptedTake(draft,signal,update,complete,custom?(job.profile?'device-profile':'device'):'start')
     } catch (error) {

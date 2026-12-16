@@ -35,6 +35,10 @@ form p{margin:18px 0}
 #empty{border-block:1px solid var(--line);padding:20px 0}
 article{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:17px 0;border-top:1px solid var(--line);font-size:14px}
 article>div{margin-right:auto}
+.connection-note{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;flex-basis:100%;color:var(--muted);line-height:1.5}
+article .connection-note span{font-weight:400}
+.connection-note button{color:var(--pressed);font-weight:600;text-decoration:underline;text-underline-offset:3px;padding:6px 0}
+.connection-note button:hover{color:var(--ink)}
 article span{font-weight:600}
 article .btn{font-size:13px;min-height:38px;padding:0 14px}
 #error{color:var(--pressed);padding-top:18px}

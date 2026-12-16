@@ -22,6 +22,7 @@ import { renderImage,recordImage } from './docker-render.mjs'
 import { eligible,verifyCopy } from './site-copy.mjs'
 import { sitePolicies,livePolicy,jobPolicy,microsoftPolicy,projectPolicies } from './live-sites.mjs'
 import { controlRelay } from './control-relay.mjs'
+import { connectionHints } from './connection-hints.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
@@ -89,6 +90,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
   const links=devices(db)
   const jobs=queue(db,Date.now,media)
   const controls=controlRelay(jobs)
+  const hints=connectionHints()
   const brands=brandService(db,media)
   const assembly=assemblyService(db,jobs,brands)
   const renderers=new Map(),renderChildren=new Set()
@@ -222,10 +224,18 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
           }
           return reply(claimed)
         }
-        const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|begin|part|finish|control|resources)$/.exec(path)
+        const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|begin|part|finish|control|resources|suggestions)$/.exec(path)
         requireThat(route,404)
         requireThat(agent.workspace,409)
         const [,id,action]=route,lease=req.headers['x-job-lease']
+        if (action==='suggestions') {
+          requireThat(projectResources,403)
+          const {sites}=await read(req,false,16384)
+          const source=await jobs.suggestionSource(agent,id,lease)
+          requireThat(!policies.some(p=>p.origins[0]===source.site),403)
+          hints.save(id,source,sites)
+          return reply({})
+        }
         if (action==='resources') {
           requireThat(projectResources,403)
           await read(req,false)
@@ -279,7 +289,12 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
         requireThat(false,404)
       }
       if (path==='/v1/workspaces/create') return reply(await library.create(user.id,body.name),201)
-      if (writing) return reply(await library.write(scope,body,path.endsWith('/update')))
+      if (writing) {
+        const edit=path.endsWith('/update')
+        const result=await library.write(scope,body,edit)
+        if (edit) hints.changed(user.workspace,user.project)
+        return reply(result)
+      }
       if (path==='/v1/projects/open') return reply({workspace:active.name,version:selected.version,
         recordable:!!revision,custom:selected.custom,draft:scope.draft})
       if (path==='/v1/projects/version') return reply({version:selected.version})
@@ -289,18 +304,27 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       const approvedSites=editable?projectPolicies(policies,originSite,scope.resources):policies
       const live=copy?null:livePolicy(approvedSites,revision,publicSites)
       const manageResources=!!(live && editable && active.role==='owner')
+      const microsoft=liveMicrosoft?microsoftPolicy(live):null
+      const suggestions=job=>manageResources?hints.available(job,user,revision.id,live,microsoft):[]
       if (path==='/v1/projects/resources') {
         requireThat(manageResources,403,'Connections are managed by the runner for this site.')
-        return reply(await library.saveResources(scope,body))
+        const result=await library.saveResources(scope,body)
+        hints.changed(user.workspace,user.project)
+        return reply(result)
       }
       if (path==='/v1/workspace') {
         const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
         runners.push(...await links.list(user.workspace))
+        const recent=await jobs.list(user.workspace,user.project)
+        for (const job of recent) {
+          const count=suggestions(job).length
+          if (count) job.blockedSites=count
+        }
         return reply({account,spaces,projects,active,selected,revision:revision?.id??null,
           siteCopy:copy?{sha256:copy,captured:site.copy.captured}:null,live,manageResources,
-          microsoft:liveMicrosoft?microsoftPolicy(live):null,
+          microsoft,
           brand:scope.draft.brand?.name,plan:revision?.plan,issue:scope.issue,scenes:scope.draft.scenes.map(s=>s.name),
-          runners,jobs:await jobs.list(user.workspace,user.project)})
+          runners,jobs:recent})
       }
       if (path==='/v1/jobs') {
         const approved={snapshot:copy,live:jobPolicy(live,liveMicrosoft,body)?.id}
@@ -313,13 +337,19 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
         await jobs.publish(user.workspace,revision)
         return reply(await jobs.submit(user,body,revision.plan,approved),202)
       }
-      const route=/^\/v1\/jobs\/([a-f0-9-]{36})\/(status|cancel|movie|report|control)$/.exec(path)
+      const route=/^\/v1\/jobs\/([a-f0-9-]{36})\/(status|cancel|movie|report|control|suggestions)$/.exec(path)
       requireThat(route,404)
       const [,id,action]=route
       requireThat(await jobs.inProject(user.workspace,user.project,id),404,'Recording unavailable.')
+      if (action==='suggestions') {
+        const sites=suggestions(await jobs.get(user.workspace,id))
+        requireThat(sites.length,404,'This list is no longer available. Choose Manage site connections, then Check site.')
+        return reply({sites})
+      }
       if (action==='control') return reply(await controls.poll(user,id,body))
       if (action==='cancel') {
         const cancelled=await jobs.cancel(user,id)
+        if (['cancelled','cancelling'].includes(cancelled.state)) hints.drop(id)
         controls.drop(id)
         return reply(cancelled)
       }
@@ -334,6 +364,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
   async function close() {
     closing=true
     controls.close()
+    hints.close()
     clearInterval(cleanupTimer)
     await assembly.close()
     const stopping=Array.from(renderChildren,child=>{

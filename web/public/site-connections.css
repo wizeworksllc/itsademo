@@ -13,6 +13,9 @@ p+p{margin-top:12px}
 .intro>div p:not(.eyebrow){font-size:17px}
 .btn{margin-top:25px;min-height:48px}
 .btn span{font-size:19px}
+.after-link{display:inline-block;padding:12px 0;margin:8px 0 0 16px;font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.after-link:hover{color:var(--pressed)}
+@media(max-width:460px){.after-link{display:block;margin:4px 0 0;width:fit-content}}
 aside{background:var(--fog);border-radius:22px;padding:clamp(20px,3vw,40px)}
 aside h2{font-size:24px}
 aside p{margin:6px 0 20px;font-size:14px}

@@ -141,6 +141,7 @@ export async function livePage(context,page,policy,onBlocked,stats) {
   }
   check.current=()=>({tab:popup??page,epoch,visited})
   check.blocked=()=>[...denied].map(([origin,kinds])=>({origin,kinds:[...kinds]}))
+  check.beginCapture=()=>denied.clear()
   check.finishSignIn=()=>{
     if (popup || (signin && !visited)) throw Error('Finish private sign-in first.')
     signin=null

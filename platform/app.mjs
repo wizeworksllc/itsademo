@@ -97,7 +97,7 @@ function enable() {
   }
   $('record').disabled=busy || !available || !workspace.revision || (workspace.selected.custom && !device && !managedCustom) ||
     workspace.jobs.some(j=>!j.assembled && j.target===target && (!device || j.device===device) && !finished.includes(j.state))
-  $('resource-inspect').disabled=$('record').disabled
+  $('resource-inspect').disabled=!live || $('record').disabled
 }
 function renderRunners(runners) {
   const managed=runners.find(r=>r.target==='managed')
@@ -238,6 +238,23 @@ function row(job) {
     }
     article.append(action)
   }
+  if (job.blockedSites) {
+    const note=el('div',''),review=el('button','Review blocked sites ('+job.blockedSites+')')
+    note.className='connection-note'
+    note.append(el('span',ready?'Something missing in the video?':'Missing data or images?'),review)
+    review.onclick=async()=>{
+      const opened=workspace
+      review.disabled=true
+      try {
+        const {sites}=await post(path+'suggestions')
+        if (review.isConnected && opened.selected.id===workspace?.selected.id &&
+            opened.selected.version===workspace.selected.version && opened.live.id===workspace.live?.id)
+          manage(sites,true)
+      } catch (e) {if (review.isConnected) error(e.message)}
+      finally {review.disabled=false}
+    }
+    article.append(note)
+  }
   return article
 }
 player.onerror=()=>{
@@ -313,7 +330,7 @@ async function refresh() {
       $('scenes').replaceChildren(...next.scenes.map(s=>el('li',s || 'Untitled scene')))
     workspace=next
     renderRunners(next.runners)
-    const key=next.jobs.map(j=>[j.id,j.state,j.scene,j.percent].join('/')).join(',')
+    const key=next.jobs.map(j=>[j.id,j.state,j.scene,j.percent,j.blockedSites].join('/')).join(',')
     if (key!==previous) {
       $('empty').hidden=!!next.jobs.length
       $('list').replaceChildren(...next.jobs.map(row))
@@ -415,7 +432,7 @@ $('new-project').onclick=()=>editor('new')
 $('edit').onclick=()=>editor('edit')
 $('cancel-edit').onclick=()=>$('editor').close()
 $('editor').oncancel=e=>{if ($('save').disabled) e.preventDefault()}
-function manage(suggestions=[]) {
+function manage(suggestions=[],fromTake=false) {
   const opened=workspace
   if (!opened?.manageResources) return
   const current=()=>opened.selected.id===workspace?.selected.id && opened.active.id===workspace.active.id &&
@@ -426,10 +443,11 @@ function manage(suggestions=[]) {
     await refresh()
   },()=>{
     if (!current()) throw Error('The project changed. Reopen site connections.')
+    if (form.elements.target.value!=='managed') throw Error('Select Cloud runner to check this site.')
     $('private-start').checked=true
     enable()
     form.requestSubmit()
-  })
+  },fromTake)
 }
 $('connections').onclick=()=>manage()
 form.onchange=enable

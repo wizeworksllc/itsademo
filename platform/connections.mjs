@@ -2,7 +2,7 @@ const $=name=>document.getElementById('resource-'+name)
 const labels={API:'App data (API)',script:'Page features',stylesheet:'Page layout',image:'Pictures',
   font:'Fonts',media:'Audio or video',other:'Other request'}
 
-export function connections([site,...saved],suggestions,save,inspect) {
+export function connections([site,...saved],suggestions,save,inspect,fromTake=false) {
   const panel=$('panel'),list=$('list'),input=$('origin')
   const selected=new Set(saved),rows=new Map()
   const error=message=>{
@@ -13,9 +13,10 @@ export function connections([site,...saved],suggestions,save,inspect) {
     error('')
     const dirty=selected.size!==saved.length || saved.some(origin=>!selected.has(origin))
     $('save').disabled=!dirty || !!input.value
-    $('inspect').hidden=dirty || !!input.value
+    $('inspect').hidden=fromTake || dirty || !!input.value
     $('hint').textContent=input.value?'Choose Add, then Save. Use only the site address, without a page name or private link.':
       dirty?'Save to apply your choices to future recordings of this project. A running take keeps its original connections.':
+      fromTake?'A blocked site may be unrelated to the problem. Select only sites you trust and need. Saving won’t change a video or repeat any actions.':
       suggestions.length?'Select only the sites needed for what was missing, then choose Save. Leave unfamiliar sites unchecked.':
       'Choose Check site to look for missing connections. Recording stays off until you choose Start recording.'
   }
@@ -42,6 +43,7 @@ export function connections([site,...saved],suggestions,save,inspect) {
     rows.set(origin,box)
   }
   $('site').textContent=site
+  $('help').href=fromTake?'/site-connections#after':'/site-connections'
   list.replaceChildren()
   for (const origin of saved) row(origin,'Currently allowed')
   for (const {origin,kinds} of suggestions)

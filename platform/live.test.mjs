@@ -12,6 +12,7 @@ import { liveProxy } from './live-proxy.mjs'
 import { liveNetwork } from './live-network.mjs'
 import { endpoint } from './private-channel.mjs'
 import { controlRelay } from './control-relay.mjs'
+import { connectionHints } from './connection-hints.mjs'
 import { OPEN,CLOSE,END,DATA,CONTROL,frames } from './live-pipe.mjs'
 
 const site='https://app.example',cdn='https://assets.example'
@@ -282,6 +283,38 @@ test('blocked requests suggest only bounded site names and types, without paths 
   assert.deepEqual(guard.blocked(),[{origin:'https://api.example',kinds:['API','image']}])
   for (let i=0;i<25;i++) await deny('https://img'+i+'.example/photo','image')
   assert.equal(guard.blocked().length,15)
+  guard.beginCapture()
+  assert.deepEqual(guard.blocked(),[])
+  await deny('https://catalog.example/items','fetch')
+  assert.deepEqual(guard.blocked(),[{origin:'https://catalog.example',kinds:['API']}])
+})
+
+test('temporary blocked sites require the original author, project, revision and live policy',t=>{
+  let now=0
+  const hints=connectionHints(()=>now)
+  t.after(()=>hints.close())
+  const source={site,author:'a',workspace:'w',project:'p'}
+  const user={id:'a',workspace:'w',project:'p'}
+  const item={origin:'https://api.example',kinds:['API']}
+  const take={...job,state:'completed'}
+  const get=(changes={},account=user)=>hints.available({...take,...changes},account,revision.id,policy,null)
+  for (const invalid of [{origin:item.origin+'/private'},{origin:site},{origin:'https://localhost'},
+    {kinds:['secret']},{kinds:['font','font']},{origin:'https://login.microsoftonline.com'}])
+    assert.throws(()=>hints.save(job.id,source,[{...item,...invalid}]),{status:400})
+  hints.save(job.id,source,[{...item,details:'not retained'},{origin:cdn,kinds:['script']}])
+  assert.deepEqual(get(),[item])
+  assert.deepEqual(get({state:'failed'}),[item])
+  for (const changes of [{state:'preparing'},{state:'cancelled'},{state:'interrupted'},{id:'other'},
+    {revision:'other'},{live:'other'}]) assert.deepEqual(get(changes),[])
+  for (const changes of [{id:'other'},{workspace:'other'},{project:'other'}])
+    assert.deepEqual(get({},{...user,...changes}),[])
+  hints.changed('w','other')
+  assert.deepEqual(get(),[item])
+  hints.changed('w','p')
+  assert.deepEqual(get(),[])
+  hints.save(job.id,source,[item])
+  now+=30*60*1000
+  assert.deepEqual(get(),[])
 })
 
 test('live navigation cannot promote an asset origin to a document or continue after a popup',async()=>{

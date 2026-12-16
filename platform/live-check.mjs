@@ -144,6 +144,50 @@ async function run() {
     const update=origins=>post('/v1/projects/resources',{version:1,origins,site},headers)
     assert.equal((await update(['https://localhost'])).status(),400)
     assert.equal((await post('/v1/jobs',{target:'managed',revision,request:randomUUID(),live:live.id,origins:[address]},headers)).status(),400)
+    // A signed-out recording runs unattended. Reopen the project and
+    // request the blocked origins only from the explicit review action.
+    await phone.click('#record')
+    await phone.waitForSelector('article[data-state=recording]')
+    await phone.reload()
+    await phone.waitForSelector('article[data-state=completed],article[data-state=failed]',{timeout:80000})
+    const original=(await home()).jobs[0]
+    assert.equal(original.state,'completed')
+    assert.equal(original.blockedSites,1)
+    assert.ok(!JSON.stringify(await home()).includes(address))
+    const originalPath='/v1/jobs/'+original.id+'/'
+    const firstReport=await (await post(originalPath+'report',{},headers)).json()
+    assert.ok(firstReport.live.blockedResources>0 && !JSON.stringify(firstReport).includes(address))
+    await phone.locator('article .connection-note button').click()
+    await phone.waitForSelector('#resource-panel:visible')
+    assert.equal(await phone.isVisible('#resource-inspect'),false)
+    assert.equal(await phone.getAttribute('#resource-help','href'),'/site-connections#after')
+    assert.equal(await phone.locator('#resource-list :checked').count(),0)
+    assert.ok((await phone.innerText('#resource-list')).includes(address))
+    await phone.click('#resource-cancel')
+    assert.equal((await home()).jobs.length,1)
+    assert.deepEqual((await home()).live.origins,[site])
+    await phone.locator('article').first().scrollIntoViewIfNeeded()
+    await phone.screenshot({path:folder+'/after-take.png'})
+    console.log('Reviewed blocked sites after reopening a completed take. No addresses in the report.')
+    // Leave the stylesheet blocked and approve just the previewed page.
+    // Its initial layout request happened before capture and must not
+    // appear in the later diagnostics or the report.
+    await phone.check('#private-start')
+    await phone.click('#record')
+    await phone.waitForSelector('#private-blocked:visible')
+    await phone.click('#private-check')
+    await phone.click('#private-resume:visible:enabled')
+    await phone.waitForSelector('#private-panel',{state:'hidden'})
+    await phone.waitForSelector('article:first-child[data-state=recording]')
+    await phone.waitForSelector('article:first-child:is([data-state=completed],[data-state=failed])',{timeout:80000})
+    const privateTake=(await home()).jobs[0]
+    assert.equal(privateTake.state,'completed')
+    assert.equal(privateTake.blockedSites,undefined)
+    const privatePath='/v1/jobs/'+privateTake.id+'/'
+    assert.equal((await post(privatePath+'suggestions',{},headers)).status(),404)
+    const privateReport=await (await post(privatePath+'report',{},headers)).json()
+    assert.ok(privateReport.live.privateStart && !JSON.stringify(privateReport).includes(address))
+    console.log('Requests blocked only during the private preview stayed private.')
     await phone.click('#connections')
     await phone.click('#resource-inspect')
     await phone.click('#private-blocked')
@@ -159,6 +203,8 @@ async function run() {
     const next=await home()
     assert.equal(next.revision,revision)
     assert.deepEqual(next.live.origins,[site,address])
+    assert.equal((await post(originalPath+'suggestions',{},headers)).status(),404)
+    assert.ok(!next.jobs.some(job=>job.blockedSites))
     assert.equal((await update([])).status(),409)
     assert.equal((await post('/v1/jobs',{target:'managed',revision,request:randomUUID(),live:live.id},headers)).status(),400)
     live=next.live
@@ -190,7 +236,7 @@ async function run() {
   await phone.waitForSelector('article[data-state=recording]')
   await phone.close()
   const review=await open()
-  await review.waitForSelector('article[data-state=completed],article[data-state=failed]',{timeout:80000})
+  await review.waitForSelector('article:first-child:is([data-state=completed],[data-state=failed])',{timeout:80000})
   const job=(await home()).jobs[0]
   if (job.state==='failed') console.log('Stopped at scene',job.scene,'blocked',job.blocked)
   assert.equal(job.state,'completed')
@@ -236,6 +282,29 @@ async function run() {
     await review.click('#resource-save')
     await review.waitForSelector('#resource-panel',{state:'hidden'})
     assert.deepEqual((await home()).live.origins,[new URL(draft.url).origin])
+    assert.ok(!(await home()).jobs.some(job=>job.blockedSites))
+    // Stop on a deliberately missing heading after loading the real site.
+    const missing={...draft,scenes:[{name:'Missing item',line:'',steps:[
+      {action:'assert',by:'heading',value:'ItsaDemo intentionally missing heading'}]}]}
+    const version=(await home()).selected.version
+    assert.ok((await post('/v1/projects/update',{version,draft:missing},headers)).ok())
+    await review.waitForFunction(version=>document.querySelector('#example').innerText.includes('Version '+version),version+1)
+    await review.click('#record')
+    await review.waitForSelector('article:first-child[data-state=failed] .connection-note',{timeout:60000})
+    const failure=(await home()).jobs[0]
+    assert.equal(failure.blockedSites,1)
+    assert.ok(!failure.checksum)
+    await review.click('article:first-child .connection-note button')
+    await review.waitForSelector('#resource-panel:visible')
+    const item=review.locator('#resource-list label').filter({hasText:'https://fonts.googleapis.com'})
+    await item.check()
+    await review.click('#resource-save')
+    await review.waitForSelector('#resource-panel',{state:'hidden'})
+    const final=await home()
+    assert.equal(final.jobs[0].id,failure.id)
+    assert.equal(final.jobs[0].state,'failed')
+    assert.equal(final.jobs[0].blockedSites,undefined)
+    assert.equal(final.live.origins.length,2)
     assert.deepEqual(errors,[])
     console.log('Connections, recording, playback, download and removal passed.',report.live)
     return

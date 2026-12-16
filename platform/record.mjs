@@ -89,7 +89,7 @@ async function main(deadline) {
   const server=copy || live?null:await sampleServer(request.port)
   const proxy=live?await liveProxy(live.origins.concat(live.signin??[]),process.stdin,process.stdout):null
   const stats={documents:0,apiResponses:0,blockedResources:0}
-  let report,verifyStart,blocked=false
+  let report,verifyStart,recordingGuard,blocked=false
   const stop=()=>{
     blocked=true
     process.stderr.write('!')
@@ -104,11 +104,17 @@ async function main(deadline) {
       restrictPage:live?async(context,page)=>{
         const check=await livePage(context,page,live,stop,stats)
         if (request.controller) {
-          verifyStart=await privateStart(page,request,proxy.exchange,check)
+          const verify=await privateStart(page,request,proxy.exchange,check)
+          verifyStart=async (page,url)=>{
+            await verify(page,url)
+            check.beginCapture()
+            recordingGuard=check
+          }
           check()
           Object.assign(stats,{documents:1,apiResponses:0,blockedResources:0,privateStart:true})
           deadline(120000)
         }
+        if (!request.controller) recordingGuard=check
         return check
       }:copy?(context,page)=>replaySite(context,page,copy,stop):undefined,
       preparedStart:request.controller?(page,url)=>verifyStart(page,url):undefined
@@ -118,6 +124,12 @@ async function main(deadline) {
     if (live) report.live={policy:live.id,...stats}
   } finally {
     server?.close()
+    // Only recording-time requests can leave the private preview. This
+    // separate message never becomes part of the downloaded report.
+    if (request.suggest && recordingGuard) {
+      const suggestions=recordingGuard.blocked()
+      if (suggestions.length) await proxy.exchange({suggestions})
+    }
     await proxy?.close()
   }
   checkSite(!blocked)

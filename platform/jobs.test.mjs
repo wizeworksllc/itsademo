@@ -71,11 +71,16 @@ test('only owners save connections, only active managed leases read them and cha
   const runner={...agent,previewPool:true}
   const {lease}=await jobs.claim(runner)
   assert.deepEqual(await jobs.resources(runner,id,lease),policy.origins)
+  assert.deepEqual(await jobs.suggestionSource(runner,id,lease),{author:user.id,project:'p',workspace:'a',site})
+  await assert.rejects(jobs.suggestionSource(agent,id,lease),{status:403})
+  await assert.rejects(jobs.suggestionSource({...runner,workspace:'b'},id,lease),{status:409})
+  await assert.rejects(jobs.suggestionSource(runner,id,randomUUID()),{status:409})
   await assert.rejects(jobs.resources(agent,id,lease),{status:403})
   await assert.rejects(jobs.resources({...runner,workspace:'b'},id,lease),{status:409})
   await assert.rejects(jobs.resources(runner,id,randomUUID()),{status:409})
   now+=leaseMs+1
   await assert.rejects(jobs.resources(runner,id,lease),{status:409})
+  await assert.rejects(jobs.suggestionSource(runner,id,lease),{status:409})
   await library.write(next,{draft:{...draft,url:site+'/settings'},version:2},true)
   assert.deepEqual((await scope()).resources,policy.origins)
   await library.write(await scope(),{draft:{...draft,url:'https://other.example/'},version:3},true)
@@ -354,6 +359,7 @@ test('private control is bound to the author, original tab, project, preparing w
   const runner={...agent,previewPool:true}
   const {id,lease,controller}=await jobs.claim(runner)
   assert.equal(controller,tab.publicKey)
+  await assert.rejects(jobs.suggestionSource(runner,id,lease),{status:409})
   const relay=controlRelay(jobs,()=>now)
   t.after(()=>relay.close())
   const author=await tab.connect(worker.publicKey,job.revision,'input')
