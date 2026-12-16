@@ -15,7 +15,7 @@
     "build:docker": "npm run build:render && npm run build:record",
     "dev:docker": "node dev.mjs --docker-render --docker-record",
     "render-worker": "node render-worker.mjs",
-    "test": "node --test jobs.test.mjs accounts.test.mjs render-io.test.mjs site-copy.test.mjs live.test.mjs",
+    "test": "node --test jobs.test.mjs accounts.test.mjs hosted.test.mjs render-io.test.mjs site-copy.test.mjs live.test.mjs",
     "test:live": "cd .. && node platform/live-check.mjs",
     "test:private": "cd .. && node platform/private-check.mjs",
     "test:live:private": "cd .. && node platform/live-check.mjs --private",

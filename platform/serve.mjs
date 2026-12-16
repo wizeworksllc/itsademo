@@ -1,0 +1,36 @@
+// Hosted entry point for the API and Studio. It runs behind the cluster
+// ingress, which terminates HTTPS and sets X-Client-IP. Settings come from the
+// environment, which the deploy fills from the product's Key Vault.
+//
+// It starts no recording runner and no Docker. Exports go to a separate
+// render worker that authenticates with ITSADEMO_RENDER_TOKEN.
+import { start } from './dev.mjs'
+import { providers } from './mail.mjs'
+import { databaseConfig } from './database.mjs'
+
+const env=process.env
+function need(name) {
+  if (!env[name]) throw Error('Set '+name+'.')
+  return env[name]
+}
+
+const publicOrigin=need('ITSADEMO_PUBLIC_ORIGIN')
+const url=new URL(publicOrigin)
+if (url.protocol!=='https:' || url.origin!==publicOrigin) throw Error('ITSADEMO_PUBLIC_ORIGIN must be an HTTPS origin without a path.')
+need('BETTER_AUTH_SECRET')
+need('ITSADEMO_DATABASE_URL')
+need('AZURE_STORAGE_ACCOUNT')
+const authOptions=providers(env)
+// Local mail writes links to disk, where nobody could read them in the cluster.
+if (!authOptions.send) throw Error('Set RESEND_API_KEY and ITSADEMO_MAIL_FROM.')
+
+const app=await start({
+  host:'0.0.0.0',port:Number(env.PORT || 4175),publicOrigin,
+  internalHost:env.ITSADEMO_INTERNAL_HOST,clientIpHeader:'x-client-ip',
+  folder:env.ITSADEMO_DATA_DIR || '/tmp/itsademo',workers:false,
+  renderToken:need('ITSADEMO_RENDER_TOKEN'),authOptions,
+  storage:{...env,ITSADEMO_MEDIA_BACKEND:'azure'},database:await databaseConfig(env)
+})
+for (const name of ['ITSADEMO_RENDER_TOKEN','GOOGLE_CLIENT_SECRET','RESEND_API_KEY']) delete process.env[name]
+console.log('ItsaDemo! API '+app.origin)
+for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>app.close().then(()=>process.exit(0),()=>process.exit(1)))

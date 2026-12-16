@@ -66,7 +66,9 @@ async function read(req,binary,bodyLimit=4096) {
   return bytes
 }
 
-export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
+// host, publicOrigin, internalHost and clientIpHeader exist for the hosted
+// deployment (serve.mjs). The defaults keep the loopback preview unchanged.
+export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHost,clientIpHeader,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
   dockerRender=false,dockerRecord=false,site,liveSites,publicSites=false,authOptions,storage={},database}={}) {
   if (renderToken!==undefined && !/^[a-f0-9]{64}$/.test(renderToken)) throw Error('Expected a 32-byte hex render credential.')
   if (renderToken && dockerRender) throw Error('For an external renderer, select Docker on the worker itself.')
@@ -132,7 +134,13 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       res.end(Buffer.isBuffer(data)?data:JSON.stringify(data))
     }
     try {
-      requireThat(origin && library && 'http://'+req.headers.host===origin,403)
+      if (req.method==='GET' && path==='/healthz') {
+        res.writeHead(library?204:503,{'Cache-Control':'no-store'})
+        return res.end()
+      }
+      // In-cluster workers reach the API by its Service name. That host only serves worker routes.
+      const internal=!!internalHost && req.headers.host===internalHost
+      requireThat(origin && library && (internal?/^\/v1\/(render|runner)\//.test(path):req.headers.host===new URL(origin).host),403)
       if (req.method==='GET' && assets.has(path)) {
         if (path==='/studio' && !await identity.user(req)) {
           res.writeHead(303,{Location:'/','Cache-Control':'no-store'})
@@ -167,7 +175,8 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
           requireThat(identity.paths.has(path.slice('/api/auth/'.length)),404)
           requireThat(Number(req.headers['content-length'])<=16384,413)
         }
-        req.headers['x-itsademo-peer']=req.socket.remoteAddress
+        // Behind the ingress the socket peer is the proxy, so rate limits use its client IP header.
+        req.headers['x-itsademo-peer']=(clientIpHeader && req.headers[clientIpHeader]) || req.socket.remoteAddress
         res.setHeader('Cache-Control','no-store')
         res.setHeader('Referrer-Policy','no-referrer')
         return await identity.handle(req,res)
@@ -340,9 +349,9 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
         .finally(()=>{cleaning=null})
     },60000)
     cleanupTimer.unref()
-    server.listen(port,'127.0.0.1')
+    server.listen(port,host)
     await once(server,'listening')
-    origin='http://127.0.0.1:'+server.address().port
+    origin=publicOrigin ?? 'http://127.0.0.1:'+server.address().port
     await validate(fixtureRevision(origin))
     identity=await accounts(db,origin,folder,authOptions)
     library=workspaces(db,origin,brands)

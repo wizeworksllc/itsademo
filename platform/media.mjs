@@ -128,8 +128,16 @@ export async function mediaStore(folder,env) {
   }
   const account=env.AZURE_STORAGE_ACCOUNT
   if (!/^[a-z0-9]{3,24}$/.test(account??'')) throw Error('Set AZURE_STORAGE_ACCOUNT to the storage account name.')
-  const {ManagedIdentityCredential}=await import('@azure/identity')
-  const identity=env.AZURE_CLIENT_ID?new ManagedIdentityCredential({clientId:env.AZURE_CLIENT_ID}):new ManagedIdentityCredential()
-  const service=new BlobServiceClient('https://'+account+'.blob.core.windows.net',identity)
+  // The hosted deployment reads an account key from its Key Vault, like the other
+  // products on the cluster. Without one the API uses its managed identity.
+  let credential
+  if (env.AZURE_STORAGE_KEY) {
+    const {StorageSharedKeyCredential}=await import('@azure/storage-blob')
+    credential=new StorageSharedKeyCredential(account,env.AZURE_STORAGE_KEY)
+  } else {
+    const {ManagedIdentityCredential}=await import('@azure/identity')
+    credential=env.AZURE_CLIENT_ID?new ManagedIdentityCredential({clientId:env.AZURE_CLIENT_ID}):new ManagedIdentityCredential()
+  }
+  const service=new BlobServiceClient('https://'+account+'.blob.core.windows.net',credential)
   return blobMedia(service.getContainerClient(name))
 }

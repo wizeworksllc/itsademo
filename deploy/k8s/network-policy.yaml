@@ -1,0 +1,113 @@
+# Deny by default, then open only what each pod needs. These start to be
+# enforced when the cluster turns on Cilium network policy
+# (wize-infrastructure, feat/cilium-network-policy). Until then they document
+# the intended traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# DNS for every pod.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dns
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# Caddy (namespace sparx-prod) reaches the three public Services.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: from-ingress
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [app, site, mcp] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: sparx-prod }
+          podSelector:
+            matchLabels: { app: caddy }
+---
+# The render worker reaches only the API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: render-to-app
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: render }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: app }
+      ports:
+        - { protocol: TCP, port: 4175 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-from-render
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: app }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: render }
+      ports:
+        - { protocol: TCP, port: 4175 }
+---
+# The API reaches its own PostgreSQL server (subnet 10.20.16.96/28 in
+# wize-infrastructure itsademo.tf) and public HTTPS services: Blob Storage,
+# Resend and Google. No other private address.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-egress
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: app }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: { cidr: 10.20.16.96/28 }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
+      ports:
+        - { protocol: TCP, port: 443 }
+---
+# Role setup Job: its PostgreSQL server only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-role-egress
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: db-role }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: { cidr: 10.20.16.96/28 }
+      ports:
+        - { protocol: TCP, port: 5432 }
