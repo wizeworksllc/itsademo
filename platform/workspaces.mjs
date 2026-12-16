@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
+import { row,transaction } from './database.mjs'
 import { requireThat } from './jobs.mjs'
 import { forma } from './forma.mjs'
 import { readEditable } from '../web/public/model.mjs'
@@ -24,54 +24,45 @@ function studioFields(input,origin) {
   return {name:draft.name.trim() || 'Untitled demo',example:'',json}
 }
 
-export function workspaces(path,origin) {
-  const db=new DatabaseSync(path)
-  db.exec(`PRAGMA foreign_keys=ON;
-    PRAGMA busy_timeout=3000;
-    CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY,name TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS members (
-      workspace TEXT REFERENCES workspaces(id),user TEXT NOT NULL,role TEXT NOT NULL,
-      PRIMARY KEY(workspace,user));
-    CREATE TABLE IF NOT EXISTS projects (
-      id TEXT PRIMARY KEY,workspace TEXT NOT NULL REFERENCES workspaces(id),name TEXT NOT NULL,
-      example TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1);
-    CREATE INDEX IF NOT EXISTS by_user ON members(user);
-    CREATE INDEX IF NOT EXISTS by_workspace ON projects(workspace);`)
-  if (!db.prepare('PRAGMA table_info(projects)').all().some(c=>c.name==='draft'))
-    db.exec('ALTER TABLE projects ADD COLUMN draft TEXT')
-  const list=user=>db.prepare(`SELECT w.id,w.name,m.role FROM members m JOIN workspaces w ON w.id=m.workspace
-    WHERE m.user=? ORDER BY m.rowid`).all(user)
-  function create(user,name) {
+export function workspaces(db,origin) {
+  const list=async (client,user)=>(await client.query(`SELECT w.id,w.name,m.role
+    FROM members m JOIN workspaces w ON w.id=m.workspace
+    WHERE m.user_id=$1 ORDER BY m.ordinal`,[user])).rows
+
+  async function insert(client,user,name) {
     requireThat(typeof name==='string' && name.trim() && name.length<=60,400,'Choose a workspace name up to 60 characters.')
     const workspace=randomUUID()
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      db.prepare('INSERT INTO workspaces VALUES(?,?)').run(workspace,name.trim())
-      db.prepare("INSERT INTO members VALUES(?,?,'owner')").run(workspace,user)
-      db.prepare("INSERT INTO projects(id,workspace,name,example) VALUES(?,?,'Create a project','Brand refresh')").run(randomUUID(),workspace)
-      db.exec('COMMIT')
-      return {workspace}
-    } catch (e) {db.exec('ROLLBACK');throw e}
+    await client.query('INSERT INTO workspaces(id,name) VALUES($1,$2)',[workspace,name.trim()])
+    await client.query("INSERT INTO members(workspace,user_id,role) VALUES($1,$2,'owner')",[workspace,user])
+    await client.query("INSERT INTO projects(id,workspace,name,example) VALUES($1,$2,'Create a project','Brand refresh')",[randomUUID(),workspace])
+    return {workspace}
   }
-  function resolve(account,workspace,project) {
-    let spaces=list(account.id)
+
+  async function resolve(account,workspace,project) {
+    let spaces=await list(db,account.id)
     if (!spaces.length && !workspace) {
-      create(account.id,'Personal workspace')
-      spaces=list(account.id)
+      // Two first visits can arrive on different connections at the same time.
+      spaces=await transaction(db,async client=>{
+        await client.query('SELECT id FROM "user" WHERE id=$1 FOR UPDATE',[account.id])
+        const existing=await list(client,account.id)
+        if (existing.length) return existing
+        await insert(client,account.id,'Personal workspace')
+        return list(client,account.id)
+      })
     }
     const active=workspace?spaces.find(w=>w.id===workspace):spaces[0]
     requireThat(active,404,'Workspace unavailable.')
-    const projects=db.prepare('SELECT id,name,example,version,draft IS NOT NULL AS custom FROM projects WHERE workspace=? ORDER BY rowid').all(active.id)
+    const {rows:projects}=await db.query(`SELECT id,name,example,version,draft IS NOT NULL AS custom,
+      CASE WHEN id=coalesce($2,first_value(id) OVER (ORDER BY ordinal)) THEN draft END AS body
+      FROM projects WHERE workspace=$1 ORDER BY ordinal`,[active.id,project??null])
     const selected=project?projects.find(p=>p.id===project):projects[0]
     requireThat(selected,404,'Project unavailable.')
     const revision=selected.custom?null:forma(origin,selected.name,selected.example)
-    return {spaces,projects,active,selected,revision}
+    const draft=selected.body??revision.draft
+    for (const p of projects) delete p.body
+    return {spaces,projects,active,selected,revision,draft}
   }
-  function read({active,selected,revision}) {
-    if (revision) return revision.draft
-    return JSON.parse(db.prepare('SELECT draft FROM projects WHERE workspace=? AND id=?').get(active.id,selected.id).draft)
-  }
-  function write(scope,body,edit) {
+  async function write(scope,body,edit) {
     const {selected,active}=scope
     requireThat(active.role==='owner',403)
     let {name,example}=body,json=null
@@ -88,11 +79,11 @@ export function workspaces(path,origin) {
     const id=edit?selected.id:randomUUID()
     if (edit) {
       requireThat(body.version===selected.version,409,'This project has changed. Reload before saving.')
-      const result=db.prepare('UPDATE projects SET name=?,example=?,draft=?,version=version+1 WHERE id=? AND workspace=? AND version=?')
-        .run(name,example,json,id,active.id,body.version)
-      requireThat(result.changes===1,409,'This project has changed. Reload before saving.')
-    } else db.prepare('INSERT INTO projects(id,workspace,name,example,draft) VALUES(?,?,?,?,?)').run(id,active.id,name,example,json)
+      const result=await row(db,`UPDATE projects SET name=$1,example=$2,draft=$3,version=version+1
+        WHERE id=$4 AND workspace=$5 AND version=$6 RETURNING id`,name,example,json,id,active.id,body.version)
+      requireThat(result,409,'This project has changed. Reload before saving.')
+    } else await db.query('INSERT INTO projects(id,workspace,name,example,draft) VALUES($1,$2,$3,$4,$5)',[id,active.id,name,example,json])
     return {project:id,version:edit?selected.version+1:1,recordable:json===null}
   }
-  return {create,resolve,read,write,close:()=>db.close()}
+  return {create:(user,name)=>transaction(db,client=>insert(client,user,name)),resolve,write}
 }

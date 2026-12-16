@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
 import { mkdir,mkdtemp,readFile,readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { start } from './dev.mjs'
+import { fixture } from './fixtures.mjs'
 import { sha } from './jobs.mjs'
 
 await mkdir('./platform/.local',{recursive:true})
@@ -13,7 +13,14 @@ console.log(folder)
 // Never use a developer's Azure configuration for automated tests.
 const storage=process.argv.includes('--azurite')?
   {ITSADEMO_MEDIA_BACKEND:'azurite',ITSADEMO_MEDIA_CONTAINER:'qa-'+randomUUID()}:{}
-const server=await start({port:0,folder,storage})
+let testContainer
+if (storage.ITSADEMO_MEDIA_BACKEND==='azurite') {
+  const {BlobServiceClient}=await import('@azure/storage-blob')
+  testContainer=BlobServiceClient.fromConnectionString('UseDevelopmentStorage=true')
+    .getContainerClient(storage.ITSADEMO_MEDIA_CONTAINER)
+}
+const isolated=await fixture()
+const server=await start({database:isolated.config,port:0,folder,storage})
 const {origin}=server
 const errors=[]
 let browser
@@ -190,16 +197,12 @@ try {
   await tablet.waitForSelector('#dashboard:visible')
   await checkStorage(tablet)
   assert.equal(await tablet.locator('article').count(),3)
-  const db=new DatabaseSync(join(folder,'preview.sqlite'),{readOnly:true})
-  try {
-    assert.equal(db.prepare('SELECT count(*) AS n FROM jobs WHERE movie IS NOT NULL OR report IS NOT NULL').get().n,0)
-    assert.equal(db.prepare('SELECT count(*) AS n FROM recording_files').get().n,2)
-    assert.equal(db.prepare("SELECT count(*) AS n FROM jobs WHERE state='completed' AND media_id IS NOT NULL").get().n,2)
-  } finally {db.close()}
-  if (storage.ITSADEMO_MEDIA_BACKEND==='azurite') {
-    const {BlobServiceClient}=await import('@azure/storage-blob')
-    const client=BlobServiceClient.fromConnectionString('UseDevelopmentStorage=true')
-      .getContainerClient(storage.ITSADEMO_MEDIA_CONTAINER)
+  const scalar=async sql=>(await isolated.db.query(sql)).rows[0].n
+  assert.equal(await scalar("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name='jobs' AND column_name IN ('movie','report')"),0)
+  assert.equal(await scalar('SELECT count(*)::int AS n FROM recording_files'),2)
+  assert.equal(await scalar("SELECT count(*)::int AS n FROM jobs WHERE state='completed' AND media_id IS NOT NULL"),2)
+  if (testContainer) {
+    const client=testContainer
     const blobs=await Array.fromAsync(client.listBlobsFlat())
     assert.equal(blobs.length,4)
     for (const blob of blobs) {
@@ -209,7 +212,7 @@ try {
       assert.ok([401,403,404].includes(anonymous.status))
     }
     assert.ok(!JSON.stringify(after).includes('devstoreaccount1'))
-    console.log('Azurite stored both private pairs, anonymous reads denied and SQLite contains no media bytes')
+    console.log('Azurite stored both private pairs, anonymous reads denied and PostgreSQL contains no media bytes')
   }
   console.log('Local mailbox verification and password recovery passed')
   assert.ok(!JSON.stringify(after).includes('lease'))
@@ -218,4 +221,6 @@ try {
 } finally {
   await browser?.close()
   await server.close()
+  await isolated.close()
+  await testContainer?.deleteIfExists()
 }

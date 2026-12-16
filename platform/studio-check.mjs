@@ -4,12 +4,14 @@ import { mkdir,mkdtemp,readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { start } from './dev.mjs'
+import { fixture } from './fixtures.mjs'
 
 await mkdir('./platform/.local',{recursive:true})
 const folder=await mkdtemp('./platform/.local/studio-')
 console.log(folder)
 const messages=[],errors=[]
-const server=await start({folder,port:0,workers:false,authOptions:{send:async m=>messages.push(m)}})
+const isolated=await fixture()
+const server=await start({database:isolated.config,folder,port:0,workers:false,authOptions:{send:async m=>messages.push(m)}})
 const {origin}=server
 let browser
 try {
@@ -126,4 +128,5 @@ try {
 } finally {
   await browser?.close()
   await server.close()
+  await isolated.close()
 }

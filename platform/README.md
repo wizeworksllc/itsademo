@@ -4,7 +4,16 @@ Studio will run in a browser. Someone using the managed service on a phone shoul
 
 ## Try the local preview
 
-Use the repository's recording dependencies and Node 24. Install the separate platform dependencies with `npm ci --prefix platform --ignore-scripts`. From the repository root run `node platform/dev.mjs`. Open [the platform preview](http://127.0.0.1:4175/). The [existing Studio](http://127.0.0.1:4174/studio) runs separately and keeps its own browser library.
+Install the repository's recording dependencies and use Node 24 with Docker Desktop running Linux containers. From the repository root run the following commands.
+
+```sh
+npm ci --prefix platform --ignore-scripts
+npm run infra:up --prefix platform
+npm run migrate --prefix platform
+npm run dev --prefix platform
+```
+
+Open [the platform preview](http://127.0.0.1:4175/). The [existing Studio](http://127.0.0.1:4174/studio) runs separately and keeps its own browser library.
 
 1. Select **Create account**. Use a test email and a unique password of at least 12 characters. By default, open the latest `verify-*.txt` for your address in `platform/.local/mail/`. Paste its link into your browser, choose **Verify email**, then sign in. In your personal workspace, choose **Edit project** to change the walkthrough title and the name entered in Forma. Choose **Cloud runner** and start the recording.
 2. Close the tab once the job appears. Leave the server running. Sign in with the same account in another browser on this computer. Select the same workspace and project if needed.
@@ -24,6 +33,16 @@ To bring in an existing unbranded project, choose **Save project file** in local
 Only a project matching the Forma template can use preview runners. Use **Edit project** on the dashboard to change its title and example together. Other edits can turn the project into a custom draft. **Export script** keeps CLI recording available for those drafts. The platform never sends a custom draft to a preview worker.
 
 **Development use only.** This is a loopback service on `127.0.0.1`. Keep it private. Each runner uses a separate local process, a fresh browser and FFmpeg. Both workers service authenticated workspaces for this preview. The device simulation never opens a saved Chrome profile. The only permitted scenario is the three-scene Forma template with two editable text fields.
+
+## Development database
+
+[Compose](compose.yaml) runs PostgreSQL 18 on `127.0.0.1:55432` and Azurite Blob on `127.0.0.1:10000`. Named volumes preserve both services across restarts. Use `npm run infra:stop --prefix platform` to pause them after stopping the API. Use `infra:up` again to restart. The standalone CLI and browser library on port 4174 work independently of Docker.
+
+On first setup, `infra:up` writes separate random database passwords under `platform/.local/`. Docker mounts them as secrets. The [local bootstrap](init-local.sql) gives the application role ownership of its own database. Keep the two key files private and with their original volume. Regenerating files does not rotate passwords in an initialized cluster. The platform API uses the application role. Integration tests use the local administrator to create and drop unique temporary databases and ignore deployment URLs.
+
+The [migration runner](database.mjs) applies [ordered SQL files](migrations/) inside a transaction protected by a PostgreSQL advisory lock. The preview also runs this check at startup. Checksums catch edits to previously applied files. Add a new numbered migration for each change, including Better Auth upgrades. An existing SQLite preview is left on disk. The new platform starts with an empty PostgreSQL database and does not import old SQLite data automatically.
+
+For a future Azure Database for PostgreSQL Flexible Server installation, use PostgreSQL 18 and supply `ITSADEMO_DATABASE_URL` through the API's secret configuration. Use `postgresql://USER:PASSWORD@HOST:5432/DATABASE` with percent-encoded credentials and no query string. This path requires certificate-verified TLS. The preview still runs on loopback. Test deployment networking, role grants, backups and restoration in staging.
 
 ### Accounts and data
 
@@ -46,7 +65,7 @@ Configure these optional pairs in the server process environment and restart `no
 
 The Google flow requests sign-in only. The server chooses the callback and discards provider tokens when storing the account. Email links carry their token in the fragment. The browser clears it from the address bar and submits it on confirmation. Clients receive only the two availability flags at `/auth-settings`. Runner processes do not inherit these provider settings or the signing secret.
 
-[Workspaces](workspaces.mjs) stores membership and versioned projects in `preview.sqlite` alongside the queue. Keep both databases together for a consistent installation. The first authenticated visit provisions a personal workspace. Only owners exist in this version. Anonymous recordings from older previews remain unassigned in the original database and are inaccessible through user accounts. Studio backups on port 4174 do not include platform accounts or jobs.
+[Workspaces](workspaces.mjs) stores membership and versioned projects in PostgreSQL alongside the queue. The first authenticated visit provisions a personal workspace. Only owners exist in this version. Studio backups on port 4174 do not include platform accounts or jobs.
 
 ## Private recording storage
 
@@ -54,8 +73,8 @@ The [storage adapter](media.mjs) saves each completed MP4 and JSON report as a p
 
 | `ITSADEMO_MEDIA_BACKEND` | Location |
 | --- | --- |
-| `local` (default) | Files under `platform/.local/media/`, outside the HTTP asset list |
-| `azurite` | Local [Azurite emulator](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azurite) on loopback port 10000. The adapter creates the test container if missing. |
+| `local` | Files under `platform/.local/media/`, outside the HTTP asset list |
+| `azurite` (preview default) | Local [Azurite emulator](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azurite) on loopback port 10000. The adapter creates the test container if missing. |
 | `azure` | Existing private container in Azure Blob Storage. A missing container, denied access or a public container stops startup. |
 
 ### Azure deployment settings
@@ -66,20 +85,13 @@ Set `ITSADEMO_MEDIA_BACKEND=azure` and `AZURE_STORAGE_ACCOUNT` to the account na
 
 ### Integrity and retention
 
-Object names use the workspace ID, job ID and a new random upload ID. Each write requires a new object. SQLite stores sizes, SHA-256 checksums and the storage location. One conditional update publishes the pair only after both writes finish with a valid lease. Interrupted or superseded writes are cleaned up immediately when possible and retried on startup and every minute after the job releases its lease. Reads check both size and checksum before returning bytes.
+Object names use the workspace ID, job ID and a new random upload ID. Each write requires a new object. PostgreSQL stores sizes, SHA-256 checksums and the storage location. One conditional update publishes the pair only after both writes finish with a valid lease. Interrupted or superseded writes are cleaned up immediately when possible and retried on startup and every minute after the job releases its lease. Reads check both size and checksum before returning bytes.
 
-Completed recordings remain until separately removed. Back up the media directory or container together with the databases. Deleting SQLite alone leaves files behind. Legacy recordings stored inside SQLite remain readable in place. Changing backends does not move existing files. Restore the original storage settings to access recordings from that backend. Never point a shared development setup at production media.
+Completed recordings remain until separately removed. Back up the media directory or container together with the PostgreSQL database. Removing the database alone leaves files behind. Changing backends does not move existing files. Restore the original storage settings to access recordings from that backend. Never point a shared development setup at production media.
 
 ### Test with Azurite
 
-From the repository root, run the following in a separate terminal. The test emulator is temporary and loses its data when stopped. The version check flag lets the installed SDK exercise supported Blob operations against this emulator.
-
-```sh
-npm install --prefix platform/.local/azurite --ignore-scripts --no-fund azurite@3.38.0
-node platform/.local/azurite/node_modules/azurite/dist/src/blob/main.js --blobHost 127.0.0.1 --blobPort 10000 --disableTelemetry --inMemoryPersistence --silent --skipApiVersionCheck
-```
-
-Run `npm run test:azurite --prefix platform` in another terminal. The test uses a unique container, checks two real recordings and denies anonymous access. Stop the emulator after testing. This verifies local Blob operations only. A staging smoke test must verify managed identity, role scope and network policy in Azure.
+With the Compose services running, use `npm run test:azurite --prefix platform`. The browser test exercises both runners, checks two real recordings and verifies anonymous access is denied. It uses a unique test database and container, then removes them. A staging smoke test must verify managed identity, role scope and network policy in Azure.
 
 ## Implemented boundaries
 
@@ -91,7 +103,7 @@ Run `npm run test:azurite --prefix platform` in another terminal. The test uses 
 | [Runner](runner.mjs) | Poll outbound over HTTP, check the exact permitted draft and hash, report progress, stop on cancellation and submit the result |
 | [Recording adapter](../web/local-takes.mjs) | Run the existing recording worker in temporary storage. Keep preview jobs out of the Studio library |
 
-The API owns the job lifecycle. The browser can disappear at any time after submission. The API and agents must stay available to finish an active job. Preview state lives in `platform/.local/preview.sqlite`. The last 40 jobs are displayed. The API currently buffers each transfer, limiting movies to 16 MiB and reports to 256 KiB. Large recordings still need resumable block uploads and range playback.
+The API owns the job lifecycle. The browser can disappear at any time after submission. The API and agents must stay available to finish an active job. Preview state lives in PostgreSQL. The last 40 jobs are displayed. The API currently buffers each transfer, limiting movies to 16 MiB and reports to 256 KiB. Large recordings still need resumable block uploads and range playback.
 
 ### Protocol version 1
 
@@ -127,6 +139,8 @@ The author, workspace and request UUID identify a single submission. Retrying th
 The API checks report shape, expected script and step identities, successful steps, MP4 signature, file size, duration metadata and SHA-256. It checks the lease again at commit. These checks detect mismatched files. They do not establish that an untrusted runner recorded a genuine business outcome.
 
 ## Checks
+
+Run `npm test` from the root for CLI tests only. Run `npm run test:platform` with the Compose services running for platform integration tests. These also exercise concurrent project edits, simultaneous first visits, deduplicated submissions and independent queue consumers.
 
 Run `node platform/studio-check.mjs` for workspace autosave, mobile access, competing edits, offline retry, project transfer, CLI export, bookmarks and cross-tab sign-out.
 

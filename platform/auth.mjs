@@ -1,9 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFile,writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { betterAuth } from 'better-auth'
-import { getMigrations } from 'better-auth/db/migration'
 import { fromNodeHeaders,toNodeHandler } from 'better-auth/node'
 import { mailer } from './mail.mjs'
 
@@ -20,61 +18,54 @@ async function signingKey(folder) {
   return key
 }
 
-export async function accounts(origin,folder,{google,send}={}) {
+export async function accounts(db,origin,folder,{google,send}={}) {
   const secret=await signingKey(folder)
   const mail=mailer(origin,folder,send)
-  const db=new DatabaseSync(join(folder,'accounts.sqlite'))
-  try {
-    db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;')
-    const auth=betterAuth({
-      appName:'ItsaDemo!',baseURL:origin,secret,database:db,trustedOrigins:[origin],
-      advanced:{cookiePrefix:'itsademo_'+new URL(origin).port,ipAddress:{ipAddressHeaders:['x-itsademo-peer']}},
-      emailAndPassword:{enabled:true,minPasswordLength:12,maxPasswordLength:128,
-        requireEmailVerification:true,sendResetPassword:mail('reset'),
-        resetPasswordTokenExpiresIn:900,revokeSessionsOnPasswordReset:true},
-      emailVerification:{sendOnSignUp:true,sendOnSignIn:false,expiresIn:3600,
-        autoSignInAfterVerification:false,sendVerificationEmail:mail('verify')},
-      socialProviders:google?{google:{...google,disableIdTokenSignIn:true}}:{},
-      onAPIError:{errorURL:origin+'/auth-error'},
-      account:{updateAccountOnSignIn:false},
-      databaseHooks:{account:{create:{before:async data=>{
-        if (data.providerId==='google') return {data:{...data,accessToken:null,refreshToken:null,idToken:null}}
-      }}}},
-      rateLimit:{enabled:true,storage:'database',window:60,max:60},
-      telemetry:{enabled:false}
-    })
-    const migration=await getMigrations(auth.options)
-    await migration.runMigrations()
-    const paths=new Set(['sign-up/email','sign-in/email','sign-out','send-verification-email',
-      'verify-email','request-password-reset','reset-password'])
-    if (google) paths.add('sign-in/social')
-    return {
-      settings:{google:!!google,localMail:!send},
-      paths,
-      handle:toNodeHandler(async request=>{
-        const url=new URL(request.url)
-        const path=url.pathname.slice('/api/auth/'.length)
-        if (request.method==='POST' && (path==='sign-in/social' || path==='verify-email')) {
-          const headers=new Headers(request.headers)
-          headers.delete('content-length')
-          if (path==='verify-email') {
-            const {token}=await request.json()
-            if (typeof token!=='string' || !token) return new Response(null,{status:400})
-            url.searchParams.set('token',token)
-            return auth.handler(new Request(url,{headers}))
-          }
-          // Only the server chooses the provider, scopes and return location.
-          await request.text()
-          return auth.handler(new Request(url,{method:'POST',headers,
-            body:JSON.stringify({provider:'google',callbackURL:origin+'/',disableRedirect:true})}))
+  const auth=betterAuth({
+    appName:'ItsaDemo!',baseURL:origin,secret,database:db,trustedOrigins:[origin],
+    advanced:{cookiePrefix:'itsademo_'+new URL(origin).port,ipAddress:{ipAddressHeaders:['x-itsademo-peer']}},
+    emailAndPassword:{enabled:true,minPasswordLength:12,maxPasswordLength:128,
+      requireEmailVerification:true,sendResetPassword:mail('reset'),
+      resetPasswordTokenExpiresIn:900,revokeSessionsOnPasswordReset:true},
+    emailVerification:{sendOnSignUp:true,sendOnSignIn:false,expiresIn:3600,
+      autoSignInAfterVerification:false,sendVerificationEmail:mail('verify')},
+    socialProviders:google?{google:{...google,disableIdTokenSignIn:true}}:{},
+    onAPIError:{errorURL:origin+'/auth-error'},
+    account:{updateAccountOnSignIn:false},
+    databaseHooks:{account:{create:{before:async data=>{
+      if (data.providerId==='google') return {data:{...data,accessToken:null,refreshToken:null,idToken:null}}
+    }}}},
+    rateLimit:{enabled:true,storage:'database',window:60,max:60},
+    telemetry:{enabled:false}
+  })
+  const paths=new Set(['sign-up/email','sign-in/email','sign-out','send-verification-email',
+    'verify-email','request-password-reset','reset-password'])
+  if (google) paths.add('sign-in/social')
+  return {
+    settings:{google:!!google,localMail:!send},
+    paths,
+    handle:toNodeHandler(async request=>{
+      const url=new URL(request.url)
+      const path=url.pathname.slice('/api/auth/'.length)
+      if (request.method==='POST' && (path==='sign-in/social' || path==='verify-email')) {
+        const headers=new Headers(request.headers)
+        headers.delete('content-length')
+        if (path==='verify-email') {
+          const {token}=await request.json()
+          if (typeof token!=='string' || !token) return new Response(null,{status:400})
+          url.searchParams.set('token',token)
+          return auth.handler(new Request(url,{headers}))
         }
-        return auth.handler(request)
-      }),
-      async user(req) {
-        const session=await auth.api.getSession({headers:fromNodeHeaders(req.headers)})
-        if (session?.user.emailVerified) return {id:session.user.id,name:session.user.name,email:session.user.email}
-      },
-      close:()=>db.close()
+        // Only the server chooses the provider, scopes and return location.
+        await request.text()
+        return auth.handler(new Request(url,{method:'POST',headers,
+          body:JSON.stringify({provider:'google',callbackURL:origin+'/',disableRedirect:true})}))
+      }
+      return auth.handler(request)
+    }),
+    async user(req) {
+      const session=await auth.api.getSession({headers:fromNodeHeaders(req.headers)})
+      if (session?.user.emailVerified) return {id:session.user.id,name:session.user.name,email:session.user.email}
     }
-  } catch (e) {db.close();throw e}
+  }
 }

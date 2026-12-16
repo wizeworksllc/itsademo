@@ -1,0 +1,38 @@
+name: itsademo
+services:
+  postgres:
+    image: postgres:18
+    ports:
+      - "127.0.0.1:55432:5432"
+    environment:
+      POSTGRES_DB: itsademo
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin
+    secrets: [postgres_admin, postgres_app]
+    volumes:
+      - database:/var/lib/postgresql
+      - ./init-local.sql:/docker-entrypoint-initdb.d/10-local.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "itsademo", "-d", "itsademo"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
+    command: azurite-blob --blobHost 0.0.0.0 --location /data --silent --disableTelemetry --skipApiVersionCheck
+    ports:
+      - "127.0.0.1:10000:10000"
+    volumes:
+      - blobs:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(10000,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+volumes:
+  database:
+  blobs:
+secrets:
+  postgres_admin:
+    file: ./.local/postgres-admin.key
+  postgres_app:
+    file: ./.local/postgres-app.key

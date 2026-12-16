@@ -10,6 +10,7 @@ import { queue,fixtureRevision,requireThat,maxMovie } from './jobs.mjs'
 import { accounts } from './auth.mjs'
 import { providers } from './mail.mjs'
 import { workspaces } from './workspaces.mjs'
+import { databaseConfig,migrate,pool } from './database.mjs'
 import { mediaStore } from './media.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
@@ -55,10 +56,12 @@ async function read(req,binary,bodyLimit=4096) {
   return {report:JSON.parse(bytes.subarray(4,4+size)),movie:bytes.subarray(4+size)}
 }
 
-export async function start({port=4175,folder=local,workers=true,authOptions,storage={}}={}) {
+export async function start({port=4175,folder=local,workers=true,authOptions,storage={},database}={}) {
   await mkdir(folder,{recursive:true})
   const media=await mediaStore(folder,storage)
-  const jobs=queue(join(folder,'preview.sqlite'),Date.now,media)
+  if (!database) throw Error('A PostgreSQL database is required.')
+  const db=pool(database)
+  const jobs=queue(db,Date.now,media)
   const credentials=new Map(agents.map(agent=>[token(),{...agent,lastSeen:0}]))
   const children=[]
   let origin,identity,library,cleanupTimer,cleaning
@@ -113,10 +116,8 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
         agent.lastSeen=Date.now()
         if (path==='/v1/runner/claim') {
           await read(req,false)
-          const workspace=jobs.nextWorkspace(agent)
-          if (!workspace) return reply(null)
-          const claimed=jobs.claim({...agent,workspace})
-          if (claimed) agent.workspace=workspace
+          const claimed=await jobs.claim(agent)
+          if (claimed) agent.workspace=claimed.workspace
           return reply(claimed)
         }
         const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|finish)$/.exec(path)
@@ -125,7 +126,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
         const [,id,action]=route,lease=req.headers['x-job-lease']
         const body=await read(req,action==='finish')
         if (action==='finish') return reply(await jobs.finish(agent,id,lease,body.report,body.movie))
-        return reply(jobs.progress(agent,id,lease,body))
+        return reply(await jobs.progress(agent,id,lease,body))
       }
       requireThat(req.headers.origin===origin && req.headers['x-itsademo']==='preview' &&
         (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site']==='same-origin'),403)
@@ -135,34 +136,33 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
       const body=await read(req,false,writing?2_010_000:4096)
       const workspace=req.headers['x-workspace'],project=req.headers['x-project']
       if (path!=='/v1/workspace') requireThat(workspace && project,400,'Choose a workspace and project.')
-      const scope=library.resolve(account,workspace,project)
+      const scope=await library.resolve(account,workspace,project)
       const {spaces,projects,active,selected,revision}=scope
-      const user={id:account.id,workspace:active.id,project:selected.id,devices:['studio-pc']}
-      if (path==='/v1/workspaces/create') return reply(library.create(user.id,body.name),201)
-      if (writing) return reply(library.write(scope,body,path.endsWith('/update')))
+      const user={id:account.id,workspace:active.id,project:selected.id,version:selected.version,devices:['studio-pc']}
+      if (path==='/v1/workspaces/create') return reply(await library.create(user.id,body.name),201)
+      if (writing) return reply(await library.write(scope,body,path.endsWith('/update')))
       if (path==='/v1/projects/open') return reply({workspace:active.name,version:selected.version,
-        recordable:!!revision,draft:library.read(scope)})
+        recordable:!!revision,draft:scope.draft})
       if (path==='/v1/projects/version') return reply({version:selected.version})
       if (path==='/v1/workspace') {
         const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
         return reply({account,spaces,projects,active,selected,revision:revision?.id??null,
-          scenes:library.read(scope).scenes.map(s=>s.name),runners,jobs:jobs.list(user.workspace,user.project)})
+          scenes:scope.draft.scenes.map(s=>s.name),runners,jobs:await jobs.list(user.workspace,user.project)})
       }
       if (path==='/v1/jobs') {
         requireThat(revision,409,'Custom drafts require CLI export in this preview.')
         requireThat(Object.keys(body).every(k=>['target','device','revision','request'].includes(k)))
         requireThat(body.revision===revision.id,409,'This project changed. Review the new version first.')
         await validate(revision)
-        requireThat(library.resolve(account,workspace,project).revision?.id===revision.id,409)
-        jobs.publish(user.workspace,revision)
-        return reply(jobs.submit(user,body),202)
+        await jobs.publish(user.workspace,revision)
+        return reply(await jobs.submit(user,body),202)
       }
       const route=/^\/v1\/jobs\/([a-f0-9-]{36})\/(status|cancel|movie|report)$/.exec(path)
       requireThat(route,404)
       const [,id,action]=route
-      requireThat(jobs.inProject(user.workspace,user.project,id),404,'Recording unavailable.')
-      if (action==='cancel') return reply(jobs.cancel(user,id))
-      if (action==='status') return reply(jobs.get(user.workspace,id))
+      requireThat(await jobs.inProject(user.workspace,user.project,id),404,'Recording unavailable.')
+      if (action==='cancel') return reply(await jobs.cancel(user,id))
+      if (action==='status') return reply(await jobs.get(user.workspace,id))
       return reply(await jobs.artifact(user.workspace,id,action),200,action==='movie'?'video/mp4':'application/json')
     } catch (error) {
       const status=error.status || (error instanceof SyntaxError?400:500)
@@ -174,11 +174,10 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
     for (const child of children) if (child.connected) child.disconnect()
     await new Promise(resolve=>server.close(resolve))
     await cleaning
-    identity?.close()
-    library?.close()
-    jobs.close()
+    await db.end()
   }
   try {
+    await migrate(db)
     await jobs.cleanup()
     // A lease held by a previous process may still be valid at startup.
     cleanupTimer=setInterval(()=>{
@@ -191,12 +190,12 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
     await once(server,'listening')
     origin='http://127.0.0.1:'+server.address().port
     await validate(fixtureRevision(origin))
-    identity=await accounts(origin,folder,authOptions)
-    library=workspaces(join(folder,'preview.sqlite'),origin)
+    identity=await accounts(db,origin,folder,authOptions)
+    library=workspaces(db,origin)
     if (workers) for (const [key,agent] of credentials) {
       const env={...process.env}
       for (const key of Object.keys(env))
-        if (/^(AZURE_|ITSADEMO_MEDIA_|IDENTITY_|MSI_)/i.test(key)) delete env[key]
+        if (/^(AZURE_|ITSADEMO_MEDIA_|IDENTITY_|MSI_|ITSADEMO_DATABASE_|DATABASE_URL|PG)/i.test(key)) delete env[key]
       for (const key of ['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','RESEND_API_KEY','ITSADEMO_MAIL_FROM','BETTER_AUTH_SECRET'])
         delete env[key]
       const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[],env})
@@ -208,7 +207,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {
-  const app=await start({authOptions:providers(process.env),storage:process.env})
+  const app=await start({authOptions:providers(process.env),storage:{ITSADEMO_MEDIA_BACKEND:'azurite',...process.env},database:await databaseConfig(process.env)})
   console.log('ItsaDemo! runner preview   '+app.origin)
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,app.close)
 }

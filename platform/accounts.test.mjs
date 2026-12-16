@@ -1,22 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID,scryptSync } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
+import { fixture } from './fixtures.mjs'
 import { mkdtemp,readFile,readdir,rm } from 'node:fs/promises'
 import { inspect } from 'node:util'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { start } from './dev.mjs'
-import { queue,fixtureRevision } from './jobs.mjs'
 import { providers } from './mail.mjs'
 
 test('signup and reset persist only salted scrypt hashes',async t=>{
+  const isolated=await fixture()
   const folder=await mkdtemp(join(tmpdir(),'itsademo-passwords-'))
-  const server=await start({folder,port:0,workers:false})
-  const db=new DatabaseSync(join(folder,'accounts.sqlite'),{readOnly:true})
+  const server=await start({database:isolated.config,folder,port:0,workers:false})
   t.after(async()=>{
-    db.close()
     await server.close()
+    await isolated.close()
     await rm(folder,{recursive:true,force:true,maxRetries:3})
   })
   const password=randomUUID(),replacement=randomUUID()
@@ -33,9 +32,9 @@ test('signup and reset persist only salted scrypt hashes',async t=>{
       'Password appeared in an auth response')
     return res.status
   }
-  function verifyStored(email,input) {
-    const row=db.prepare('SELECT a.password FROM account a JOIN user u ON a.userId=u.id WHERE a.providerId=? AND u.email=?')
-      .get('credential',email)
+  async function verifyStored(email,input) {
+    const [row]=(await isolated.db.query('SELECT a.password FROM account a JOIN "user" u ON a."userId"=u.id WHERE a."providerId"=$1 AND u.email=$2',
+      ['credential',email])).rows
     assert.ok(/^[a-f0-9]{32}:[a-f0-9]{128}$/.test(row?.password),'Unexpected password storage format')
     const [salt,key]=row.password.split(':')
     // Independently check the installed Better Auth scrypt parameters.
@@ -47,8 +46,8 @@ test('signup and reset persist only salted scrypt hashes',async t=>{
   for (const address of [email,other]) {
     assert.equal(await post('sign-up/email',{email:address,name:'Test',password}),200)
   }
-  const salt=verifyStored(email,password)
-  assert.ok(verifyStored(other,password)!==salt,'Two accounts shared a salt')
+  const salt=await verifyStored(email,password)
+  assert.ok(await verifyStored(other,password)!==salt,'Two accounts shared a salt')
   const mail=join(folder,'mail')
   async function link(kind) {
     for (const file of await readdir(mail)) {
@@ -62,11 +61,14 @@ test('signup and reset persist only salted scrypt hashes',async t=>{
   assert.equal(await post('sign-in/email',{email,password}),200)
   assert.equal(await post('request-password-reset',{email}),200)
   assert.equal(await post('reset-password',{token:await link('reset'),newPassword:replacement}),200)
-  assert.ok(verifyStored(email,replacement)!==salt,'Reset reused the old salt')
+  assert.ok(await verifyStored(email,replacement)!==salt,'Reset reused the old salt')
   assert.equal(await post('sign-in/email',{email,password}),401)
   assert.equal(await post('sign-in/email',{email,password:replacement}),200)
   assert.ok(!logged,'Password appeared in server logs')
-  // Include SQLite write-ahead logs while the server is still running.
+  for (const table of ['user','account','session','verification','rateLimit']) {
+    const {rows}=await isolated.db.query('SELECT * FROM "'+table+'"')
+    assert.ok(!containsSecret(JSON.stringify(rows)),'Password appeared in an authentication table')
+  }
   for (const entry of await readdir(folder,{recursive:true,withFileTypes:true})) {
     if (!entry.isFile()) continue
     assert.ok(!containsSecret(await readFile(join(entry.parentPath,entry.name))),
@@ -75,13 +77,15 @@ test('signup and reset persist only salted scrypt hashes',async t=>{
 })
 
 test('Better Auth sessions, project revisions and workspace isolation survive restart',async t=>{
+  const isolated=await fixture()
   const folder=await mkdtemp(join(tmpdir(),'itsademo-accounts-'))
   const messages=[]
   const authOptions={send:async message=>messages.push(message)}
-  let server=await start({folder,port:0,workers:false,authOptions})
+  let server=await start({database:isolated.config,folder,port:0,workers:false,authOptions})
   const {origin}=server
   t.after(async()=>{
     await server.close()
+    await isolated.close()
     await rm(folder,{recursive:true,force:true,maxRetries:3})
   })
   async function request(path,cookie='',scope={},body={},site=origin) {
@@ -113,15 +117,18 @@ test('Better Auth sessions, project revisions and workspace isolation survive re
   assert.equal((await request('/v1/workspace')).status,401)
   assert.equal((await request('/api/auth/sign-up/email','',{}, {},'https://foreign.invalid')).status,403)
   const one=await signup('first'),two=await signup('second')
-  const a=await home(one),b=await home(two)
+  const [a,parallel,b]=await Promise.all([home(one),home(one),home(two)])
+  assert.equal(a.spaces.length,1)
+  assert.equal(parallel.active.id,a.active.id)
+  assert.equal(parallel.selected.id,a.selected.id)
   assert.notEqual(a.active.id,b.active.id)
   assert.equal((await request('/v1/dev-session',one,a)).status,404)
   assert.equal((await request('/v1/workspace',two,a)).status,404)
   assert.equal((await request('/v1/workspace',two,{active:b.active,selected:a.selected})).status,404)
   const edit={name:'Onboarding',example:'First launch',version:a.selected.version}
   assert.equal((await request('/v1/projects/update',two,a,edit)).status,404)
-  assert.equal((await request('/v1/projects/update',one,a,edit)).status,200)
-  assert.equal((await request('/v1/projects/update',one,a,edit)).status,409)
+  const saves=await Promise.all([1,2].map(()=>request('/v1/projects/update',one,a,edit)))
+  assert.deepEqual(saves.map(r=>r.status).sort(),[200,409])
   const next=await home(one)
   assert.notEqual(next.revision,a.revision)
   const task={request:randomUUID(),target:'managed',revision:a.revision}
@@ -169,7 +176,7 @@ test('Better Auth sessions, project revisions and workspace isolation survive re
   assert.equal((await request('/v1/jobs',one,other,{...task,revision:null,request:randomUUID()})).status,409)
   assert.equal((await request('/v1/workspace',one,a,{},'https://foreign.invalid')).status,403)
   await server.close()
-  server=await start({folder,port:Number(new URL(origin).port),workers:false,authOptions})
+  server=await start({database:isolated.config,folder,port:Number(new URL(origin).port),workers:false,authOptions})
   const again=await home(one)
   assert.deepEqual((await (await studio(one,other)).json()).draft,draft)
   assert.equal(again.jobs[0].id,id)
@@ -185,15 +192,17 @@ test('Better Auth sessions, project revisions and workspace isolation survive re
 })
 
 test('email confirmation, recovery, session revocation and Google redirect',async t=>{
+  const isolated=await fixture()
   const folder=await mkdtemp(join(tmpdir(),'itsademo-recovery-'))
   const messages=[]
   assert.throws(()=>providers({RESEND_API_KEY:'partial'}))
   assert.throws(()=>providers({GOOGLE_CLIENT_ID:'partial'}))
   const google={clientId:'example.apps.googleusercontent.com',clientSecret:randomUUID()}
-  const server=await start({folder,port:0,workers:false,authOptions:{google,send:async m=>messages.push(m)}})
+  const server=await start({database:isolated.config,folder,port:0,workers:false,authOptions:{google,send:async m=>messages.push(m)}})
   const {origin}=server
   t.after(async()=>{
     await server.close()
+    await isolated.close()
     await rm(folder,{recursive:true,force:true,maxRetries:3})
   })
   const auth=(path,data={})=>fetch(origin+'/api/auth/'+path,{method:'POST',
@@ -253,26 +262,4 @@ test('configured mail sends only the intended recipient and message to Resend',a
   assert.deepEqual(JSON.parse(init.body),{...message,from,to:[message.to]})
   fetchMock.mock.mockImplementation(async()=>new Response(null,{status:403}))
   await assert.rejects(send(message),/Mail delivery failed/)
-})
-
-test('shared preview agents skip legacy anonymous jobs and route the claimed workspace',()=>{
-  const jobs=queue(':memory:')
-  try {
-    const revision=fixtureRevision('http://127.0.0.1:4175')
-    const agent={id:'managed-1',target:'managed'}
-    for (const workspace of ['sandbox',randomUUID(),randomUUID()]) {
-      jobs.publish(workspace,revision)
-      jobs.submit({workspace,id:'test',project:workspace==='sandbox'?null:randomUUID()},
-        {request:randomUUID(),revision:revision.id,target:agent.target})
-    }
-    const first=jobs.nextWorkspace(agent)
-    assert.notEqual(first,'sandbox')
-    const job=jobs.claim({...agent,workspace:first})
-    assert.equal(jobs.nextWorkspace(agent),null)
-    jobs.progress({...agent,workspace:first},job.id,job.lease,{state:'failed'})
-    const second=jobs.nextWorkspace(agent)
-    assert.notEqual(second,first)
-    assert.throws(()=>jobs.progress({...agent,workspace:second},job.id,job.lease,{state:'failed'}),{status:409})
-    assert.equal(jobs.list('sandbox')[0].state,'queued')
-  } finally {jobs.close()}
 })

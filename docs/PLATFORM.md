@@ -10,6 +10,10 @@ The [platform preview](../platform/README.md) implements Better Auth, owner work
 
 ## Service layout
 
+The platform uses PostgreSQL 18 for accounts, sessions, workspace membership, Studio drafts, recording jobs and file metadata. [Docker Compose](../platform/README.md#development-database) runs PostgreSQL and Azurite locally. The hosted targets are Azure Database for PostgreSQL Flexible Server and private Azure Blob Storage. The standalone CLI keeps file-based projects and uses the operating system credential store. Device pairing will use the API without direct database access.
+
+Apply numbered SQL migrations in order. A unique submission key handles retries. Each worker briefly locks its runner ID, then claims a queued job with a row lock and skips rows other workers have locked. Rendering and blob transfers happen outside transactions. Only an unexpired lease can publish a completed pair.
+
 ```text
 Phone, tablet or desktop browser                Author's assistant
                 │                                       │

@@ -13,7 +13,8 @@
   "scripts": {
     "demo": "node bin/itsademo.js record examples/onboarding.yaml",
     "itsademo": "node bin/itsademo.js",
-    "test": "node --test"
+    "test": "node --test \"test/*.test.js\"",
+    "test:platform": "npm test --prefix platform"
   },
   "dependencies": {
     "@fontsource/inter": "5.3.2",
