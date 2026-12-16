@@ -40,7 +40,9 @@ static class Secrets {
     byte[] blob = Encoding.Unicode.GetBytes(value);
     Credential c = new Credential();
     c.Type = Generic; c.TargetName = target; c.Persist = LocalMachine; c.UserName = "ItsaDemo";
-    c.Comment = "Saved by ItsaDemo. Remove it with: itsademo secret forget";
+    c.Comment = target.StartsWith("ItsaDemoDevice:", StringComparison.Ordinal)
+      ? "ItsaDemo device pairing. Remove with itsademo device unpair."
+      : "Saved by ItsaDemo. Remove it with: itsademo secret forget";
     c.CredentialBlobSize = blob.Length;
     c.CredentialBlob = Marshal.AllocHGlobal(blob.Length);
     try {

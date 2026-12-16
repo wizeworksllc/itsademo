@@ -86,7 +86,24 @@ aside h2{font-size:23px;margin:34px 0 10px;line-height:1.2}
 .sample .icon{color:#ff8688}
 #account{display:flex;align-items:center;gap:18px;min-width:0;margin-left:12px}
 #identity{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#logout,#new-space{flex:none}
+#logout,#devices,#new-space{flex:none}
+#pair-link{margin-top:14px;color:var(--pressed);font-size:13px;font-weight:600}
+#device-panel{max-width:480px;overflow-wrap:anywhere}
+#device-panel h2{margin:0 40px 0 0}
+#device-panel h3{font:700 17px var(--heading);letter-spacing:-.03em;margin:0}
+#device-panel p{line-height:1.55;margin:9px 0 14px}
+#device-panel code{display:block;font:13px/1.6 var(--mono);border-radius:8px;background:var(--fog);padding:10px 12px;user-select:all}
+#pair-form,#device-confirm{padding:18px 0 0;border-top:1px solid var(--line)}
+#pair-form label{display:block;font-size:13px;font-weight:600;margin:16px 0 6px}
+.pair-row,#device-list>div{display:flex;align-items:center;gap:12px;justify-content:space-between}
+#device-list>div{border-top:1px solid var(--line);padding:14px 0;font-size:14px}
+#device-list button{color:var(--pressed);font-weight:600;flex:none;padding:8px}
+#pair-code{flex:1;min-width:0;height:44px;border:1px solid #d5d5db;border-radius:8px;padding:0 10px;font:16px var(--mono);text-transform:uppercase}
+#device-panel #device-note:not(:empty){padding:12px;border-radius:8px;background:var(--fog);color:inherit;margin-bottom:0}
+#device-note:empty{display:none}
+#computers b,#list b{overflow-wrap:anywhere}
+#computers input{flex:none}
+@media(max-width:520px){#identity{display:none}}
 #dashboard{margin-top:24px}
 nav,nav div{display:flex;align-items:center;gap:12px}
 nav{gap:24px;margin-bottom:30px;padding-bottom:20px;border-bottom:1px solid var(--line)}

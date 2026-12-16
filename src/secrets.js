@@ -17,7 +17,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const secretKey = /^[a-z][a-z0-9-]{1,63}$/;
-const SERVICE = 'ItsaDemo';
 
 export const envName = key => 'ITSADEMO_SECRET_' + key.toUpperCase().replaceAll('-', '_');
 export const label = key => key.replaceAll('-', ' ').replace(/^./, c => c.toUpperCase());
@@ -52,7 +51,7 @@ async function windowsHelper() {
 }
 
 // The system store: get returns null when nothing is saved.
-export async function systemStore(platform = process.platform) {
+export async function systemStore(platform = process.platform, SERVICE = 'ItsaDemo') {
   if (platform === 'win32') {
     const exe = await windowsHelper();
     const target = key => SERVICE + ':' + key;

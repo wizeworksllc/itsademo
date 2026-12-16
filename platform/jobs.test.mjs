@@ -9,10 +9,11 @@ import { accept,uploadRecording } from './runner.mjs'
 import { localMedia,mediaStore,blobMedia,objectKey } from './media.mjs'
 import { fixture } from './fixtures.mjs'
 import { pool,migrate } from './database.mjs'
+import { devices } from './devices.mjs'
 
 const origin='http://127.0.0.1:4175'
 const revision=fixtureRevision(origin)
-const user={id:'author',workspace:'a',project:'p',version:1,devices:['my-machine']}
+const user={id:'author',workspace:'a',project:'p',version:1}
 const agent={id:'pool-1',workspace:'a',target:'managed'}
 const machine={id:'my-machine',workspace:'a',target:'device'}
 const request=()=>({revision:revision.id,target:'managed',request:randomUUID()})
@@ -21,6 +22,8 @@ async function seed(db) {
   await db.query(`INSERT INTO "user"(id,name,email,"emailVerified") VALUES('author','Tester','test@example.com',true);
     INSERT INTO workspaces VALUES ('a','First'),('b','Second');
     INSERT INTO members(workspace,user_id,role) VALUES('a','author','owner'),('b','author','owner');
+    INSERT INTO device_links(id,name,workspace,owner_id,token_hash,expires,last_seen)
+      VALUES('my-machine','Test PC','a','author','test',0,extract(epoch from now())*1000);
     INSERT INTO projects(id,workspace,name,example) VALUES ('p','a','One','Demo'),('q','b','Two','Demo')`)
 }
 
@@ -38,7 +41,7 @@ test('one request, immutable revision, atomic claim and strict workspace boundar
   assert.equal((await jobs.submit(user,body)).id,job.id)
   await assert.rejects(jobs.submit(user,{...body,revision:'missing'}),{status:404})
   await assert.rejects(jobs.submit(user,{...body,target:'device',device:machine.id}),{status:409})
-  await assert.rejects(jobs.submit(user,{...request(),target:'device',device:'other'}),{status:400})
+  await assert.rejects(jobs.submit(user,{...request(),target:'device',device:'other'}),{status:404})
   assert.deepEqual(await jobs.list('b'),[])
   await assert.rejects(jobs.get('b',job.id),{status:404})
   await assert.rejects(jobs.cancel({...user,workspace:'b'},job.id),{status:404})
@@ -108,7 +111,7 @@ test('queued jobs survive restart, abandoned work is interrupted once and never 
   } finally {await first.end()}
   const jobs=queue(db,()=>now)
   assert.equal(await jobs.claim(agent),null)
-  assert.equal(await jobs.claim({...machine,id:'other'}),null)
+  await assert.rejects(jobs.claim({...machine,id:'other'}),{status:403})
   const {lease}=await jobs.claim(machine)
   now+=leaseMs-500
   await jobs.progress(machine,job.id,lease,{state:'recording',scene:0})
@@ -141,6 +144,62 @@ function files() {
     output:{bytes:movie.length,seconds:1,sha256:sha(movie)}}
   return {report,movie}
 }
+test('pairing requires both confirmations and revocation invalidates active and queued work',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  let time=5000
+  const links=devices(db,()=>time)
+  const folder=mkdtempSync(join(tmpdir(),'itsademo-device-'))
+  t.after(()=>rmSync(folder,{recursive:true,force:true}))
+  const jobs=queue(db,()=>time,localMedia(folder))
+  await jobs.publish('a',revision)
+  await assert.rejects(links.start('Bad\nName'),{status:400})
+  const expired=await links.start('First')
+  time+=expired.expiresIn
+  await assert.rejects(links.review(user,expired.code),{status:404})
+  await assert.rejects(links.poll(expired.poll),{status:403})
+  await links.clean()
+  const denied=await links.start('Second')
+  const review=await links.review(user,denied.code)
+  await links.decide(user,review.id,false)
+  await assert.rejects(links.poll(denied.poll),{status:403})
+  const {poll,code}=await links.start('My laptop')
+  const token=sha(randomUUID())
+  assert.equal(await links.poll(poll),null)
+  await assert.rejects(links.activate(poll,'a',sha(token)),{status:403})
+  const link=await links.review(user,code.toLowerCase().replace('-',''))
+  const actions=await Promise.allSettled([1,2].map(()=>links.decide(user,link.id,true)))
+  assert.equal(actions.filter(r=>r.status==='fulfilled').length,1)
+  await assert.rejects(links.review(user,code),{status:404})
+  assert.equal((await links.poll(poll)).workspace,'a')
+  await assert.rejects(links.activate(poll,'b',sha(token)),{status:403})
+  await links.activate(poll,'a',sha(token))
+  await assert.rejects(links.activate(poll,'a',sha(token)),{status:403})
+  await assert.rejects(links.authenticate(poll),{status:403})
+  const saved=JSON.stringify((await db.query('SELECT * FROM device_links')).rows)
+  assert.ok(![token,code,poll].some(value=>saved.includes(value)))
+  const runner=await devices(db,()=>time).authenticate(token,true)
+  const submit=()=>jobs.submit(user,{...request(),target:'device',device:runner.id})
+  const first=await submit(),next=await submit()
+  const {id,lease}=await jobs.claim(runner)
+  assert.equal(id,first.id)
+  await jobs.progress(runner,id,lease,{state:'uploading'})
+  const {report,movie}=files()
+  const upload=await jobs.begin(runner,id,lease,report)
+  await jobs.part(runner,id,lease,upload.id,0,sha(movie),movie)
+  await links.revoke('a',runner.id)
+  assert.equal((await jobs.get('a',first.id)).state,'interrupted')
+  assert.equal((await jobs.get('a',next.id)).state,'cancelled')
+  await assert.rejects(links.authenticate(token),{status:403})
+  await assert.rejects(jobs.claim(runner),{status:403})
+  await assert.rejects(submit(),{status:404})
+  await assert.rejects(jobs.finish(runner,id,lease,upload.id,report),{status:409})
+  await jobs.cleanup()
+  assert.equal((await db.query('SELECT * FROM recording_files')).rowCount,0)
+  for (let i=0;i<4;i++) await assert.rejects(links.review(user,'XXXXX-XXXXX'),{status:404})
+  await assert.rejects(links.review(user,'XXXXX-XXXXX'),{status:429})
+})
+
 test('a bad checksum or cancellation prevents release of both files',async t=>{
   const folder=mkdtempSync(join(tmpdir(),'itsademo-media-'))
   t.after(()=>rmSync(folder,{recursive:true,force:true}))

@@ -12,6 +12,7 @@ import { accounts } from './auth.mjs'
 import { providers } from './mail.mjs'
 import { workspaces } from './workspaces.mjs'
 import { databaseConfig,migrate,pool } from './database.mjs'
+import { devices } from './devices.mjs'
 import { mediaStore } from './media.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
@@ -30,8 +31,7 @@ for (const name of ['inter-400','inter-500','inter-700','montserrat-700','montse
 }
 const types={html:'text/html; charset=utf-8',mjs:'text/javascript',css:'text/css',png:'image/png',woff2:'font/woff2',mp4:'video/mp4'}
 const agents=[
-  {id:'managed-1',target:'managed',previewPool:true},
-  {id:'studio-pc',target:'device',previewPool:true}
+  {id:'managed-1',target:'managed',previewPool:true}
 ]
 const token=()=>randomBytes(32).toString('hex')
 
@@ -59,6 +59,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
   const media=await mediaStore(folder,storage)
   if (!database) throw Error('A PostgreSQL database is required.')
   const db=pool(database)
+  const links=devices(db)
   const jobs=queue(db,Date.now,media)
   const credentials=new Map(agents.map(agent=>[token(),{...agent,lastSeen:0}]))
   const children=[]
@@ -121,9 +122,21 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
         return await identity.handle(req,res)
       }
       const auth=req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
+      if (path.startsWith('/v1/pair/')) {
+        requireThat(!req.headers.origin && !req.headers.cookie,403)
+        const body=await read(req,false)
+        if (path==='/v1/pair/start') return reply(await links.start(body.name))
+        if (path==='/v1/pair/poll') return reply(await links.poll(auth))
+        if (path==='/v1/pair/activate') return reply(await links.activate(auth,body.workspace,body.hash))
+        if (path==='/v1/pair/status' || path==='/v1/pair/unpair') {
+          const link=await links.authenticate(auth)
+          return reply(path.endsWith('/unpair')?await links.revoke(link.workspace,link.id):link)
+        }
+        requireThat(false,404)
+      }
       if (path.startsWith('/v1/runner/')) {
-        const agent=credentials.get(auth)
-        requireThat(agent && !req.headers.origin,403)
+        requireThat(!req.headers.origin && !req.headers.cookie,403)
+        const agent=credentials.get(auth)??await links.authenticate(auth,path==='/v1/runner/claim' || path.endsWith('/progress'))
         agent.lastSeen=Date.now()
         if (path==='/v1/runner/claim') {
           await read(req,false)
@@ -155,7 +168,14 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
       if (path!=='/v1/workspace') requireThat(workspace && project,400,'Choose a workspace and project.')
       const scope=await library.resolve(account,workspace,project)
       const {spaces,projects,active,selected,revision}=scope
-      const user={id:account.id,workspace:active.id,project:selected.id,version:selected.version,devices:['studio-pc']}
+      const user={id:account.id,workspace:active.id,project:selected.id,version:selected.version}
+      if (path.startsWith('/v1/devices/')) {
+        requireThat(active.role==='owner',403)
+        if (path==='/v1/devices/review') return reply(await links.review(user,body.code))
+        if (path==='/v1/devices/decide') return reply(await links.decide(user,body.id,body.approve))
+        if (path==='/v1/devices/revoke') return reply(await links.revoke(user.workspace,body.id))
+        requireThat(false,404)
+      }
       if (path==='/v1/workspaces/create') return reply(await library.create(user.id,body.name),201)
       if (writing) return reply(await library.write(scope,body,path.endsWith('/update')))
       if (path==='/v1/projects/open') return reply({workspace:active.name,version:selected.version,
@@ -163,6 +183,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
       if (path==='/v1/projects/version') return reply({version:selected.version})
       if (path==='/v1/workspace') {
         const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
+        runners.push(...await links.list(user.workspace))
         return reply({account,spaces,projects,active,selected,revision:revision?.id??null,
           scenes:scope.draft.scenes.map(s=>s.name),runners,jobs:await jobs.list(user.workspace,user.project)})
       }
@@ -196,11 +217,12 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
   }
   try {
     await migrate(db)
-    await jobs.cleanup()
+    const cleanup=()=>Promise.all([jobs.cleanup(),links.clean()])
+    await cleanup()
     // A lease held by a previous process may still be valid at startup.
     cleanupTimer=setInterval(()=>{
       if (cleaning) return
-      cleaning=jobs.cleanup().catch(()=>console.error('Recording cleanup failed. Will retry.'))
+      cleaning=cleanup().catch(()=>console.error('Preview cleanup failed. Will retry.'))
         .finally(()=>{cleaning=null})
     },60000)
     cleanupTimer.unref()

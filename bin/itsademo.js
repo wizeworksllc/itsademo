@@ -17,6 +17,8 @@ const help = `ItsaDemo!  ·  Your app. On cue.
   itsademo record <scenario.yaml>          Record a browser walkthrough
   itsademo batch <batch.yaml> [--live]     Record every scenario in a batch, one after another
   itsademo secret list|set|forget [name]   See, change or remove saved passwords
+  itsademo device pair "My computer"       Connect this CLI to a local preview workspace
+  itsademo device run|status|unpair        Listen for Forma jobs, check or remove the pairing
   itsademo redact <movie.mp4> --masks <file.yaml>  Export a silent masked copy
   itsademo join <a.mp4> <b.mp4> [...] -o <out.mp4>  Join clips in order, one chapter per clip
 
@@ -52,6 +54,14 @@ async function main() {
     },
   });
   if (values.help || !command || command === 'help') return console.log(help);
+  if (command === 'device') {
+    if (Object.keys(values).length || extra.length !== (file === 'pair' ? 1 : 0) ||
+        !['pair', 'run', 'status', 'unpair'].includes(file)) {
+      throw new Error('Use itsademo device pair "My computer", run, status or unpair.');
+    }
+    const { deviceCommand } = await import('../src/device.js');
+    return deviceCommand(file, extra[0]);
+  }
   if (command === 'redact') {
     if (!file || !values.masks || extra.length || Object.keys(values).some(key => !['out','masks'].includes(key))) {
       throw new Error('Usage: itsademo redact <movie.mp4> --masks <file.yaml> [-o copy.mp4]');

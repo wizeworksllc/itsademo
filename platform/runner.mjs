@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { open } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
@@ -52,7 +53,7 @@ export async function uploadRecording(send,report,path,signal) {
   } finally {await file.close()}
 }
 
-export async function listen({origin,token,agent},shutdown) {
+export async function listen({origin,token,agent,log=()=>{}},shutdown) {
   async function call(path,body={},lease,headers={},signal=shutdown) {
     const binary=Buffer.isBuffer(body)
     const timeout=path.endsWith('/finish')?300000:binary?45000:5000
@@ -83,6 +84,7 @@ export async function listen({origin,token,agent},shutdown) {
       const draft=accept(job,origin,agent)
       await beat()
       signal.throwIfAborted()
+      log('Recording the Forma walkthrough in a fresh browser.')
       let missed=0
       function renew() {
         if (pending) return
@@ -97,12 +99,15 @@ export async function listen({origin,token,agent},shutdown) {
         signal.throwIfAborted()
         state='uploading'
         await beat()
+        log('Uploading the MP4 and report to the paired workspace.')
         heartbeat=setInterval(renew,2500)
         await uploadRecording((action,body,headers)=>call(path+action,body,job.lease,headers,signal),report,file,signal)
+        log('Recording ready for review.')
       })
     } catch {
       clearInterval(heartbeat)
       await pending
+      log(cancelling?'Recording cancelled.':'Recording stopped. Check the workspace for its status.')
       if (shutdown.aborted || (controller.signal.aborted && !cancelling)) return
       // If a cancellation raced the upload, acknowledge it after work stops.
       const result=await progress(cancelling?'cancelled':'failed').catch(()=>null)
@@ -114,13 +119,14 @@ export async function listen({origin,token,agent},shutdown) {
       const job=await call('claim')
       if (job) await perform(job)
       else await sleep(700,undefined,{signal:shutdown})
-    } catch {
+    } catch (error) {
+      if (error.status===403) throw Error('This device is no longer authorized. Run itsademo device unpair to clear the saved pairing.')
       if (!shutdown.aborted) await sleep(1500)
     }
   }
 }
 
-if (process.send) {
+if (process.send && process.argv[1]===fileURLToPath(import.meta.url)) {
   const stop=new AbortController()
   process.once('disconnect',()=>stop.abort())
   process.once('message',config=>listen(config,stop.signal).catch(()=>{process.exitCode=1}))

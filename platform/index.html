@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/style.css">
 <header><img src="/logo.png" alt="ItsaDemo!"><span id="visitor">Platform preview</span>
-  <div id="account" hidden><span id="identity"></span><button id="logout">Sign out</button></div>
+  <div id="account" hidden><span id="identity"></span><button id="devices">Devices</button><button id="logout">Sign out</button></div>
 </header>
 <main id="access" hidden>
   <form id="login">
@@ -60,11 +60,10 @@
         <label><input name="target" type="radio" value="managed" checked>
           <span><b>Cloud runner</b><small>Managed browser simulation</small></span>
           <span id="managed">Checking</span></label>
-        <label><input name="target" type="radio" value="device">
-          <span><b>Studio PC</b><small>Paired device simulation</small></span>
-          <span id="device">Checking</span></label>
+        <div id="computers"></div>
       </fieldset>
-      <p>Both runners use this computer for the preview. You can close this tab after the recording starts.</p>
+      <button type="button" id="pair-link">Pair a computer</button>
+      <p id="destination">You can close this tab after recording starts.</p>
       <button class="btn primary" id="record" disabled><i data-icon="record"></i>Start recording</button>
     </form>
   </section>
@@ -75,6 +74,32 @@
     <div id="list" aria-live="polite"></div>
   </section>
 </main>
+<dialog id="device-panel" aria-labelledby="device-title">
+  <button class="close" aria-label="Close devices"><i data-icon="close"></i></button>
+  <h2 id="device-title">Devices</h2>
+  <p id="device-workspace"></p>
+  <div id="device-list"></div>
+  <form id="pair-form">
+    <h3>Pair a computer</h3>
+    <p>Run this command in the ItsaDemo CLI. You can change the computer name.</p>
+    <code>itsademo device pair "My computer"</code>
+    <label for="pair-code">Code from your terminal</label>
+    <div class="pair-row">
+      <input id="pair-code" required maxlength="16" placeholder="XXXXX-XXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <button class="btn secondary" id="lookup">Review</button>
+    </div>
+    <p>Only use a code from a computer you control. Codes expire after five minutes.</p>
+  </form>
+  <section id="device-confirm" hidden>
+    <h3 id="device-question"></h3>
+    <p id="device-scope"></p>
+    <div class="downloads">
+      <button class="btn secondary" id="decline">Decline</button>
+      <button class="btn primary" id="approve">Approve</button>
+    </div>
+  </section>
+  <p role="status" id="device-note"></p>
+</dialog>
 <dialog id="editor" aria-labelledby="edit-title">
   <form id="details">
     <h2 id="edit-title"></h2>

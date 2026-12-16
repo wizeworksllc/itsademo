@@ -94,8 +94,20 @@ export function queue(db,now=Date.now,media) {
       const {request,revision,target,device=null}=input
       requireThat(typeof request==='string' && /^[0-9a-f-]{36}$/.test(request) &&
         typeof revision==='string' && (target==='managed' && device===null ||
-          target==='device' && typeof device==='string' && user.devices.includes(device)))
+          target==='device' && typeof device==='string' && device.length>0))
       const id=await transaction(db,async client=>{
+        if (target==='device') {
+          const linked=await row(client,`SELECT last_seen::float8 FROM device_links
+            WHERE workspace=$1 AND id=$2 AND token_hash IS NOT NULL FOR SHARE`,workspace,device)
+          if (!linked || linked.last_seen===null || linked.last_seen<=now()-6000) {
+            // An accepted submission is still the same job after a disconnect.
+            const existing=await row(client,`SELECT id FROM jobs WHERE workspace=$1 AND author=$2
+              AND request=$3 AND project_id=$4 AND revision=$5 AND device=$6`,workspace,author,request,project,revision,device)
+            if (existing) return existing.id
+            requireThat(linked,404,'Device unavailable.')
+            requireThat(false,409,'Device offline. Start the CLI runner and try again.')
+          }
+        }
         const current=await row(client,'SELECT version FROM projects WHERE workspace=$1 AND id=$2 FOR SHARE',workspace,project)
         requireThat(current,404,'Project unavailable.')
         requireThat(current.version===version,409,'The project changed. Review the new version first.')
@@ -133,12 +145,14 @@ export function queue(db,now=Date.now,media) {
         const {id,target}=agent
         const locked=await row(client,'SELECT pg_try_advisory_xact_lock(1,hashtext($1)) AS ok',id)
         if (!locked.ok || await row(client,'SELECT 1 FROM jobs WHERE runner=$1 AND lease IS NOT NULL',id)) return null
-        // Only the two server-created preview agents can claim across workspaces.
+        // Lock against revocation after authentication and before taking work.
+        if (target==='device') requireThat(await row(client,`SELECT 1 FROM device_links
+          WHERE id=$1 AND workspace=$2 AND token_hash IS NOT NULL FOR SHARE`,id,agent.workspace),403)
         const lease=randomUUID(),at=now()
         const job=await row(client,`UPDATE jobs SET runner=$1,lease=$2,expires=$3,state='preparing',updated=$4
           WHERE id=(SELECT id FROM jobs WHERE ($5::boolean OR workspace=$6) AND target=$7 AND (device IS NULL OR device=$1)
             AND state='queued' ORDER BY ordinal LIMIT 1 FOR UPDATE SKIP LOCKED)
-          RETURNING id,revision,target,device,workspace`,id,lease,at+leaseMs,at,agent.previewPool===true,agent.workspace??null,target)
+          RETURNING id,revision,target,device,workspace`,id,lease,at+leaseMs,at,target==='managed' && agent.previewPool===true,agent.workspace??null,target)
         if (!job) return null
         const revision=await row(client,'SELECT project,draft FROM revisions WHERE workspace=$1 AND id=$2',job.workspace,job.revision)
         return {protocol:2,kind:'record',...job,lease,leaseMs,project:revision.project,draft:revision.draft}

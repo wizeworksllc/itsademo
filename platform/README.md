@@ -1,6 +1,6 @@
 # ItsaDemo! recording platform
 
-Studio will run in a browser. Someone using the managed service on a phone should be able to create a walkthrough, start a recording, leave and come back to the result with no desktop setup. A paired CLI will let the same browser send work to a particular computer when the application or sign-in is only available there. Independent CLI use stays available.
+Studio will run in a browser. Someone using the managed service on a phone should be able to create a walkthrough, start a recording, leave and come back to the result with no desktop setup. The local preview can send a Forma recording to a paired CLI. Independent CLI use stays available.
 
 ## Try the local preview
 
@@ -18,9 +18,21 @@ Open [the platform preview](http://127.0.0.1:4175/). The [existing Studio](http:
 1. Select **Create account**. Use a test email and a unique password of at least 12 characters. By default, open the latest `verify-*.txt` for your address in `platform/.local/mail/`. Paste its link into your browser, choose **Verify email**, then sign in. In your personal workspace, choose **Edit project** to change the walkthrough title and the name entered in Forma. Choose **Cloud runner** and start the recording.
 2. Close the tab once the job appears. Leave the server running. Sign in with the same account in another browser on this computer. Select the same workspace and project if needed.
 3. Choose **Review** when the job is ready. Play the MP4, then download the video and report.
-4. Select **Studio PC** to run the same revision on the paired device simulation. Try cancelling during recording. A new attempt requires a new **Start recording** action.
+4. [Pair a computer](#pair-a-computer) to record the same sample with a CLI you start separately. Try cancelling during recording. A new attempt requires a new **Start recording** action.
 
 The plus beside **Workspace** creates another workspace with its own starter project. The selectors remember your choices in the current tab. Opening a new browser starts with your first workspace. Existing recordings retain the revision used when submitted.
+
+### Pair a computer
+
+The API and CLI run on the same computer in this preview. You can use a different signed-in browser on that computer. The CLI opens outbound connections only. There is no public endpoint or inbound runner port.
+
+1. From the repository root, run `node bin/itsademo.js device pair "Studio laptop"`. On Windows you can also use `.\itsademo.cmd device pair "Studio laptop"`.
+2. In the preview select the intended workspace, open **Devices** and enter the code from your own terminal within five minutes. Choose **Review**. Check the computer name, workspace and capabilities before choosing **Approve pairing**. Use **Decline** to invalidate an unexpected request.
+3. Compare the workspace name and short ID in the terminal with the Devices panel. Type `yes` only if both match. The grant permits Forma recordings in a fresh browser and uploads the MP4 and report to this workspace.
+4. Run `node bin/itsademo.js device run`. Select the computer when it appears online, then start a recording. Keep the CLI running. Ctrl+C stops the listener and may interrupt active work.
+5. Check the saved pairing with `node bin/itsademo.js device status`. Use **Devices** → **Revoke** to stop a device from the browser. Active jobs become interrupted and queued jobs are cancelled. Completed videos stay available. Run `node bin/itsademo.js device unpair` to revoke and clear the local credential, including after browser revocation.
+
+Each OS user can pair one workspace per preview origin. `ITSADEMO_PREVIEW_ORIGIN` accepts another local `http://127.0.0.1:PORT` for tests. The CLI stores its random credential in a separate ItsaDemoDevice entry in the system credential store. Pairing requires a working store. PostgreSQL holds only digests of the code, polling secret and device token. The CLI has no access to account sessions or database credentials. Use a trusted development machine. Before hosting, require HTTPS and shared rate limits across instances.
 
 ### Edit a workspace project
 
@@ -32,7 +44,7 @@ To bring in an existing unbranded project, choose **Save project file** in local
 
 Only a project matching the Forma template can use preview runners. Use **Edit project** on the dashboard to change its title and example together. Other edits can turn the project into a custom draft. **Export script** keeps CLI recording available for those drafts. The platform never sends a custom draft to a preview worker.
 
-**Development use only.** This is a loopback service on `127.0.0.1`. Keep it private. Each runner uses a separate local process, a fresh browser and FFmpeg. Both workers service authenticated workspaces for this preview. The device simulation never opens a saved Chrome profile. The only permitted scenario is the three-scene Forma template with two editable text fields.
+**Development use only.** This is a loopback service on `127.0.0.1`. Keep it private. Each runner uses a separate local process, a fresh browser and FFmpeg. The managed simulation serves authenticated workspaces. Each paired device serves one workspace and never opens saved profiles. The only permitted scenario is the three-scene Forma template with two editable text fields.
 
 ## Development database
 
@@ -100,7 +112,7 @@ With the Compose services running, use `npm run test:azurite --prefix platform`.
 | Component | Responsibility |
 | --- | --- |
 | [Browser](app.mjs) | Load workspace state, select a destination, submit or cancel work, watch progress and retrieve completed results |
-| [Loopback API](dev.mjs) | Verify sessions and workspace membership, validate revisions with the CLI, separate author and runner requests, start the two agents |
+| [Loopback API](dev.mjs) | Verify sessions and workspace membership, validate revisions with the CLI, separate author and runner requests, start the managed simulation and authenticate CLI connections |
 | [Queue](jobs.mjs) | Store immutable revisions, deduplicate submissions, grant exclusive leases and atomically accept verified results |
 | [Runner](runner.mjs) | Poll outbound over HTTP, check the exact permitted draft and hash, report progress, stop on cancellation and submit the result |
 | [Recording adapter](../web/local-takes.mjs) | Run the existing recording worker in temporary storage. Keep preview jobs out of the Studio library |
@@ -109,7 +121,7 @@ The API owns the job lifecycle. The browser can disappear at any time after subm
 
 ### Runner protocol version 2
 
-Better Auth handles sign-up, sign-in, verification, recovery and sign-out under `/api/auth/`. The only GET callback is `/api/auth/callback/google` when configured. Browser calls to `/v1/` other than media playback and downloads use POST, the session cookie and `X-Itsademo: preview`. The first `/v1/workspace` request can omit the workspace and project. Subsequent scoped calls send `X-Workspace` and `X-Project`. The server checks the user's membership and the selected project's owner workspace on each request. Each child receives an independent runner credential through process IPC. Its active workspace comes from the claimed job. Runner credentials and leases never appear in browser responses.
+Better Auth handles sign-up, sign-in, verification, recovery and sign-out under `/api/auth/`. The only GET callback is `/api/auth/callback/google` when configured. Browser calls to `/v1/` other than media playback and downloads use POST, the session cookie and `X-Itsademo: preview`. The first `/v1/workspace` request can omit the workspace and project. Subsequent scoped calls send `X-Workspace` and `X-Project`. The server checks the user's membership and the selected project's owner workspace on each request. The managed process receives a runner credential through process IPC and gets its workspace from the claimed job. A CLI uses its own device token and checks the workspace and device ID on every claim. Runner credentials and leases never appear in browser responses.
 
 | API path | Meaning |
 | --- | --- |
@@ -121,6 +133,9 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/jobs/{id}/status` or `cancel` | Read a job or request cancellation |
 | `/v1/jobs/{id}/movie` or `report` | Retrieve a completed MP4 or JSON report in the current workspace |
 | `/v1/media/{workspace}/{project}/{id}/movie` or `download` | Session-authenticated GET or HEAD. GET accepts one byte range and returns 206 for a valid range or 416 for an invalid one. The download variant sets an attachment filename. |
+| `/v1/devices/review`, `decide` or `revoke` | Workspace owner looks up a code, approves or declines a request, or removes a device |
+| `/v1/pair/start`, `poll` or `activate` | CLI starts a request, checks for approval and binds a token digest with the one-time polling secret |
+| `/v1/pair/status` or `unpair` | CLI checks or revokes its own grant with the device token |
 | `/v1/runner/claim` | Atomically acquire one matching queued job or receive JSON null |
 | `/v1/runner/{id}/progress` | Renew the lease with a state and optional zero-based scene number |
 | `/v1/runner/{id}/begin` | Send `{report}` to start or resume. Returns the upload `id`, `blockSize` and zero-based `next` block index |
@@ -139,13 +154,15 @@ active or cancelling → interrupted on lease expiry
 
 A fast job can skip progress notifications. State and scene numbers never move backward. A cancellation during upload prevents publication of either file. If a cancellation is never acknowledged, the result becomes interrupted. The 15-second lease expires on the next queue operation. A missing heartbeat cannot trigger another recording. Inspect any side effects before deliberately starting a new take.
 
-The author, workspace and request UUID identify a single submission. Retrying those values returns the same job. Reusing the request for a different destination or revision fails. Claiming a job pins an exact runner until completion or interruption. Device jobs stay queued while the chosen device is unavailable. Neither runner class falls back to the other.
+The author, workspace and request UUID identify a single submission. Retrying those values returns the same job. Reusing the request for a different destination or revision fails. Claiming a job pins an exact runner until completion or interruption. New requests require an online device. Already queued jobs wait if that device goes offline. Neither runner class falls back to the other.
 
 The API checks report shape, expected script and step identities, successful steps, MP4 signature, file size, duration metadata and SHA-256. It checks the lease again at commit. These checks detect mismatched files. They do not establish that an untrusted runner recorded a genuine business outcome.
 
 ## Checks
 
 Run `npm test` from the root for CLI tests only. Run `npm run test:platform` with the Compose services running for platform integration tests. These also exercise concurrent project edits, simultaneous first visits, deduplicated submissions and independent queue consumers.
+
+The browser checks exercise the CLI with a temporary in-memory credential store. Run `node platform/device-check.mjs` for the optional OS integration check. It creates a disposable credential for a random loopback origin, launches separate CLI processes, revokes during capture and removes the test credential.
 
 Run `node platform/studio-check.mjs` for workspace autosave, mobile access, competing edits, offline retry, project transfer, CLI export, bookmarks and cross-tab sign-out.
 

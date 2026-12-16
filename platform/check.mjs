@@ -7,6 +7,7 @@ import { start } from './dev.mjs'
 import { fixture } from './fixtures.mjs'
 import { sha,blockSize } from './jobs.mjs'
 import { blobMedia } from './media.mjs'
+import { deviceCommand } from '../src/device.js'
 
 await mkdir('./platform/.local',{recursive:true})
 const folder=await mkdtemp('./platform/.local/browser-')
@@ -24,7 +25,10 @@ const isolated=await fixture()
 const server=await start({database:isolated.config,port:0,folder,storage})
 const {origin}=server
 const errors=[]
-let browser
+let browser,runner
+const vault=new Map()
+const store={get:key=>vault.get(key),set:(key,value)=>vault.set(key,value),delete:key=>vault.delete(key)}
+const cli={origin,store,log:()=>{}}
 try {
   const email='owner@example.com',password=randomUUID()
   const replacement=randomUUID()
@@ -87,13 +91,37 @@ try {
     await page.waitForSelector('#dashboard:visible,#login-error:visible')
     assert.equal(await page.textContent('#login-error'),'')
     await page.waitForSelector('#managed.online')
-    await page.waitForSelector('#device.online')
     await checkStorage(page)
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     return page
   }
   const phone=await open(390,true)
   const ws=await (await post(phone,'workspace')).json()
+  assert.equal(ws.runners.length,1)
+  const ready=Promise.withResolvers()
+  const pairing=deviceCommand('pair','Studio laptop',{...cli,
+    log:line=>{const code=line.match(/^Enter ([A-Z]{5}-[A-Z]{5}) /);if(code) ready.resolve(code[1])},
+    approve:async()=>true})
+  pairing.catch(ready.reject)
+  await phone.click('#devices')
+  await phone.fill('#pair-code',await ready.promise)
+  await phone.click('#lookup')
+  await phone.waitForSelector('#approve:visible')
+  assert.match(await phone.textContent('#device-question'),/Studio laptop/)
+  assert.ok(await phone.locator('#device-panel').evaluate(p=>p.scrollWidth<=p.clientWidth))
+  await phone.screenshot({path:join(folder,'pairing.png')})
+  await phone.click('#approve')
+  await pairing
+  await phone.waitForSelector('#device-list button')
+  await phone.click('#device-panel .close')
+  const link=JSON.parse([...vault.values()][0])
+  const offline=await (await post(phone,'workspace')).json()
+  assert.equal(offline.runners[1].online,false)
+  assert.ok(!JSON.stringify(offline).includes(link.token))
+  assert.equal((await post(phone,'jobs',{target:'device',device:link.id,revision:ws.revision,request:randomUUID()},ws)).status(),409)
+  runner=deviceCommand('run',null,cli).catch(error=>error)
+  await phone.waitForSelector('#computers .online')
+  assert.equal((await post(phone,'pair/status')).status(),403)
   assert.equal((await post(phone,'runner/claim')).status(),403)
   assert.equal((await post(phone,'jobs',{target:'managed',request:randomUUID(),revision:ws.revision,url:'https://example.invalid'},ws)).status(),400)
   await phone.click('#edit')
@@ -150,7 +178,7 @@ try {
     assert.equal(report.status,'complete')
     assert.ok(report.steps.every(step=>step.status==='done'))
     assert.ok(Math.abs(await page.locator('video').evaluate(v=>v.duration)-report.output.seconds)<0.15)
-    await page.click('.close')
+    await page.click('#review .close')
     return url
   }
   const privateVideo=await verify(desktop)
@@ -163,6 +191,9 @@ try {
   assert.ok((await visitor.request.post(origin+'/api/auth/sign-in/email',{headers:{origin},
     data:{email:'second@example.com',password:visitorPassword}})).ok())
   const other=await (await post(visitor,'workspace')).json()
+  assert.equal(other.runners.length,1)
+  assert.equal((await post(visitor,'devices/revoke',{id:link.id},other)).status(),404)
+  assert.equal((await post(visitor,'jobs',{target:'device',device:link.id,revision:other.revision,request:randomUUID()},other)).status(),404)
   assert.equal((await visitor.request.get(privateVideo)).status(),404)
   assert.equal((await visitor.request.head(privateVideo.replace('/movie','/download'))).status(),404)
   const recorded=await (await post(desktop,'workspace')).json()
@@ -182,7 +213,17 @@ try {
   assert.equal(await tablet.locator('article').count(),3)
   await verify(tablet)
   const after=await (await post(tablet,'workspace')).json()
-  assert.deepEqual(after.jobs.map(j=>[j.runner,j.state]),[['studio-pc','completed'],['studio-pc','cancelled'],['managed-1','completed']])
+  assert.deepEqual(after.jobs.map(j=>[j.runner,j.state]),[[link.id,'completed'],[link.id,'cancelled'],['managed-1','completed']])
+  await tablet.click('#devices')
+  await tablet.click('#device-list button')
+  await tablet.click('#approve')
+  await tablet.waitForSelector('#computers input',{state:'detached'})
+  await tablet.click('#device-panel .close')
+  assert.match((await runner).message,/no longer authorized/)
+  await assert.rejects(deviceCommand('status',null,cli),/revoked/)
+  await deviceCommand('unpair',null,cli)
+  assert.equal(vault.size,0)
+  console.log('CLI pairing, offline rejection, cross-account isolation, recording and revocation passed')
   assert.equal((await post(tablet,'jobs/'+after.jobs[1].id+'/movie',{},after)).status(),404)
   await tablet.click('#new-space')
   await tablet.fill('#title','Second workspace')
@@ -253,6 +294,7 @@ try {
   assert.deepEqual(errors,[])
   console.log('Active cancellation, explicit new take, device targeting, tablet recovery and matching script hashes passed')
 } finally {
+  if (vault.size) await deviceCommand('unpair',null,cli).catch(()=>{})
   await browser?.close()
   await server.close()
   await isolated.close()

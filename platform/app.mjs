@@ -25,6 +25,10 @@ function signIn() {
   workspace=previous=null
   dialog.close()
   $('editor').close()
+  $('device-panel').close()
+  $('computers').replaceChildren()
+  delete $('computers').dataset.key
+  $('device-list').replaceChildren()
   $('list').replaceChildren()
   $('dashboard').hidden=$('account').hidden=true
   $('access').hidden=$('visitor').hidden=false
@@ -53,16 +57,107 @@ function el(tag,text) {
   node.textContent=text
   return node
 }
+const panel=$('device-panel')
+const selectedDevice=()=>form.querySelector('input[name=target]:checked')?.dataset.device
 function enable() {
-  const target=form.elements.target.value
-  const available=workspace?.runners.some(r=>r.target===target && r.online)
-  $('record').disabled=busy || !available || !workspace.revision || workspace.jobs.some(j=>j.target===target && !finished.includes(j.state))
+  const target=form.elements.target.value,device=selectedDevice()
+  const available=workspace?.runners.some(r=>r.target===target && (!device || r.id===device) && r.online)
+  $('destination').textContent=device?(available?'Keep the CLI running. The MP4 and report will be saved in this workspace.':
+    'Start itsademo device run on this computer to record.'):'You can close this tab after recording starts.'
+  $('record').disabled=busy || !available || !workspace.revision ||
+    workspace.jobs.some(j=>j.target===target && (!device || j.device===device) && !finished.includes(j.state))
 }
+function renderRunners(runners) {
+  const managed=runners.find(r=>r.target==='managed')
+  $('managed').textContent=managed.online?'Online':'Offline'
+  $('managed').classList.toggle('online',managed.online)
+  const computers=runners.filter(r=>r.target==='device')
+  const key=JSON.stringify(computers)
+  if ($('computers').dataset.key===key) return
+  const selected=selectedDevice()
+  $('computers').dataset.key=key
+  $('computers').replaceChildren()
+  $('device-list').replaceChildren()
+  for (const computer of computers) {
+    const label=el('label',''),input=el('input',''),info=el('span','')
+    input.type='radio'
+    input.name='target'
+    input.value='device'
+    input.dataset.device=computer.id
+    input.checked=selected===computer.id
+    const caption='CLI · '+computer.id.slice(0,8)
+    info.append(el('b',computer.name),el('small',caption))
+    const status=el('span',computer.online?'Online':'Offline')
+    status.classList.toggle('online',computer.online)
+    label.append(input,info,status)
+    $('computers').append(label)
+    const item=el('div',''),remove=el('button','Revoke'),description=el('div','')
+    description.append(el('b',computer.name),el('small',caption+' · '+status.textContent))
+    remove.onclick=()=>reviewDevice(computer,true)
+    item.append(description,remove)
+    $('device-list').append(item)
+  }
+}
+let decision
+function resetDevice(note='') {
+  decision=null
+  $('pair-code').value=''
+  $('pair-form').hidden=$('device-list').hidden=false
+  $('device-confirm').hidden=true
+  $('device-note').textContent=note
+}
+$('devices').onclick=$('pair-link').onclick=()=>{
+  if (!workspace) return
+  resetDevice()
+  $('device-workspace').textContent=workspace.active.name+' · '+space.slice(0,8)
+  panel.showModal()
+  $('pair-code').focus()
+}
+panel.querySelector('.close').onclick=()=>panel.close()
+panel.onclose=()=>resetDevice()
+function reviewDevice(computer,revoke=false) {
+  decision={id:computer.id,revoke,space}
+  $('pair-form').hidden=$('device-list').hidden=true
+  $('device-confirm').hidden=false
+  $('device-note').textContent=''
+  $('device-question').textContent=(revoke?'Revoke access for ':'Pair ')+computer.name+'?'
+  $('device-scope').textContent=revoke?'This stops active recordings on this computer and cancels its queued jobs. Saved videos stay in the workspace.':
+    'While the CLI is running, this workspace can record the Forma sample in a fresh browser on this computer and save the MP4 and report here. Saved browser profiles stay private.'
+  $('decline').textContent=revoke?'Keep device':'Decline'
+  $('approve').textContent=revoke?'Revoke access':'Approve pairing'
+  $('decline').focus()
+}
+$('pair-form').onsubmit=async event=>{
+  event.preventDefault()
+  const current=space
+  $('lookup').disabled=true
+  try {
+    const computer=await post('devices/review',{code:$('pair-code').value})
+    if (panel.open && current===space) reviewDevice(computer)
+  } catch (e) {$('device-note').textContent=e.message}
+  finally {$('lookup').disabled=false}
+}
+async function decide(approve) {
+  if (!decision || decision.space!==space) return
+  const {id,revoke}=decision
+  if (revoke && !approve) return resetDevice()
+  $('approve').disabled=$('decline').disabled=true
+  try {
+    await post(revoke?'devices/revoke':'devices/decide',{id,approve})
+    resetDevice(revoke?'Access revoked.':approve?'Confirm in your terminal, then run itsademo device run.':'Pairing declined.')
+    await refresh()
+  } catch (e) {resetDevice(e.message)}
+  finally {$('approve').disabled=$('decline').disabled=false}
+}
+$('approve').onclick=()=>decide(true)
+$('decline').onclick=()=>decide(false)
 function row(job) {
   const article=el('article',''),title=el('div','')
   article.dataset.state=job.state
   const time=new Date(job.created).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})
-  title.append(el('b',job.target==='device'?'Studio PC':'Cloud runner'),el('small',time+(job.seconds?' · '+job.seconds.toFixed(1)+'s':'')))
+  const computer=workspace.runners.find(r=>r.id===job.device)
+  const source=job.device==='studio-pc'?'Studio PC':computer?.name??'Device '+job.device?.slice(0,8)
+  title.append(el('b',job.target==='device'?source:'Cloud runner'),el('small',time+(job.seconds?' · '+job.seconds.toFixed(1)+'s':'')))
   const state=el('span',job.state==='recording' && job.scene!==null?'Scene '+(job.scene+1)+' of '+workspace.scenes.length:status[job.state])
   if (job.state==='uploading' && job.percent<100) state.textContent='Uploading '+(job.percent??0)+'%'
   state.className=job.state
@@ -147,10 +242,7 @@ async function refresh() {
     if (!workspace || workspace.selected.id!==next.selected.id || workspace.selected.version!==next.selected.version)
       $('scenes').replaceChildren(...next.scenes.map(s=>el('li',s || 'Untitled scene')))
     workspace=next
-    for (const runner of next.runners) {
-      $(runner.target).textContent=runner.online?'Online':'Offline'
-      $(runner.target).classList.toggle('online',runner.online)
-    }
+    renderRunners(next.runners)
     const key=next.jobs.map(j=>[j.id,j.state,j.scene,j.percent].join('/')).join(',')
     if (key!==previous) {
       $('empty').hidden=!!next.jobs.length
@@ -257,7 +349,7 @@ form.onsubmit=async event=>{
   error()
   const target=form.elements.target.value
   const body={revision:workspace.revision,request:crypto.randomUUID(),target}
-  if (target==='device') body.device=workspace.runners.find(r=>r.target===target).id
+  if (target==='device') body.device=selectedDevice()
   try {
     await post('jobs',body)
     await refresh()
