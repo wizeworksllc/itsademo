@@ -200,4 +200,4 @@ The [feedback store](../local-feedback.mjs) keeps notes, the movie digest and re
 
 No feedback, playback analytics or recordings are sent to another service. For hosted distribution, add authenticated ownership, access and retention controls, isolated private object storage and coordination of approvals and links in one durable transaction.
 
-Team workspaces, remote execution and hosted distribution remain proposals. The local release has no backend accounts, queue, assistant calls, uploads, publishing or billing.
+The [runner preview](../../platform/README.md) tests a persistent queue, workspace-scoped jobs and two separate local workers outside Studio. The [hosted platform plan](../../docs/PLATFORM.md) describes the intended migration. Production accounts, remote execution and hosted distribution remain future work.

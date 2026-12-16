@@ -5,6 +5,7 @@
 | What you need | Read |
 | --- | --- |
 | First session, verified baseline, immediate priorities and open decisions | [Handoff](HANDOFF.md) |
+| Hosted Studio, mobile recording, managed workers and paired CLI devices | [Platform](PLATFORM.md) and [local runner preview](../platform/README.md) |
 | Product intent, identity, design assets and deferred broadcasting idea | [Product and brand](PRODUCT.md) |
 | Local setup, smoke tests, troubleshooting and release checks | [Development](DEVELOPMENT.md) |
 | How a script becomes an MP4 and which code owns each step | [Architecture](ARCHITECTURE.md) |

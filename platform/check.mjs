@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdir,mkdtemp,readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { chromium } from 'playwright'
+import { start } from './dev.mjs'
+import { sha } from './jobs.mjs'
+
+await mkdir('./platform/.local',{recursive:true})
+const folder=await mkdtemp('./platform/.local/browser-')
+console.log(folder)
+const server=await start({port:0,folder})
+const {origin}=server
+const errors=[]
+let browser
+try {
+  const post=(path,token,body={},from=origin)=>fetch(origin+'/v1/'+path,{method:'POST',headers:{
+    origin:from,'Content-Type':'application/json','X-Itsademo':'preview',Authorization:'Bearer '+token},body:JSON.stringify(body)})
+  assert.equal((await post('dev-session','',{},'https://example.invalid')).status,403)
+  assert.equal((await post('workspace','missing')).status,401)
+  const {token}=await (await post('dev-session')).json()
+  const ws=await (await post('workspace',token)).json()
+  assert.equal((await post('runner/claim',token)).status,403)
+  assert.equal((await post('jobs',token,{target:'managed',request:randomUUID(),revision:ws.revision,url:'https://example.invalid'})).status,400)
+  browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
+  async function open(width) {
+    const page=await browser.newPage({viewport:{width,height:width<500?844:940}})
+    page.setDefaultTimeout(12000)
+    page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
+    await page.goto(origin)
+    await page.waitForSelector('#managed.online')
+    await page.waitForSelector('#device.online')
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    return page
+  }
+  const phone=await open(390)
+  await phone.screenshot({path:join(folder,'mobile.png'),fullPage:true})
+  await phone.click('#record')
+  await phone.waitForSelector('[data-state=recording]')
+  await phone.screenshot({path:join(folder,'recording.png'),fullPage:true})
+  await phone.close()
+  const desktop=await open(1310)
+  const done=desktop.locator('[data-state=completed]')
+  await done.waitFor({timeout:60000})
+  assert.equal(await desktop.locator('article').count(),1)
+  await desktop.screenshot({path:join(folder,'desktop.png')})
+  async function verify(page) {
+    await page.locator('article').first().getByText('Review',{exact:true}).click()
+    await page.waitForFunction(()=>document.querySelector('video').readyState>=2)
+    const download=async sel=>{
+      const event=page.waitForEvent('download')
+      await page.click(sel)
+      return readFile(await (await event).path())
+    }
+    const report=JSON.parse(await download('#report'))
+    const movie=await download('#download')
+    assert.equal(report.output.sha256,sha(movie))
+    assert.equal(report.scenario.sha256,ws.revision)
+    assert.equal(report.status,'complete')
+    assert.ok(report.steps.every(step=>step.status==='done'))
+    assert.ok(Math.abs(await page.locator('video').evaluate(v=>v.duration)-report.output.seconds)<0.15)
+    await page.click('.close')
+  }
+  await verify(desktop)
+  console.log('Mobile submission, closed tab, fresh desktop session, playback, report and MP4 checks passed')
+  await desktop.check('[value=device]')
+  await desktop.click('#record')
+  await desktop.waitForSelector('[data-state=recording]')
+  await desktop.getByText('Cancel',{exact:true}).click()
+  await desktop.waitForSelector('[data-state=cancelled]')
+  await desktop.click('#record')
+  const tablet=await open(820)
+  await desktop.close()
+  await tablet.locator('article[data-state=completed]').nth(1).waitFor({timeout:60000})
+  assert.equal(await tablet.locator('article').count(),3)
+  await verify(tablet)
+  const after=await (await post('workspace',token)).json()
+  assert.deepEqual(after.jobs.map(j=>[j.runner,j.state]),[['studio-pc','completed'],['studio-pc','cancelled'],['managed-1','completed']])
+  assert.equal((await post('jobs/'+after.jobs[1].id+'/movie',token)).status,404)
+  assert.ok(!JSON.stringify(after).includes('lease'))
+  assert.deepEqual(errors,[])
+  console.log('Active cancellation, explicit new take, device targeting, tablet recovery and matching script hashes passed')
+} finally {
+  await browser?.close()
+  await server.close()
+}

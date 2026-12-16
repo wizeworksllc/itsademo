@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Record a walkthrough · ItsaDemo!</title>
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/style.css">
+<header><img src="/logo.png" alt="ItsaDemo!"><span>Runner preview</span></header>
+<main>
+  <div class="intro"><span>Forma sample</span><h1>Create a project</h1></div>
+  <section class="setup" aria-label="Record a walkthrough">
+    <div class="story">
+      <img src="/frame-1.png" alt="The Forma gallery where the recording starts">
+      <ol id="scenes"></ol>
+    </div>
+    <form>
+      <fieldset>
+        <legend>Where to record</legend>
+        <label><input name="target" type="radio" value="managed" checked>
+          <span><b>Cloud runner</b><small>Managed browser simulation</small></span>
+          <span id="managed">Checking</span></label>
+        <label><input name="target" type="radio" value="device">
+          <span><b>Studio PC</b><small>Paired device simulation</small></span>
+          <span id="device">Checking</span></label>
+      </fieldset>
+      <p>Both runners use this computer for the preview. You can close this tab after the recording starts.</p>
+      <button class="btn primary" id="record" disabled><i data-icon="record"></i>Start recording</button>
+    </form>
+  </section>
+  <div id="error" role="alert" hidden></div>
+  <section class="recent" aria-labelledby="takes">
+    <h2 id="takes">Recent recordings</h2>
+    <p id="empty">Your recordings will appear here.</p>
+    <div id="list" aria-live="polite"></div>
+  </section>
+</main>
+<dialog aria-labelledby="heading">
+  <button class="close" aria-label="Close"><i data-icon="close"></i></button>
+  <h2 id="heading">Review recording</h2>
+  <video controls playsinline></video>
+  <div class="downloads">
+    <button class="btn secondary" id="report"><i data-icon="script"></i>Report</button>
+    <a class="btn primary" id="download" download><i data-icon="download"></i>Save MP4</a>
+  </div>
+</dialog>
+<script type="module" src="/app.mjs"></script>
+</html>
