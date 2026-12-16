@@ -168,6 +168,8 @@ function row(job) {
     ' · '+(job.storage==='local'?'Device only':'Workspace')))
   const state=el('span',job.state==='recording' && job.scene!==null?'Scene '+(job.scene+1)+' of '+workspace.scenes.length:status[job.state])
   if (job.state==='uploading' && job.percent<100) state.textContent='Uploading '+(job.percent??0)+'%'
+  if (job.assembled && job.state==='queued') state.textContent='Waiting for renderer'
+  if (job.assembled && job.state==='interrupted') title.append(el('small','Open Assemble to create a new export.'))
   state.className=job.state
   article.append(title,state)
   const path='jobs/'+job.id+'/'

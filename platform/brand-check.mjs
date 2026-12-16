@@ -4,6 +4,8 @@ import { mkdir,mkdtemp,readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { createCanvas } from '@napi-rs/canvas'
+import { execFileSync,spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { BlobServiceClient } from '@azure/storage-blob'
 import { start } from './dev.mjs'
 import { fixture } from './fixtures.mjs'
@@ -16,10 +18,24 @@ const isolated=await fixture(),messages=[],errors=[]
 const storage={ITSADEMO_MEDIA_BACKEND:'azurite',ITSADEMO_MEDIA_CONTAINER:'brands-'+randomUUID()}
 const container=BlobServiceClient.fromConnectionString('UseDevelopmentStorage=true')
   .getContainerClient(storage.ITSADEMO_MEDIA_CONTAINER)
-let browser,server,origin
+let browser,server,origin,worker
+const renderToken=sha(randomUUID())
+function startWorker() {
+  const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>
+    /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE|ITSADEMO_FFMPEG|ITSADEMO_FFPROBE)$/i.test(name)))
+  worker=spawn(process.execPath,['platform/render-worker.mjs'],{windowsHide:true,stdio:'inherit',
+    env:{...env,ITSADEMO_RENDER_ORIGIN:origin,ITSADEMO_RENDER_TOKEN:renderToken}})
+}
+async function stopWorker() {
+  if (!worker || worker.exitCode!==null || worker.signalCode!==null) return
+  const stopped=once(worker,'exit')
+  worker.kill()
+  await stopped
+}
 try {
-  server=await start({database:isolated.config,port:0,folder,storage,authOptions:{send:async m=>messages.push(m)}})
+  server=await start({database:isolated.config,port:0,folder,storage,renderToken,authOptions:{send:async m=>messages.push(m)}})
   origin=server.origin
+  startWorker()
   browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
   const password=randomUUID()
   async function open(width,email='owner@example.com',register=false) {
@@ -43,7 +59,7 @@ try {
   const post=(page,path,data={},scope)=>page.request.post(origin+'/v1/'+path,{headers:{origin,'X-Itsademo':'preview',
     ...(scope?{'X-Workspace':scope.active.id,'X-Project':scope.selected.id}:{})},data})
   const workspace=async page=>(await post(page,'workspace')).json()
-  const desktop=await open(1380,undefined,true)
+  let desktop=await open(1380,undefined,true)
   const scope=await workspace(desktop)
   const api=async(path,data)=> {
     const res=await post(desktop,path,data,scope)
@@ -137,21 +153,30 @@ try {
   await desktop.click('[data-card=opening]')
   assert.equal(await desktop.inputValue('#cut-headline'),'First steps')
   await desktop.waitForFunction(()=>document.querySelector('#cut-save').textContent==='Saved in workspace')
+  await stopWorker()
+  const accepted=desktop.waitForResponse(r=>r.url()===origin+'/v1/assembly/create')
   await desktop.click('#cut-render')
+  assert.equal((await accepted).status(),202)
+  await desktop.context().close()
+  startWorker()
+  desktop=await open(1380)
   await desktop.waitForSelector('article:first-child[data-state=completed],article:first-child[data-state=failed]',{timeout:45000})
   const assembled=(await workspace(desktop)).jobs[0]
   assert.ok(assembled.assembled)
+  assert.equal(assembled.runner,'render-external')
   assert.equal(assembled.state,'completed')
   const report=await api('jobs/'+assembled.id+'/report')
   assert.equal(report.clips[0].brand,id)
   assert.equal(report.frames,108)
   await desktop.locator('article').first().getByText('Review',{exact:true}).click()
   await desktop.waitForFunction(()=>document.querySelector('#review video').readyState>=2)
-  const rgb=await desktop.locator('#review video').evaluate(video=>{
-    const ctx=document.createElement('canvas').getContext('2d')
-    ctx.drawImage(video,124,90,1,1,0,0,1,1)
-    return [...ctx.getImageData(0,0,1,1).data].slice(0,3)
-  })
+  // Sample the encoded MP4 directly. A newly opened browser may still be
+  // waiting for the compositor to present the first decoded video frame.
+  const movie=await (await post(desktop,'jobs/'+assembled.id+'/movie',{},scope)).body()
+  assert.equal(sha(movie),report.output.sha256)
+  const rgb=execFileSync(process.env.ITSADEMO_FFMPEG || 'ffmpeg',['-v','error','-i','pipe:0',
+    '-frames:v','1','-vf','format=rgb24,crop=1:1:124:90','-f','rawvideo','pipe:1'],{input:movie,windowsHide:true})
+  assert.equal(rgb.length,3)
   assert.ok(rgb.every((channel,i)=>Math.abs(channel-[19,107,89][i])<10),'Unexpected rendered logo color '+rgb)
   await desktop.click('#review .close')
   console.log('Verified branded Forma capture and assembly export from the original snapshot.')
@@ -159,12 +184,12 @@ try {
   await desktop.selectOption('#template','import')
   await desktop.setInputFiles('#file',{name:'project.json',mimeType:'application/json',buffer:backup})
   await desktop.click('#save')
-  await desktop.waitForSelector('#attached-name')
+  await desktop.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('Saved in workspace'))
   assert.equal(await desktop.textContent('#attached-name'),'Field Notes')
   await desktop.click('#detach')
   await desktop.waitForFunction(()=>document.querySelector('#status').textContent.includes('Saved in workspace'))
   await desktop.reload()
-  await desktop.waitForSelector('#attached-name')
+  await desktop.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('Saved in workspace'))
   assert.equal(await desktop.textContent('#attached-name'),'Choose brand')
   await desktop.click('#library')
   await desktop.waitForSelector('#record:enabled')
@@ -174,6 +199,7 @@ try {
   console.log('Verified branded project import and independent detachment.')
 } finally {
   await browser?.close()
+  await stopWorker()
   await server?.close()
   await isolated.close()
   await container.deleteIfExists()

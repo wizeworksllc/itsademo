@@ -60,7 +60,15 @@ The library belongs to one workspace. Each change checks a version to prevent co
 
 The preview supports up to 24 clips including cards, one hour of video and a 1 GiB output file. It uses the selected project brand or the built-in template and the recordings' audio. Device-only takes stay on the paired computer. Use standalone Studio for local media imports, additional audio tracks, named cuts, backups and sharing.
 
-The [assembly service](assembly-service.mjs) looks up recordings in the selected project and stages private files in a temporary directory. A child process runs the shared renderer. Previews stream back to the requesting browser. Exports pin the saved plan, renew a job lease and publish through the same verified storage path as recordings. The local server allows two renders and two metadata probes at a time. Allow temporary disk space for the source files and output. Production still needs isolated workers, storage quotas and cleanup after abrupt shutdown.
+### Render workers
+
+By default the preview starts two separate render workers and replaces a worker that exits. Each handles one export, preview or metadata inspection at a time. Studio shows **Waiting for renderer** until a worker picks up an export. A queued export survives an API restart and uses the timeline and brand saved at submission. If a worker stops during an export, the lease expires after 15 seconds. The job becomes **Interrupted**. Reopen **Assemble** and choose **Create video** for a new attempt. The saved timeline and original recordings remain available.
+
+The [assembly service](assembly-service.mjs) verifies the project and pins the plan. The [broker](render-broker.mjs) streams only the selected sources over authenticated HTTP. The [worker](render-worker.mjs) checks each file's hash, stages it in its own temporary directory and runs the shared renderer in a child process. Allow temporary disk space for the source files and output. Previews and metadata requests expire with the browser request. They wait up to 30 seconds for a worker. Exports publish through the same verified block upload path as recordings.
+
+To test an independently started renderer, set `ITSADEMO_RENDER_TOKEN` to the same freshly generated 32-byte lowercase hex secret in the API and one worker environment. This switches the API to a single external worker slot. Keep the token out of command arguments and source control. Start the API normally and run `npm run render-worker --prefix platform` from the checkout in the worker environment. The worker uses `http://127.0.0.1:4175` by default. For another loopback port set `ITSADEMO_RENDER_ORIGIN`. Give the worker its own writable temporary directory and access to FFmpeg, FFprobe and the repository dependencies. It needs no database, mail, account or Blob Storage credentials. The worker token can claim jobs across workspaces, so keep it private and rotate it by restarting both processes with a new value.
+
+This preview separates processes on a trusted development machine. The API and workers still share the operating system user. Azure hosting needs separate runtime identities, restricted network access, resource limits, disposable storage and cleanup after abrupt termination. The external worker currently accepts loopback HTTP only.
 
 ### Record a custom Studio project
 
@@ -146,7 +154,8 @@ With the Compose services running, use `npm run test:azurite --prefix platform`.
 | [Queue](jobs.mjs) | Store immutable revisions, deduplicate submissions, grant exclusive leases and atomically accept verified results |
 | [Workspace Studio](workspace-cuts.mjs) | Review project videos, open the shared timeline and save edits independently of the script |
 | [Brand library](brands.mjs) | Check artwork, store immutable private kits and manage versioned workspace library entries |
-| [Assembly service](assembly-service.mjs) | Resolve private sources, check plan versions, manage previews and publish completed exports through the queue |
+| [Assembly service](assembly-service.mjs) | Resolve private sources, check plan versions and queue immutable exports |
+| [Render broker](render-broker.mjs) and [worker](render-worker.mjs) | Lease exports separately from browser recordings, inspect video, stream previews and submit verified results |
 | [Runner](runner.mjs) | Poll outbound over HTTP, check the exact permitted draft and hash, report progress, stop on cancellation and submit the result |
 | [Recording adapter](../web/local-takes.mjs) | Run the existing recording worker in temporary storage. Keep preview jobs out of the Studio library |
 
@@ -167,6 +176,10 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/assembly/library` or `info` | Read the project timeline, eligible recordings and finished exports, or verify a recording by `take` and `checksum` |
 | `/v1/assembly/save` | Save a `plan` against its current `version`. Use zero on first save. Stale writes return 409 |
 | `/v1/assembly/preview` or `create` | Preview a plan as an MP4, or start an export with the saved `version` and a unique `request` UUID |
+| `/v1/render/claim` | Use the render worker credential to claim an export, preview or probe. Other render calls also require `X-Job-Lease` |
+| `/v1/render/{id}/source` or `progress` | Fetch an assigned original by `take` or renew the lease and check for cancellation |
+| `/v1/render/{id}/details` or `preview` | Return metadata or stream a temporary MP4 to the waiting author |
+| `/v1/render/{id}/begin`, `part` or `finish` | Upload an export using the recording block protocol. The report must match the pinned chapters, captions and mix |
 | `/v1/jobs` | Submit `revision`, a client-generated `request` UUID, `target` of `managed` or `device` and the selected `device` ID for device jobs |
 | `/v1/jobs/{id}/status` or `cancel` | Read a job or request cancellation |
 | `/v1/jobs/{id}/movie` or `report` | Retrieve a completed MP4 or JSON report in the current workspace |
@@ -184,6 +197,7 @@ An accepted claim includes `protocol`, `kind`, job `id`, `workspace`, `project`,
 
 ```text
 queued → preparing → recording → rendering → uploading → completed
+queued → rendering → uploading → completed (assembly export)
 queued → awaiting → declined
 queued → awaiting → preparing → recording → rendering → saved (device only)
 queued → awaiting → preparing → recording → rendering → uploading → completed
@@ -209,7 +223,7 @@ The browser checks exercise the CLI with a temporary in-memory credential store.
 
 Run `node platform/studio-check.mjs` for workspace autosave, mobile access, competing edits, offline retry, project transfer, CLI export, bookmarks and cross-tab sign-out.
 
-Run `npm run test:brands --prefix platform` with PostgreSQL and Azurite running to check desktop and mobile branding, competing saves, private storage, branded Forma recording, assembly, ZIP export and project import. Run `node platform/custom-check.mjs --brand` for branded device-only and uploaded takes.
+Run `npm run test:brands --prefix platform` with PostgreSQL and Azurite running to check desktop and mobile branding, competing saves, private storage, branded Forma recording, assembly, ZIP export and project import. The test stops an independent render worker, submits an export, closes the browser session and restarts the worker. It checks the logo in the encoded MP4. Run `node platform/custom-check.mjs --brand` for branded device-only and uploaded takes.
 
 Run `npm test --prefix platform` for verification, recovery, Google redirect and cancellation, account isolation, session revocation, workspace and project access, request replay, competing claims, restart, heartbeat expiry, cancellation, invalid uploads, a lost block acknowledgment and a seek across a block boundary. Run `node platform/check.mjs` to verify temporary accounts through local mail, edit and record the sample through both runners, reopen browser sessions at phone, desktop and tablet sizes, cancel a live job, verify private downloads and recover an account. The browser test also trims two recordings, restores the saved assembly, previews it, verifies the export's chapters, frame count and checksum and cancels a second export. It uses headless Chrome. Its screenshots and temporary data stay under `platform/.local/`. Both checks run without live provider credentials.
 

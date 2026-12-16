@@ -1,7 +1,7 @@
 import { row,transaction } from './database.mjs'
 import { createHash,randomUUID } from 'node:crypto'
 import { recordingOptions,stepsComplete } from './custom.mjs'
-import { matchesTake,checkReport } from '../web/public/evidence.mjs'
+import { matchesTake } from '../web/public/evidence.mjs'
 import { cuts } from '../web/public/cut-plan.mjs'
 export { forma as fixtureRevision } from './forma.mjs'
 
@@ -44,7 +44,7 @@ export function queue(db,now=Date.now,media) {
     const job=await row(client,'SELECT '+view+` FROM jobs WHERE workspace=$1 AND id=$2
       AND runner=$3 AND lease=$4 AND expires>$5`+(lock?' FOR UPDATE':''),
       agent.workspace,id,agent.id,typeof lease==='string'?lease:'',now())
-    requireThat(job,409,'This runner no longer owns the recording.')
+    requireThat(job && job.assembled===(agent.render===true),409,'This worker no longer owns the job.')
     return job
   }
   async function uploading(client,agent,id,lease,lock=false) {
@@ -134,6 +134,10 @@ export function queue(db,now=Date.now,media) {
         ORDER BY ordinal DESC LIMIT 40`,[workspace,project])).rows
     },
     get,
+    async rendering(agent,id,lease) {
+      const job=await owner(db,agent,id,lease)
+      requireThat(job.assembled && job.state==='rendering',409)
+    },
     async inProject(workspace,project,id) {
       return !!await row(db,'SELECT 1 FROM jobs WHERE workspace=$1 AND project_id=$2 AND id=$3',workspace,project,id)
     },
@@ -147,6 +151,8 @@ export function queue(db,now=Date.now,media) {
       await expire()
       return transaction(db,async client=>{
         const {id,target}=agent
+        const render=agent.render===true
+        requireThat(!render || target==='managed')
         const locked=await row(client,'SELECT pg_try_advisory_xact_lock(1,hashtext($1)) AS ok',id)
         if (!locked.ok || await row(client,'SELECT 1 FROM jobs WHERE runner=$1 AND lease IS NOT NULL',id)) return null
         // Lock against revocation after authentication and before taking work.
@@ -154,11 +160,15 @@ export function queue(db,now=Date.now,media) {
           WHERE id=$1 AND workspace=$2 AND token_hash IS NOT NULL FOR SHARE`,id,agent.workspace),403)
         const lease=randomUUID(),at=now()
         const job=await row(client,`UPDATE jobs SET runner=$1,lease=$2,expires=$3,
-          state=CASE WHEN storage IS NULL THEN 'preparing' ELSE 'awaiting' END,updated=$4
+          state=CASE WHEN assembly IS NOT NULL THEN 'rendering' WHEN storage IS NULL THEN 'preparing' ELSE 'awaiting' END,updated=$4
           WHERE id=(SELECT id FROM jobs WHERE ($5::boolean OR workspace=$6) AND target=$7 AND (device IS NULL OR device=$1)
-            AND state='queued' ORDER BY ordinal LIMIT 1 FOR UPDATE SKIP LOCKED)
-          RETURNING id,revision,target,device,workspace,storage,profile`,id,lease,at+leaseMs,at,target==='managed' && agent.previewPool===true,agent.workspace??null,target)
+            AND (assembly IS NOT NULL)=$8 AND state='queued' ORDER BY ordinal LIMIT 1 FOR UPDATE SKIP LOCKED)
+          RETURNING id,revision,target,device,workspace,storage,profile,assembly,project_id`,id,lease,at+leaseMs,at,
+          target==='managed' && agent.previewPool===true,agent.workspace??null,target,render)
         if (!job) return null
+        if (render) return {id:job.id,workspace:job.workspace,project:job.project_id,plan:job.assembly,lease}
+        delete job.assembly
+        delete job.project_id
         const revision=await row(client,'SELECT project,draft FROM revisions WHERE workspace=$1 AND id=$2',job.workspace,job.revision)
         return {protocol:2,kind:'record',...job,lease,leaseMs,project:job.storage?'studio':'forma',draft:revision.draft}
       })
@@ -193,8 +203,8 @@ export function queue(db,now=Date.now,media) {
       let valid=false
       if (job.assembled) {
         const {assembly}=await row(db,'SELECT assembly FROM jobs WHERE id=$1',id)
-        valid=agent.render===true && report?.kind==='assembly' &&
-          JSON.stringify(cuts(assembly.clips,false))===JSON.stringify(report.clips) && !!checkReport(report)
+        valid=JSON.stringify(cuts(assembly.clips,false))===JSON.stringify(report?.clips) &&
+          await matchesTake(report,null,'assemble',assembly.clips,assembly.mix,assembly.captions).catch(()=>false)
       } else {
         const {draft}=await row(db,'SELECT draft FROM revisions WHERE workspace=$1 AND id=$2',agent.workspace,job.revision)
         valid=await matchesTake(report,{draft},'start').catch(()=>false) && report.scenario.sha256===job.revision &&

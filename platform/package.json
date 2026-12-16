@@ -10,6 +10,7 @@
     "infra:stop": "docker compose stop",
     "migrate": "node database.mjs",
     "dev": "node dev.mjs",
+    "render-worker": "node render-worker.mjs",
     "test": "node --test jobs.test.mjs accounts.test.mjs",
     "test:azurite": "cd .. && node platform/check.mjs --azurite",
     "test:brands": "cd .. && node platform/brand-check.mjs"

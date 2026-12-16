@@ -18,7 +18,7 @@ const folder=await mkdtemp('./platform/.local/custom-')
 console.log(folder)
 const messages=[],errors=[],events=[]
 const isolated=await fixture()
-const server=await start({database:isolated.config,folder,port:0,workers:false,authOptions:{send:async m=>messages.push(m)}})
+const server=await start({database:isolated.config,folder,port:0,workers:false,renderWorkers:1,authOptions:{send:async m=>messages.push(m)}})
 const {origin}=server
 let hits=0,escaped=0
 const other=createServer((req,res)=>{escaped++;res.end('other')})

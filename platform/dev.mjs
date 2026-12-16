@@ -64,7 +64,8 @@ async function read(req,binary,bodyLimit=4096) {
   return bytes
 }
 
-export async function start({port=4175,folder=local,workers=true,authOptions,storage={},database}={}) {
+export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,authOptions,storage={},database}={}) {
+  if (renderToken!==undefined && !/^[a-f0-9]{64}$/.test(renderToken)) throw Error('Expected a 32-byte hex render credential.')
   await mkdir(folder,{recursive:true})
   const media=await mediaStore(folder,storage)
   if (!database) throw Error('A PostgreSQL database is required.')
@@ -72,7 +73,24 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
   const links=devices(db)
   const jobs=queue(db,Date.now,media)
   const brands=brandService(db,media)
-  const assembly=assemblyService(db,jobs,folder,brands)
+  const assembly=assemblyService(db,jobs,brands)
+  const renderers=new Map(),renderChildren=new Set()
+  let closing=false
+  function renderer(id,key) {
+    const worker={id,target:'managed',render:true,previewPool:true}
+    renderers.set(key,worker)
+    if (renderToken) return
+    const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>
+      /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE|ITSADEMO_FFMPEG|ITSADEMO_FFPROBE)$/i.test(name)))
+    const child=fork(new URL('./render-worker.mjs',import.meta.url),[],{env,windowsHide:true,execArgv:[]})
+    renderChildren.add(child)
+    child.once('exit',()=>{
+      renderers.delete(key)
+      renderChildren.delete(child)
+      if (!closing) setTimeout(()=>{if (!closing) renderer(id,token())},1000).unref()
+    })
+    child.send({origin,token:key})
+  }
   const credentials=new Map(agents.map(agent=>[token(),{...agent,lastSeen:0}]))
   const children=[]
   let origin,identity,library,cleanupTimer,cleaning
@@ -142,6 +160,22 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
         return await identity.handle(req,res)
       }
       const auth=req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
+      async function upload(agent,id,lease,action) {
+        const body=await read(req,action==='part',256*1024+1024)
+        if (action==='begin') return jobs.begin(agent,id,lease,body.report)
+        if (action==='part') {
+          const index=req.headers['x-block-index']
+          requireThat(/^\d{1,3}$/.test(index))
+          return jobs.part(agent,id,lease,req.headers['x-upload-id'],Number(index),req.headers['x-block-sha256'],body)
+        }
+        requireThat(action==='finish')
+        return jobs.finish(agent,id,lease,body.id,body.report)
+      }
+      if (path.startsWith('/v1/render/')) {
+        const worker=renderers.get(auth)
+        requireThat(worker && !req.headers.origin && !req.headers.cookie,403)
+        return await assembly.worker(worker,path,req,res,read,reply,upload)
+      }
       if (path.startsWith('/v1/pair/')) {
         requireThat(!req.headers.origin && !req.headers.cookie,403)
         const body=await read(req,false)
@@ -175,15 +209,8 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
         requireThat(route,404)
         requireThat(agent.workspace,409)
         const [,id,action]=route,lease=req.headers['x-job-lease']
-        const body=await read(req,action==='part',action==='progress'?4096:256*1024+1024)
-        if (action==='begin') return reply(await jobs.begin(agent,id,lease,body.report))
-        if (action==='part') {
-          const index=req.headers['x-block-index']
-          requireThat(/^\d{1,3}$/.test(index))
-          return reply(await jobs.part(agent,id,lease,req.headers['x-upload-id'],Number(index),req.headers['x-block-sha256'],body))
-        }
-        if (action==='finish') return reply(await jobs.finish(agent,id,lease,body.id,body.report))
-        return reply(await jobs.progress(agent,id,lease,body))
+        if (action==='progress') return reply(await jobs.progress(agent,id,lease,await read(req,false)))
+        return reply(await upload(agent,id,lease,action))
       }
       requireThat(req.headers.origin===origin && req.headers['x-itsademo']==='preview' &&
         (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site']==='same-origin'),403)
@@ -209,7 +236,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
       if (path.startsWith('/v1/assembly/')) {
         requireThat(active.role==='owner',403)
         const controller=new AbortController()
-        res.once('close',()=>controller.abort())
+        res.once('close',()=>{if (!res.writableFinished) controller.abort()})
         if (path==='/v1/assembly/library') return reply(await assembly.library(user))
         if (path==='/v1/assembly/info') return reply(await assembly.info(user,body,controller.signal))
         if (path==='/v1/assembly/save') return reply(await assembly.save(user,body))
@@ -260,10 +287,17 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
     }
   })
   async function close() {
+    closing=true
     clearInterval(cleanupTimer)
     await assembly.close()
+    const stopping=Array.from(renderChildren,child=>{
+      const ended=once(child,'exit')
+      if (child.connected) child.disconnect()
+      return ended
+    })
     for (const child of children) if (child.connected) child.disconnect()
     await new Promise(resolve=>server.close(resolve))
+    await Promise.allSettled(stopping)
     await cleaning
     await db.end()
   }
@@ -284,10 +318,12 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
     await validate(fixtureRevision(origin))
     identity=await accounts(db,origin,folder,authOptions)
     library=workspaces(db,origin,brands)
+    if (renderToken) renderer('render-external',renderToken)
+    else for (let i=0;i<renderWorkers;i++) renderer('render-'+(i+1),token())
     if (workers) for (const [key,agent] of credentials) {
       const env={...process.env}
       for (const key of Object.keys(env))
-        if (/^(AZURE_|ITSADEMO_MEDIA_|IDENTITY_|MSI_|ITSADEMO_DATABASE_|DATABASE_URL|PG)/i.test(key)) delete env[key]
+        if (/^(AZURE_|ITSADEMO_RENDER_|ITSADEMO_MEDIA_|IDENTITY_|MSI_|ITSADEMO_DATABASE_|DATABASE_URL|PG)/i.test(key)) delete env[key]
       for (const key of ['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','RESEND_API_KEY','ITSADEMO_MAIL_FROM','BETTER_AUTH_SECRET'])
         delete env[key]
       const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[],env})
@@ -299,7 +335,8 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {
-  const app=await start({authOptions:providers(process.env),storage:{ITSADEMO_MEDIA_BACKEND:'azurite',...process.env},database:await databaseConfig(process.env)})
+  const app=await start({authOptions:providers(process.env),storage:{ITSADEMO_MEDIA_BACKEND:'azurite',...process.env},
+    database:await databaseConfig(process.env),renderToken:process.env.ITSADEMO_RENDER_TOKEN})
   console.log('ItsaDemo! runner preview   '+app.origin)
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,app.close)
 }

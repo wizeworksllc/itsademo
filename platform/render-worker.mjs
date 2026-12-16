@@ -1,0 +1,160 @@
+import { fork,execFile } from 'node:child_process'
+import { once } from 'node:events'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tmpdir } from 'node:os'
+import { createWriteStream,createReadStream } from 'node:fs'
+import { mkdtemp,writeFile,readFile,rm } from 'node:fs/promises'
+import { pipeline } from 'node:stream/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { hashFile } from '../src/evidence.js'
+import { brandOf,totalFrames } from '../web/public/cut-plan.mjs'
+import { captionRange } from '../web/public/caption-plan.mjs'
+import { artwork } from '../web/local-takes.mjs'
+import { uploadRecording } from './runner.mjs'
+import { normalize } from './render-plan.mjs'
+
+const hex=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value)
+const maxBytes=1024**3
+function check(condition) {
+  if (!condition) throw Error('Invalid render data.')
+}
+
+async function render(dir,kind,signal) {
+  signal.throwIfAborted()
+  // The worker gets private input files, never API, storage or database credentials.
+  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>
+    /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE|ITSADEMO_FFMPEG|ITSADEMO_FFPROBE)$/i.test(key)))
+  const child=fork(new URL('./render.mjs',import.meta.url),[kind],{
+    cwd:dir,env,execArgv:[],windowsHide:true,silent:true,detached:process.platform!=='win32'
+  })
+  child.stdout.resume()
+  child.stderr.resume()
+  function stop() {
+    if (!child.pid || child.exitCode!==null || child.signalCode!==null) return
+    if (process.platform==='win32') execFile('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true},
+      error=>{if (error && child.exitCode===null) child.kill()})
+    else try {process.kill(-child.pid,'SIGKILL')} catch {child.kill()}
+  }
+  signal.addEventListener('abort',stop,{once:true})
+  try {
+    const [code]=await once(child,'close')
+    signal.throwIfAborted()
+    check(code===0)
+    return JSON.parse(await readFile(join(dir,'report.json'),'utf8'))
+  } finally {signal.removeEventListener('abort',stop)}
+}
+
+async function prepare(dir,{kind,sources,kit,plan:input},request,signal) {
+  const plan=kind==='probe'?null:normalize(input)
+  const expected=new Map()
+  if (plan) for (const clip of plan.clips) if (!clip.card) expected.set(clip.take,clip.sha256)
+  check(Array.isArray(sources) && sources.length===(plan?expected.size:1))
+  for (const {take,checksum} of sources) {
+    check(hex(take) && hex(checksum) && (!plan || expected.get(take)===checksum))
+    expected.delete(take)
+    const path=join(dir,plan?take+'.mp4':'source.mp4')
+    const response=await request('source',{take})
+    const size=Number(response.headers.get('content-length'))
+    check(Number.isSafeInteger(size) && size>8 && size<=maxBytes)
+    await pipeline(response.body,createWriteStream(path,{flags:'wx',mode:0o600}),{signal})
+    check(await hashFile(path)===checksum)
+  }
+  if (!plan) return
+  const write=(name,value)=>writeFile(join(dir,name+'.json'),JSON.stringify(value),{mode:0o600})
+  await write('assembly',plan.clips)
+  if (plan.mix) await write('mix',plan.mix)
+  const captions=captionRange(plan.captions,0,totalFrames(plan.clips))
+  if (captions) await write('captions',captions)
+  const style=brandOf(plan.clips)
+  if (style) {
+    const {images,id}=artwork(kit)
+    check(id===style)
+    const {font,ink,accent,background,mark}=kit
+    await write('style',{font,ink,accent,background,mark:!!mark})
+    for (const [name,bytes] of images) await writeFile(join(dir,name),bytes,{mode:0o600})
+  }
+}
+
+// Only the broker knows database identities, object names and storage credentials.
+export async function listen({origin,token,folder=tmpdir()},shutdown) {
+  const url=new URL(origin)
+  check(url.origin===origin && url.protocol==='http:' && url.hostname==='127.0.0.1' && hex(token))
+  async function send(path,data,lease,signal,headers={}) {
+    const stream=headers['Content-Type']==='video/mp4',binary=Buffer.isBuffer(data)
+    const timeout=path.endsWith('/finish') || stream || path.endsWith('/source')?300000:binary?45000:12000
+    const response=await fetch(origin+'/v1/render/'+path,{method:'POST',redirect:'error',
+      signal:AbortSignal.any([signal,AbortSignal.timeout(timeout)]),
+      headers:{Authorization:'Bearer '+token,'Content-Type':binary?'application/octet-stream':'application/json',
+        ...(lease?{'X-Job-Lease':lease}:{}),...headers},
+      body:stream || binary?data:JSON.stringify(data),...(stream?{duplex:'half'}:{})})
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw Object.assign(Error('Render request failed.'),{status:response.status})
+    }
+    return response
+  }
+  async function perform(job) {
+    const {id,kind,lease}=job
+    check(['export','preview','probe'].includes(kind) && [id,lease].every(s=>typeof s==='string' && /^[a-f0-9-]{36}$/.test(s)))
+    const stop=new AbortController()
+    const signal=AbortSignal.any([shutdown,stop.signal,AbortSignal.timeout(kind==='export'?3600000:300000)])
+    const request=(action,data,headers)=>send(id+'/'+action,data,lease,signal,headers)
+    const call=async(...args)=>(await request(...args)).json()
+    let state='rendering',pending,dir
+    async function beat() {
+      const result=await call('progress',{state})
+      if (result.state==='cancelling') stop.abort()
+    }
+    const timer=setInterval(()=>{
+      if (!pending) pending=beat().catch(()=>stop.abort()).finally(()=>{pending=null})
+    },1500)
+    try {
+      await beat()
+      signal.throwIfAborted()
+      dir=await mkdtemp(join(folder,'itsademo-render-'))
+      await prepare(dir,job,request,signal)
+      const report=await render(dir,kind,signal)
+      if (kind==='probe') return await call('details',report)
+      const file=join(dir,'movie.mp4')
+      check(report.output.bytes<=maxBytes)
+      if (kind==='preview') return await call('preview',createReadStream(file,{signal}),{
+        'Content-Type':'video/mp4','Content-Length':String(report.output.bytes)})
+      state='uploading'
+      await pending
+      await beat()
+      await uploadRecording(call,report,file,signal)
+    } catch {
+      clearInterval(timer)
+      await pending
+      if (!shutdown.aborted) {
+        const progress=async state=>(await send(id+'/progress',{state},lease,shutdown)).json()
+        const result=await progress('failed').catch(()=>null)
+        if (result?.state==='cancelling') await progress('cancelled').catch(()=>{})
+      }
+    } finally {
+      clearInterval(timer)
+      await pending
+      if (dir) await rm(dir,{recursive:true,force:true,maxRetries:5})
+    }
+  }
+  while (!shutdown.aborted) {
+    try {
+      const job=await (await send('claim',{},null,shutdown)).json()
+      if (job) await perform(job)
+      else await sleep(400,undefined,{signal:shutdown})
+    } catch (error) {
+      if (error.status===403) throw Error('Render worker authorization failed.')
+      if (!shutdown.aborted) await sleep(1000,undefined,{signal:shutdown}).catch(()=>{})
+    }
+  }
+}
+
+if (process.argv[1]===fileURLToPath(import.meta.url)) {
+  const stop=new AbortController()
+  for (const signal of ['disconnect','SIGINT','SIGTERM']) process.once(signal,()=>stop.abort())
+  const config=process.send?(await once(process,'message'))[0]:{
+    origin:process.env.ITSADEMO_RENDER_ORIGIN || 'http://127.0.0.1:4175',token:process.env.ITSADEMO_RENDER_TOKEN}
+  delete process.env.ITSADEMO_RENDER_TOKEN
+  await listen(config,stop.signal)
+}

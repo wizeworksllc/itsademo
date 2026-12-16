@@ -351,6 +351,13 @@ try {
   assert.ok(exportJob.id)
   assert.deepEqual(await (await post(tablet,'assembly/create',retry,after)).json(),exportJob)
   const path='jobs/'+exportJob.id+'/'
+  for (let i=0;i<100;i++) {
+    const job=await (await post(tablet,path+'status',{},after)).json()
+    if (job.state==='rendering') break
+    assert.equal(job.state,'queued')
+    await new Promise(resolve=>setTimeout(resolve,50))
+  }
+  assert.equal((await (await post(tablet,path+'status',{},after)).json()).state,'rendering')
   await post(tablet,path+'cancel',{},after)
   await assert.doesNotReject(async()=>{
     for (let i=0;i<50;i++) {

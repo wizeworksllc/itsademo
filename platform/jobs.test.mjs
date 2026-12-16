@@ -12,6 +12,8 @@ import { pool,migrate } from './database.mjs'
 import { devices } from './devices.mjs'
 import { customRevision } from './custom.mjs'
 import { blank } from '../web/public/model.mjs'
+import { start } from './dev.mjs'
+import { assemblyService } from './assembly-service.mjs'
 
 const origin='http://127.0.0.1:4175'
 const revision=fixtureRevision(origin)
@@ -146,6 +148,75 @@ function files() {
     output:{bytes:movie.length,seconds:1,sha256:sha(movie)}}
   return {report,movie}
 }
+
+test('render claims survive queued restarts, isolate inputs and reject cancelled or expired leases',async t=>{
+  const {db,config}=await fixture(t)
+  await seed(db)
+  const folder=mkdtempSync(join(tmpdir(),'itsademo-queue-'))
+  const jobs=queue(db,Date.now,localMedia(join(folder,'media')))
+  const cuts=assemblyService(db,jobs)
+  const renderToken=sha(randomUUID())
+  const boot=()=>start({port:0,database:config,folder,workers:false,renderToken})
+  let server
+  try {
+    await jobs.publish('a',revision)
+    await jobs.submit(user,request())
+    const original=await jobs.claim(agent)
+    const {report,movie}=files()
+    await jobs.progress(agent,original.id,original.lease,{state:'uploading'})
+    await complete(jobs,agent,original.id,original.lease,report,movie)
+    const take=sha(original.id)
+    const clip={take,sha256:sha(movie),first:0,last:29,finishedAt:report.finishedAt,title:'Original',mute:false}
+    await cuts.save(user,{version:0,plan:{clips:[clip]}})
+    const submit=(version=1)=>cuts.create(user,{request:randomUUID(),version})
+    server=await boot()
+    const cancelled=await submit()
+    assert.equal((await jobs.cancel(user,cancelled.id)).state,'cancelled')
+    const queued=await submit()
+    assert.equal((await jobs.get('a',queued.id)).state,'queued')
+    assert.equal(await jobs.claim({...agent,previewPool:true}),null)
+    await cuts.save(user,{version:1,plan:{clips:[{...clip,title:'Next version'}]}})
+    await server.close()
+    server=await boot()
+    const call=(path,body={},lease='',token=renderToken)=>fetch(server.origin+'/v1/'+path,{method:'POST',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'X-Job-Lease':lease},body:JSON.stringify(body)})
+    assert.equal((await call('render/claim',{},'',sha('invalid'))).status,403)
+    assert.equal((await call('runner/claim')).status,403)
+    const claim=async()=> (await call('render/claim')).json()
+    const [a,b]=await Promise.all([claim(),claim()])
+    assert.equal([a,b].filter(Boolean).length,1)
+    const job=a??b
+    assert.equal(job.id,queued.id)
+    assert.equal(job.plan.clips[0].title,'Original')
+    assert.deepEqual(job.sources,[{take,checksum:sha(movie)}])
+    assert.equal(job.workspace,undefined)
+    const path='render/'+job.id+'/'
+    assert.equal((await call(path+'source',{take},randomUUID())).status,409)
+    assert.equal((await call(path+'source',{take:sha('another recording')},job.lease)).status,404)
+    assert.deepEqual(Buffer.from(await (await call(path+'source',{take},job.lease)).arrayBuffer()),movie)
+    assert.equal((await call(path+'begin',{report},job.lease)).status,409)
+    await jobs.cancel(user,job.id)
+    assert.equal((await call(path+'source',{take},job.lease)).status,409)
+    assert.equal((await (await call(path+'progress',{state:'cancelled'},job.lease)).json()).state,'cancelled')
+    const abandoned=await submit(2)
+    const lost=await claim()
+    assert.equal(lost.id,abandoned.id)
+    await server.close()
+    server=await boot()
+    await db.query('UPDATE jobs SET expires=0 WHERE id=$1',[lost.id])
+    assert.equal(await claim(),null)
+    assert.equal((await jobs.get('a',lost.id)).state,'interrupted')
+    assert.equal((await call('render/'+lost.id+'/source',{take},lost.lease)).status,409)
+    assert.equal((await cuts.library(user)).plan.clips[0].title,'Next version')
+    assert.equal((await cuts.library(user)).exports.length,0)
+    await submit(2)
+    assert.equal((await claim()).plan.clips[0].title,'Next version')
+  } finally {
+    cuts.close()
+    await server?.close()
+    rmSync(folder,{recursive:true,force:true})
+  }
+})
 test('pairing requires both confirmations and revocation invalidates active and queued work',async t=>{
   const {db}=await fixture(t)
   await seed(db)
