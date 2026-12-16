@@ -46,7 +46,7 @@ For a future Azure Database for PostgreSQL Flexible Server installation, use Pos
 
 ### Accounts and data
 
-[Better Auth](https://better-auth.com/docs/basic-usage) handles registration, verification, recovery, sign-in, session cookies and sign-out. [The auth module](auth.mjs) runs migrations at startup and stores accounts, rate limits and sessions in `platform/.local/accounts.sqlite`. The signing secret comes from `BETTER_AUTH_SECRET` or a randomly generated `platform/.local/auth.key`. Keep it private and consistent across restarts.
+[Better Auth](https://better-auth.com/docs/basic-usage) handles registration, verification, recovery, sign-in, session cookies and sign-out. [The auth module](auth.mjs) stores accounts, rate limits and sessions in PostgreSQL. The signing secret comes from `BETTER_AUTH_SECRET` or a randomly generated `platform/.local/auth.key`. Keep it private and consistent across restarts.
 
 [Better Auth hashes passwords with scrypt](https://better-auth.com/docs/authentication/email-password#configuration) and a fresh random salt at registration and reset. The credential row stores the salt and hash. The [password storage test](accounts.test.mjs) verifies the hash independently and checks for plaintext in preview files, mail, logs and responses. Review the test parameters when upgrading Better Auth. The preview runs over loopback HTTP. Use HTTPS before accepting sign-ins over a network.
 
@@ -85,7 +85,9 @@ Set `ITSADEMO_MEDIA_BACKEND=azure` and `AZURE_STORAGE_ACCOUNT` to the account na
 
 ### Integrity and retention
 
-Object names use the workspace ID, job ID and a new random upload ID. Each write requires a new object. PostgreSQL stores sizes, SHA-256 checksums and the storage location. One conditional update publishes the pair only after both writes finish with a valid lease. Interrupted or superseded writes are cleaned up immediately when possible and retried on startup and every minute after the job releases its lease. Reads check both size and checksum before returning bytes.
+The API assigns one upload ID per job and keeps the object names private. The runner sends up to 1 GiB of MP4 video in 2 MiB blocks and a JSON report of up to 256 KiB. PostgreSQL tracks the accepted block hashes and the next position. On a temporary network or storage error, the runner asks for the position again and retries up to four times while its lease is valid. A stopped runner or an expired lease ends the attempt. The platform never repeats the recorded actions automatically.
+
+The API assembles the accepted blocks, reads them back, verifies the complete movie and report against their SHA-256 hashes and checks the lease before publishing both files together. Startup and minute-by-minute cleanup retry removal of unpublished files after the lease ends. Completed videos support authenticated [HTTP byte ranges](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Range_requests). Seeking verifies only the blocks that overlap the request. Older videos without a block index keep their original whole-file verification.
 
 Completed recordings remain until separately removed. Back up the media directory or container together with the PostgreSQL database. Removing the database alone leaves files behind. Changing backends does not move existing files. Restore the original storage settings to access recordings from that backend. Never point a shared development setup at production media.
 
@@ -103,11 +105,11 @@ With the Compose services running, use `npm run test:azurite --prefix platform`.
 | [Runner](runner.mjs) | Poll outbound over HTTP, check the exact permitted draft and hash, report progress, stop on cancellation and submit the result |
 | [Recording adapter](../web/local-takes.mjs) | Run the existing recording worker in temporary storage. Keep preview jobs out of the Studio library |
 
-The API owns the job lifecycle. The browser can disappear at any time after submission. The API and agents must stay available to finish an active job. Preview state lives in PostgreSQL. The last 40 jobs are displayed. The API currently buffers each transfer, limiting movies to 16 MiB and reports to 256 KiB. Large recordings still need resumable block uploads and range playback.
+The API owns the job lifecycle. The browser can disappear at any time after submission. The API and agents must stay available to finish an active job. Preview state lives in PostgreSQL. The last 40 jobs are displayed.
 
-### Protocol version 1
+### Runner protocol version 2
 
-Better Auth handles sign-up, sign-in, verification, recovery and sign-out under `/api/auth/`. The only GET callback is `/api/auth/callback/google` when configured. Browser calls to `/v1/` use POST, the session cookie and `X-Itsademo: preview`. The first `/v1/workspace` request can omit the workspace and project. Subsequent scoped calls send `X-Workspace` and `X-Project`. The server checks the user's membership and the selected project's owner workspace on each request. Each child receives an independent runner credential through process IPC. Its active workspace comes from the claimed job. Runner credentials and leases never appear in browser responses.
+Better Auth handles sign-up, sign-in, verification, recovery and sign-out under `/api/auth/`. The only GET callback is `/api/auth/callback/google` when configured. Browser calls to `/v1/` other than media playback and downloads use POST, the session cookie and `X-Itsademo: preview`. The first `/v1/workspace` request can omit the workspace and project. Subsequent scoped calls send `X-Workspace` and `X-Project`. The server checks the user's membership and the selected project's owner workspace on each request. Each child receives an independent runner credential through process IPC. Its active workspace comes from the claimed job. Runner credentials and leases never appear in browser responses.
 
 | API path | Meaning |
 | --- | --- |
@@ -118,11 +120,14 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/jobs` | Submit `revision`, a client-generated `request` UUID, `target` of `managed` or `device` and the selected `device` ID for device jobs |
 | `/v1/jobs/{id}/status` or `cancel` | Read a job or request cancellation |
 | `/v1/jobs/{id}/movie` or `report` | Retrieve a completed MP4 or JSON report in the current workspace |
+| `/v1/media/{workspace}/{project}/{id}/movie` or `download` | Session-authenticated GET or HEAD. GET accepts one byte range and returns 206 for a valid range or 416 for an invalid one. The download variant sets an attachment filename. |
 | `/v1/runner/claim` | Atomically acquire one matching queued job or receive JSON null |
 | `/v1/runner/{id}/progress` | Renew the lease with a state and optional zero-based scene number |
-| `/v1/runner/{id}/finish` | Send a four-byte big-endian JSON byte count, the report bytes and MP4 bytes together |
+| `/v1/runner/{id}/begin` | Send `{report}` to start or resume. Returns the upload `id`, `blockSize` and zero-based `next` block index |
+| `/v1/runner/{id}/part` | Send one binary block with `X-Upload-Id`, `X-Block-Index` and `X-Block-SHA256`. An exact duplicate returns the current position |
+| `/v1/runner/{id}/finish` | Send `{id,report}` with the upload ID and original report for verification and publication |
 
-An accepted claim includes `protocol`, `kind`, job `id`, `workspace`, `project`, `revision`, `draft`, `target`, `device`, `lease` and `leaseMs`. Progress and finish also require the lease in `X-Job-Lease`. The revision is the SHA-256 of the precise CLI script bytes, including indentation and final newline. For this fixed sample, the runner also reconstructs the draft independently and compares it before opening a browser.
+An accepted claim includes `protocol`, `kind`, job `id`, `workspace`, `project`, `revision`, `draft`, `target`, `device`, `lease` and `leaseMs`. Progress and all three transfer requests also require the lease in `X-Job-Lease`. The revision is the SHA-256 of the precise CLI script bytes, including indentation and final newline. For this fixed sample, the runner also reconstructs the draft independently and compares it before opening a browser.
 
 ```text
 queued → preparing → recording → rendering → uploading → completed
@@ -144,6 +149,6 @@ Run `npm test` from the root for CLI tests only. Run `npm run test:platform` wit
 
 Run `node platform/studio-check.mjs` for workspace autosave, mobile access, competing edits, offline retry, project transfer, CLI export, bookmarks and cross-tab sign-out.
 
-Run `npm test --prefix platform` for verification, recovery, Google redirect and cancellation, account isolation, session revocation, workspace and project access, request replay, competing claims, restart, heartbeat expiry, cancellation and invalid uploads. Run `node platform/check.mjs` to verify temporary accounts through local mail, edit and record the sample through both runners, reopen browser sessions at phone, desktop and tablet sizes, cancel a live job, verify private downloads and recover an account. The browser test uses headless Chrome. Its screenshots and temporary data stay under `platform/.local/`. Both checks run without live provider credentials.
+Run `npm test --prefix platform` for verification, recovery, Google redirect and cancellation, account isolation, session revocation, workspace and project access, request replay, competing claims, restart, heartbeat expiry, cancellation, invalid uploads, a lost block acknowledgment and a seek across a block boundary. Run `node platform/check.mjs` to verify temporary accounts through local mail, edit and record the sample through both runners, reopen browser sessions at phone, desktop and tablet sizes, cancel a live job, verify private downloads and recover an account. The browser test uses headless Chrome. Its screenshots and temporary data stay under `platform/.local/`. Both checks run without live provider credentials.
 
 See the [hosted platform plan](../docs/PLATFORM.md) for migration, identity, device pairing and managed execution.

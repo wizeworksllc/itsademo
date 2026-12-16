@@ -170,7 +170,7 @@ async function run(job,dir,files,entry,upload) {
 
 // A runner can use Studio's existing worker without sharing its take database.
 // This adapter always uses a fresh browser and a private temporary directory.
-export async function runScriptedTake(draft,signal,onProgress) {
+export async function runScriptedTake(draft,signal,onProgress,onComplete) {
   const {files}=prepare(draft,'start')
   const job={state:{phase:'starting',mode:'start'}}
   const cancel=()=>{job.cancelled=true;stop(job.child)}
@@ -183,7 +183,8 @@ export async function runScriptedTake(draft,signal,onProgress) {
     await run(job,dir,files,worker)
     signal.throwIfAborted()
     if (job.state.phase!=='complete') throw Error(job.state.error || 'Recording failed.')
-    return {report:JSON.parse(await readFile(join(dir,'report.json'),'utf8')),movie:await readFile(join(dir,'movie.mp4'))}
+    clearInterval(timer)
+    return await onComplete(JSON.parse(await readFile(join(dir,'report.json'),'utf8')),join(dir,'movie.mp4'))
   } finally {
     clearInterval(timer)
     signal.removeEventListener('abort',cancel)

@@ -6,7 +6,8 @@ import { mkdir,mkdtemp,writeFile,readFile,rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadScenario } from '../src/scenario.js'
-import { queue,fixtureRevision,requireThat,maxMovie } from './jobs.mjs'
+import { queue,fixtureRevision,requireThat,blockSize } from './jobs.mjs'
+import { sendVideo } from './video.mjs'
 import { accounts } from './auth.mjs'
 import { providers } from './mail.mjs'
 import { workspaces } from './workspaces.mjs'
@@ -35,7 +36,7 @@ const agents=[
 const token=()=>randomBytes(32).toString('hex')
 
 async function read(req,binary,bodyLimit=4096) {
-  const limit=binary?maxMovie+256*1024+4:bodyLimit
+  const limit=binary?blockSize:bodyLimit
   requireThat(req.headers['content-type']===(binary?'application/octet-stream':'application/json'),415)
   const chunks=[]
   let length=0
@@ -50,10 +51,7 @@ async function read(req,binary,bodyLimit=4096) {
     requireThat(data && typeof data==='object' && !Array.isArray(data))
     return data
   }
-  requireThat(bytes.length>4)
-  const size=bytes.readUInt32BE(0)
-  requireThat(size>0 && size<=256*1024 && size+4<bytes.length)
-  return {report:JSON.parse(bytes.subarray(4,4+size)),movie:bytes.subarray(4+size)}
+  return bytes
 }
 
 export async function start({port=4175,folder=local,workers=true,authOptions,storage={},database}={}) {
@@ -96,6 +94,19 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
         res.writeHead(303,{Location:'/#google-error','Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
         return res.end()
       }
+      if (['GET','HEAD'].includes(req.method) && path.startsWith('/v1/media/')) {
+        const route=/^\/v1\/media\/([a-f0-9-]{36})\/([a-f0-9-]{36})\/([a-f0-9-]{36})\/(movie|download)$/.exec(path)
+        requireThat(route,404)
+        requireThat([undefined,'none','same-origin'].includes(req.headers['sec-fetch-site']) &&
+          (!req.headers.origin || req.headers.origin===origin),403)
+        const [,workspace,project,id,action]=route
+        const account=await identity.user(req)
+        requireThat(account,401,'Sign in to continue.')
+        await library.resolve(account,workspace,project)
+        requireThat(await jobs.inProject(workspace,project,id),404)
+        return await sendVideo(req,res,await jobs.movie(workspace,id),
+          action==='download'?'forma-'+id.slice(0,8)+'.mp4':null)
+      }
       const callback=req.method==='GET' && identity.settings.google && path.split('?')[0]==='/api/auth/callback/google'
       requireThat(callback || req.method==='POST',405)
       if (path.startsWith('/api/auth/')) {
@@ -120,12 +131,18 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
           if (claimed) agent.workspace=claimed.workspace
           return reply(claimed)
         }
-        const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|finish)$/.exec(path)
+        const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|begin|part|finish)$/.exec(path)
         requireThat(route,404)
         requireThat(agent.workspace,409)
         const [,id,action]=route,lease=req.headers['x-job-lease']
-        const body=await read(req,action==='finish')
-        if (action==='finish') return reply(await jobs.finish(agent,id,lease,body.report,body.movie))
+        const body=await read(req,action==='part',action==='progress'?4096:256*1024+1024)
+        if (action==='begin') return reply(await jobs.begin(agent,id,lease,body.report))
+        if (action==='part') {
+          const index=req.headers['x-block-index']
+          requireThat(/^\d{1,3}$/.test(index))
+          return reply(await jobs.part(agent,id,lease,req.headers['x-upload-id'],Number(index),req.headers['x-block-sha256'],body))
+        }
+        if (action==='finish') return reply(await jobs.finish(agent,id,lease,body.id,body.report))
         return reply(await jobs.progress(agent,id,lease,body))
       }
       requireThat(req.headers.origin===origin && req.headers['x-itsademo']==='preview' &&
@@ -163,7 +180,8 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
       requireThat(await jobs.inProject(user.workspace,user.project,id),404,'Recording unavailable.')
       if (action==='cancel') return reply(await jobs.cancel(user,id))
       if (action==='status') return reply(await jobs.get(user.workspace,id))
-      return reply(await jobs.artifact(user.workspace,id,action),200,action==='movie'?'video/mp4':'application/json')
+      if (action==='movie') return await sendVideo(req,res,await jobs.movie(user.workspace,id))
+      return reply(await jobs.report(user.workspace,id))
     } catch (error) {
       const status=error.status || (error instanceof SyntaxError?400:500)
       if (!res.destroyed && !res.headersSent) reply({error:error.status?error.message:'Unable to process this request.'},status)

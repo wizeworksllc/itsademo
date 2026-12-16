@@ -5,7 +5,14 @@ export { forma as fixtureRevision } from './forma.mjs'
 
 export const sha=bytes=>createHash('sha256').update(bytes).digest('hex')
 export const leaseMs=15000
-export const maxMovie=16*1024*1024
+export const maxMovie=1024**3
+export const blockSize=2*1024**2
+const count=file=>Math.ceil(file.movie_bytes/file.block_size)
+const size=(file,index)=>Math.min(file.block_size,file.movie_bytes-index*file.block_size)
+async function stored(operation) {
+  try {return await operation()}
+  catch {requireThat(false,503,'Recording storage unavailable.')}
+}
 const stages=['preparing','recording','rendering','uploading']
 const terminal=['completed','cancelled','failed','interrupted']
 const view='id,revision,target,device,state,scene,created::float8,updated::float8,expires::float8,runner,seconds,checksum'
@@ -37,6 +44,37 @@ export function queue(db,now=Date.now,media) {
       agent.workspace,id,agent.id,typeof lease==='string'?lease:'',now())
     requireThat(job,409,'This runner no longer owns the recording.')
     return job
+  }
+  async function uploading(client,agent,id,lease,lock=false) {
+    const job=await owner(client,agent,id,lease,lock)
+    requireThat(job.state==='uploading',409,'Recording is not accepting files.')
+    return job
+  }
+  async function upload(client,agent,id,lease,key,lock=false) {
+    await uploading(client,agent,id,lease,lock)
+    const file=await row(client,`SELECT * FROM recording_files WHERE workspace=$1 AND job=$2
+      AND id=$3 AND backend=$4 AND block_size IS NOT NULL`,agent.workspace,id,key,media.id)
+    requireThat(file,409,'Upload unavailable.')
+    return file
+  }
+  async function published(workspace,id) {
+    const file=await row(db,`SELECT j.checksum,f.* FROM jobs j JOIN recording_files f
+      ON f.id=j.media_id AND f.workspace=j.workspace AND f.job=j.id
+      WHERE j.workspace=$1 AND j.id=$2 AND j.state='completed'`,workspace,id)
+    requireThat(file,404,'File unavailable.')
+    requireThat(file.backend===media.id,503,'This recording uses a different storage location.')
+    return file
+  }
+  async function verified(file,kind,length,hash) {
+    const bytes=await stored(()=>media.get(file,kind,length))
+    requireThat(bytes.length===length && sha(bytes)===hash,503,'Recording file failed verification.')
+    return bytes
+  }
+  async function block(file,index) {
+    const length=size(file,index)
+    const bytes=await stored(()=>media.range(file,index*file.block_size,length))
+    requireThat(bytes.length===length && sha(bytes)===file.block_hashes[index],503,'Video block failed verification.')
+    return bytes
   }
   return {
     async cleanup() {
@@ -74,7 +112,9 @@ export function queue(db,now=Date.now,media) {
     },
     async list(workspace,project=null) {
       await expire()
-      return (await db.query('SELECT '+view+` FROM jobs WHERE workspace=$1 AND ($2::text IS NULL OR project_id=$2)
+      return (await db.query('SELECT '+view+`,CASE WHEN state='uploading' THEN
+        (SELECT least(movie_bytes,cardinality(block_hashes)*block_size)::bigint*100/movie_bytes
+          FROM recording_files WHERE job=jobs.id AND block_size IS NOT NULL) END AS percent FROM jobs WHERE workspace=$1 AND ($2::text IS NULL OR project_id=$2)
         ORDER BY ordinal DESC LIMIT 40`,[workspace,project])).rows
     },
     get,
@@ -101,7 +141,7 @@ export function queue(db,now=Date.now,media) {
           RETURNING id,revision,target,device,workspace`,id,lease,at+leaseMs,at,agent.previewPool===true,agent.workspace??null,target)
         if (!job) return null
         const revision=await row(client,'SELECT project,draft FROM revisions WHERE workspace=$1 AND id=$2',job.workspace,job.revision)
-        return {protocol:1,kind:'record',...job,lease,leaseMs,project:revision.project,draft:revision.draft}
+        return {protocol:2,kind:'record',...job,lease,leaseMs,project:revision.project,draft:revision.draft}
       })
     },
     async progress(agent,id,lease,{state,scene=null}) {
@@ -124,54 +164,86 @@ export function queue(db,now=Date.now,media) {
         return updated
       })
     },
-    async finish(agent,id,lease,report,movie) {
-      const job=await owner(db,agent,id,lease)
-      requireThat(job.state==='uploading',409,'Recording is not accepting files.')
+    async begin(agent,id,lease,report) {
+      const job=await uploading(db,agent,id,lease)
       const {draft}=await row(db,'SELECT draft FROM revisions WHERE workspace=$1 AND id=$2',agent.workspace,job.revision)
       const valid=await matchesTake(report,{draft},'start').catch(()=>false)
+      const output=report?.output
       requireThat(valid && report.status==='complete' && report.scenario.sha256===job.revision &&
-        report.steps.every(step=>step.status==='done') &&
-        movie.length>8 && movie.length<=maxMovie && movie.toString('ascii',4,8)==='ftyp' &&
-        report.output?.bytes===movie.length && report.output.sha256===sha(movie) &&
-        Number.isFinite(report.output.seconds) && report.output.seconds>0,422,'The video or report does not match the job.')
+        report.steps.every(step=>step.status==='done') && Number.isInteger(output?.bytes) &&
+        output.bytes>8 && output.bytes<=maxMovie && typeof output.sha256==='string' && /^[a-f0-9]{64}$/.test(output.sha256) &&
+        Number.isFinite(output.seconds) && output.seconds>0,422,'The video or report does not match the job.')
       const bytes=Buffer.from(JSON.stringify(report))
       requireThat(bytes.length<=256*1024,413)
-      const ref={id:randomUUID(),workspace:agent.workspace,job:id}
-      requireThat((await owner(db,agent,id,lease)).state==='uploading',409)
-      await db.query(`INSERT INTO recording_files(id,workspace,job,backend,movie_bytes,report_bytes,report_sha)
-        VALUES($1,$2,$3,$4,$5,$6,$7)`,[ref.id,ref.workspace,id,media.id,movie.length,bytes.length,sha(bytes)])
-      try {
-        await media.put(ref,'movie',movie)
-        requireThat((await owner(db,agent,id,lease)).state==='uploading',409)
-        await media.put(ref,'report',bytes)
-      } catch (error) {
-        await discard(ref)
-        if (error.status===409) throw error
-        requireThat(false,503,'Could not save the recording.')
+      const hash=sha(bytes)
+      return transaction(db,async client=>{
+        await uploading(client,agent,id,lease,true)
+        await client.query(`INSERT INTO recording_files(id,workspace,job,backend,movie_bytes,report_bytes,
+          report_sha,block_size,movie_sha) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`,
+          [randomUUID(),agent.workspace,id,media.id,output.bytes,bytes.length,hash,blockSize,output.sha256])
+        const file=await row(client,'SELECT * FROM recording_files WHERE job=$1 AND block_size IS NOT NULL',id)
+        requireThat(file.backend===media.id && file.report_sha===hash,409,'This upload has changed.')
+        return {id:file.id,blockSize:file.block_size,next:file.block_hashes.length}
+      })
+    },
+    async part(agent,id,lease,key,index,hash,bytes) {
+      const file=await upload(db,agent,id,lease,key)
+      requireThat(Number.isInteger(index) && index>=0 && index<count(file) && bytes.length===size(file,index) &&
+        sha(bytes)===hash && (index!==0 || bytes.toString('latin1',4,8)==='ftyp'),422,'Invalid video block.')
+      function acknowledged(ref) {
+        requireThat(ref.block_hashes[index]===hash,409,'Unexpected video block.')
+        return {next:ref.block_hashes.length}
       }
-      // On an ambiguous connection failure leave the objects for reconciliation.
-      // Only a confirmed lost lease permits immediate removal here.
+      if (file.block_hashes.length!==index) return acknowledged(file)
+      await stored(()=>media.stage(file,index,hash,bytes))
+      // Serialize acknowledgments with cancellation, without holding a lock over storage I/O.
+      return transaction(db,async client=>{
+        const current=await upload(client,agent,id,lease,key,true)
+        if (current.block_hashes.length!==index) return acknowledged(current)
+        await client.query('UPDATE recording_files SET block_hashes=array_append(block_hashes,$1) WHERE id=$2',[hash,key])
+        return {next:index+1}
+      })
+    },
+    async finish(agent,id,lease,key,report) {
+      const file=await upload(db,agent,id,lease,key)
+      const bytes=Buffer.from(JSON.stringify(report??null))
+      requireThat(file.block_hashes.length===count(file) && file.report_sha===sha(bytes),409,'Upload incomplete or changed.')
+      await stored(()=>media.commit(file))
+      const hash=createHash('sha256')
+      for (let i=0;i<count(file);i++) {
+        if (i%8===0) await uploading(db,agent,id,lease)
+        hash.update(await block(file,i))
+      }
+      requireThat(hash.digest('hex')===file.movie_sha,422,'Video checksum mismatch.')
+      await uploading(db,agent,id,lease)
+      await stored(()=>media.put(file,'report',bytes))
+      await verified(file,'report',file.report_bytes,file.report_sha)
+      // A retry shares the same objects. Only cleanup can remove unpublished files.
       const completed=await row(db,`UPDATE jobs SET state='completed',updated=$1,media_id=$2,seconds=$3,checksum=$4,lease=NULL,expires=NULL
         WHERE workspace=$5 AND id=$6 AND runner=$7 AND lease=$8 AND expires>$1 AND state='uploading' RETURNING `+view,
-        now(),ref.id,report.output.seconds,report.output.sha256,ref.workspace,id,agent.id,lease)
-      if (!completed) await discard(ref)
+        now(),file.id,report.output.seconds,file.movie_sha,file.workspace,id,agent.id,lease)
       requireThat(completed,409,'The recording stopped before upload completed.')
+      await media.clear?.(file).catch(()=>{})
       return completed
     },
-    async artifact(workspace,id,type) {
-      requireThat(['movie','report'].includes(type))
-      const file=await row(db,`SELECT j.checksum,f.* FROM jobs j JOIN recording_files f
-        ON f.id=j.media_id AND f.workspace=j.workspace AND f.job=j.id
-        WHERE j.workspace=$1 AND j.id=$2 AND j.state='completed'`,workspace,id)
-      requireThat(file,404,'File unavailable.')
-      requireThat(file.backend===media.id,503,'This recording uses a different storage location.')
-      const length=type==='movie'?file.movie_bytes:file.report_bytes
-      const expected=type==='movie'?file.checksum:file.report_sha
-      let bytes
-      try {bytes=await media.get(file,type,length)}
-      catch {requireThat(false,503,'Could not retrieve the recording file.')}
-      requireThat(bytes.length===length && sha(bytes)===expected,503,'Recording file failed verification.')
-      return bytes
+    async report(workspace,id) {
+      const file=await published(workspace,id)
+      return verified(file,'report',file.report_bytes,file.report_sha)
+    },
+    async movie(workspace,id) {
+      const file=await published(workspace,id)
+      const {movie_bytes:length,checksum,block_size:width}=file
+      return {length,checksum,async *read(start=0,end=length-1) {
+        if (!width) {
+          const bytes=await verified(file,'movie',length,checksum)
+          yield bytes.subarray(start,end+1)
+          return
+        }
+        for (let i=Math.floor(start/width);i*width<=end;i++) {
+          const bytes=await block(file,i)
+          yield bytes.subarray(Math.max(0,start-i*width),end+1-i*width)
+        }
+      }}
     }
   }
 }

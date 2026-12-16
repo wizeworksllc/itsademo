@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { start } from './dev.mjs'
 import { fixture } from './fixtures.mjs'
-import { sha } from './jobs.mjs'
+import { sha,blockSize } from './jobs.mjs'
+import { blobMedia } from './media.mjs'
 
 await mkdir('./platform/.local',{recursive:true})
 const folder=await mkdtemp('./platform/.local/browser-')
@@ -125,14 +126,34 @@ try {
     }
     const report=JSON.parse(await download('#report'))
     const movie=await download('#download')
+    const url=await page.locator('video').evaluate(v=>v.currentSrc)
+    assert.ok(url.startsWith(origin+'/v1/media/'))
+    const info=await page.request.head(url)
+    assert.equal(info.status(),200)
+    assert.equal(info.headers()['accept-ranges'],'bytes')
+    assert.equal(Number(info.headers()['content-length']),movie.length)
+    assert.equal(info.headers().etag,'"'+sha(movie)+'"')
+    for (const [range,start,end] of [['2-8',2,8],['-9',movie.length-9,movie.length-1],
+      [(movie.length-7)+'-',movie.length-7,movie.length-1]]) {
+      const response=await page.request.get(url,{headers:{Range:'bytes='+range}})
+      assert.equal(response.status(),206)
+      assert.equal(response.headers()['content-range'],'bytes '+start+'-'+end+'/'+movie.length)
+      assert.deepEqual(await response.body(),movie.subarray(start,end+1))
+    }
+    const invalid=await page.request.get(url,{headers:{Range:'bytes='+movie.length+'-'}})
+    assert.equal(invalid.status(),416)
+    assert.equal(invalid.headers()['content-range'],'bytes */'+movie.length)
+    assert.equal((await fetch(url)).status,401)
+    assert.equal((await page.request.get(url,{headers:{'Sec-Fetch-Site':'cross-site'}})).status(),403)
     assert.equal(report.output.sha256,sha(movie))
     assert.equal(report.scenario.sha256,ws.revision)
     assert.equal(report.status,'complete')
     assert.ok(report.steps.every(step=>step.status==='done'))
     assert.ok(Math.abs(await page.locator('video').evaluate(v=>v.duration)-report.output.seconds)<0.15)
     await page.click('.close')
+    return url
   }
-  await verify(desktop)
+  const privateVideo=await verify(desktop)
   const visitor=await browser.newPage()
   const visitorPassword=randomUUID()
   const signup=await visitor.request.post(origin+'/api/auth/sign-up/email',{headers:{origin},
@@ -142,6 +163,8 @@ try {
   assert.ok((await visitor.request.post(origin+'/api/auth/sign-in/email',{headers:{origin},
     data:{email:'second@example.com',password:visitorPassword}})).ok())
   const other=await (await post(visitor,'workspace')).json()
+  assert.equal((await visitor.request.get(privateVideo)).status(),404)
+  assert.equal((await visitor.request.head(privateVideo.replace('/movie','/download'))).status(),404)
   const recorded=await (await post(desktop,'workspace')).json()
   for (const scope of [other,recorded]) for (const action of ['movie','report','cancel','status'])
     assert.equal((await post(visitor,'jobs/'+recorded.jobs[0].id+'/'+action,{},scope)).status(),404)
@@ -213,6 +236,17 @@ try {
     }
     assert.ok(!JSON.stringify(after).includes('devstoreaccount1'))
     console.log('Azurite stored both private pairs, anonymous reads denied and PostgreSQL contains no media bytes')
+    const media=await blobMedia(client)
+    const blocks=[Buffer.alloc(blockSize,1),Buffer.alloc(blockSize,2),Buffer.alloc(17,3)]
+    const ref={workspace:ws.active.id,job:randomUUID(),id:randomUUID(),movie_bytes:blockSize*2+17,
+      block_hashes:blocks.map(sha)}
+    for (const i of [0,1,1,2]) await media.stage(ref,i,ref.block_hashes[i],blocks[i])
+    await media.commit(ref)
+    await media.commit(ref)
+    assert.deepEqual(await media.range(ref,blockSize-3,6),Buffer.from([1,1,1,2,2,2]))
+    assert.deepEqual(await media.range(ref,2*blockSize,17),blocks[2])
+    await media.remove(ref,'movie')
+    console.log('Azurite accepted a repeated block and commit, and served the correct boundary and tail bytes')
   }
   console.log('Local mailbox verification and password recovery passed')
   assert.ok(!JSON.stringify(after).includes('lease'))

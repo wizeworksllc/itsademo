@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { mkdtempSync,rmSync } from 'node:fs'
+import { mkdtempSync,rmSync,writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { queue,leaseMs,fixtureRevision,sha } from './jobs.mjs'
-import { accept } from './runner.mjs'
+import { queue,leaseMs,fixtureRevision,sha,blockSize } from './jobs.mjs'
+import { accept,uploadRecording } from './runner.mjs'
 import { localMedia,mediaStore,blobMedia,objectKey } from './media.mjs'
 import { fixture } from './fixtures.mjs'
 import { pool,migrate } from './database.mjs'
@@ -122,6 +122,17 @@ test('queued jobs survive restart, abandoned work is interrupted once and never 
   await assert.rejects(jobs.progress(machine,job.id,lease,{state:'uploading'}),{status:409})
 })
 
+async function artifact(jobs,workspace,id,type) {
+  if (type==='report') return jobs.report(workspace,id)
+  const movie=await jobs.movie(workspace,id)
+  return Buffer.concat(await Array.fromAsync(movie.read()))
+}
+async function complete(jobs,agent,id,lease,report,movie) {
+  const upload=await jobs.begin(agent,id,lease,report)
+  await jobs.part(agent,id,lease,upload.id,0,report.output.sha256,movie)
+  return jobs.finish(agent,id,lease,upload.id,report)
+}
+
 function files() {
   const movie=Buffer.from('0000ftyp-video')
   const steps=JSON.parse(revision.script).scenes.flatMap(scene=>scene.steps.map(({action},i)=>
@@ -138,23 +149,40 @@ test('a bad checksum or cancellation prevents release of both files',async t=>{
   const {lease}=await jobs.claim(agent)
   const {movie,report}=files()
   await jobs.progress(agent,job.id,lease,{state:'uploading'})
-  await assert.rejects(jobs.finish(agent,job.id,lease,report,Buffer.from('0000ftyp-wrong')),{status:422})
+  await assert.rejects(complete(jobs,agent,job.id,lease,report,Buffer.from('0000ftyp-wrong')),{status:422})
   const incomplete=structuredClone(report)
   incomplete.steps.at(-1).status='failed'
-  await assert.rejects(jobs.finish(agent,job.id,lease,incomplete,movie),{status:422})
-  await assert.rejects(jobs.artifact('a',job.id,'movie'),{status:404})
+  await assert.rejects(complete(jobs,agent,job.id,lease,incomplete,movie),{status:422})
+  await assert.rejects(artifact(jobs,'a',job.id,'movie'),{status:404})
   assert.equal((await jobs.cancel(user,job.id)).state,'cancelling')
-  await assert.rejects(jobs.finish(agent,job.id,lease,report,movie),{status:409})
+  await assert.rejects(complete(jobs,agent,job.id,lease,report,movie),{status:409})
   assert.equal((await jobs.progress(agent,job.id,lease,{state:'cancelled'})).state,'cancelled')
-  await assert.rejects(jobs.artifact('a',job.id,'report'),{status:404})
-  await assert.rejects(jobs.artifact('b',job.id,'movie'),{status:404})
+  await assert.rejects(artifact(jobs,'a',job.id,'report'),{status:404})
+  await assert.rejects(artifact(jobs,'b',job.id,'movie'),{status:404})
   const next=await jobs.submit(user,request())
   const claim=await jobs.claim(agent)
   await jobs.progress(agent,next.id,claim.lease,{state:'uploading'})
-  await jobs.finish(agent,next.id,claim.lease,report,movie)
-  assert.deepEqual(await jobs.artifact('a',next.id,'movie'),movie)
-  await assert.rejects(jobs.artifact('b',next.id,'movie'),{status:404})
+  await complete(jobs,agent,next.id,claim.lease,report,movie)
+  assert.deepEqual(await artifact(jobs,'a',next.id,'movie'),movie)
+  await assert.rejects(artifact(jobs,'b',next.id,'movie'),{status:404})
   assert.equal((await jobs.cancel(user,next.id)).state,'completed')
+})
+
+test('valid individual blocks cannot publish a video with a different whole-file hash',async t=>{
+  const folder=mkdtempSync(join(tmpdir(),'itsademo-integrity-'))
+  t.after(()=>rmSync(folder,{recursive:true,force:true}))
+  const jobs=await setup(t,localMedia(folder))
+  const {id}=await jobs.submit(user,request())
+  const {lease}=await jobs.claim(agent)
+  const {report,movie}=files()
+  const args=[agent,id,lease]
+  await jobs.progress(...args,{state:'uploading'})
+  const upload=await jobs.begin(...args,report)
+  movie[8]^=1
+  await jobs.part(...args,upload.id,0,sha(movie),movie)
+  await assert.rejects(jobs.finish(...args,upload.id,report),{status:422})
+  await assert.rejects(jobs.movie('a',id),{status:404})
+  await assert.rejects(jobs.report('a',id),{status:404})
 })
 
 test('private storage fails closed on invalid configuration or public access',async()=>{
@@ -170,6 +198,10 @@ test('failed uploads, lost leases and cancellations never publish orphaned files
   let failure='report',now=1000
   const media={
     id:'test',
+    async stage(ref,index,hash,bytes) {objects.set(objectKey(ref,'movie'),bytes)},
+    async commit() {},
+    async range(ref) {return objects.get(objectKey(ref,'movie'))},
+    async get(ref,kind) {return objects.get(objectKey(ref,kind))},
     async put(ref,kind,bytes) {
       if (kind==='report' && failure==='report') throw Error('Upload failed')
       objects.set(objectKey(ref,kind),bytes)
@@ -187,16 +219,19 @@ test('failed uploads, lost leases and cancellations never publish orphaned files
     const {id}=await jobs.submit(user,request())
     const {lease}=await jobs.claim(agent)
     await jobs.progress(agent,id,lease,{state:'uploading'})
-    await assert.rejects(jobs.finish(agent,id,lease,report,movie),{status:failure==='report'?503:409})
-    await assert.rejects(jobs.artifact('a',id,'movie'),{status:404})
-    await assert.rejects(jobs.artifact('a',id,'report'),{status:404})
+    await assert.rejects(complete(jobs,agent,id,lease,report,movie),{status:failure==='report'?503:409})
+    await assert.rejects(artifact(jobs,'a',id,'movie'),{status:404})
+    await assert.rejects(artifact(jobs,'a',id,'report'),{status:404})
     if (failure==='report') {
       assert.equal(objects.size,1)
       await jobs.progress(agent,id,lease,{state:'failed'})
+      await jobs.cleanup()
+      assert.equal(objects.size,1)
       failure='recovered'
       await jobs.cleanup()
     } else if (failure==='cancel') await jobs.progress(agent,id,lease,{state:'cancelled'})
     else assert.equal((await jobs.get('a',id)).state,'interrupted')
+    await jobs.cleanup()
     assert.equal(objects.size,0)
   }
 })
@@ -212,19 +247,83 @@ test('only the winning upload survives restart and corrupt downloads fail verifi
   const {id}=await jobs.submit(user,request()),{lease}=await jobs.claim(agent)
   const {report,movie}=files()
   await jobs.progress(agent,id,lease,{state:'uploading'})
-  const outcomes=await Promise.allSettled([1,2].map(()=>jobs.finish(agent,id,lease,report,movie)))
+  const outcomes=await Promise.allSettled([1,2].map(()=>complete(jobs,agent,id,lease,report,movie)))
   assert.equal(outcomes.filter(o=>o.status==='fulfilled').length,1)
   jobs=queue(db,Date.now,store)
   await jobs.cleanup()
-  assert.deepEqual(await jobs.artifact('a',id,'movie'),movie)
-  assert.deepEqual(JSON.parse(await jobs.artifact('a',id,'report')),report)
+  assert.deepEqual(await artifact(jobs,'a',id,'movie'),movie)
+  assert.deepEqual(JSON.parse(await artifact(jobs,'a',id,'report')),report)
   assert.ok(!JSON.stringify(await jobs.get('a',id)).includes('media_id'))
   assert.equal((await db.query('SELECT count(*)::int AS n FROM recording_files')).rows[0].n,1)
-  const read=store.get
-  store.get=async(...args)=>{
-    const bytes=await read(...args)
-    bytes[0]^=1
-    return bytes
+  for (const method of ['get','range']) {
+    const read=store[method]
+    store[method]=async(...args)=>{
+      const bytes=await read(...args)
+      bytes[0]^=1
+      return bytes
+    }
   }
-  for (const kind of ['movie','report']) await assert.rejects(jobs.artifact('a',id,kind),{status:503})
+  for (const kind of ['movie','report']) await assert.rejects(artifact(jobs,'a',id,kind),{status:503})
+})
+
+test('a lost response resumes from PostgreSQL and a seek verifies just the intersecting blocks',async t=>{
+  const folder=mkdtempSync(join(tmpdir(),'itsademo-blocks-'))
+  t.after(()=>rmSync(folder,{recursive:true,force:true}))
+  const {db}=await fixture(t)
+  await seed(db)
+  const store=localMedia(folder)
+  let jobs=queue(db,Date.now,store)
+  await jobs.publish(user.workspace,revision)
+  const {id}=await jobs.submit(user,request())
+  const {lease}=await jobs.claim(agent)
+  const args=[agent,id,lease]
+  await jobs.progress(...args,{state:'uploading'})
+  const movie=Buffer.alloc(8*blockSize+137,17)
+  movie.write('0000ftyp')
+  movie.write('crossing the boundary',blockSize-7)
+  const path=join(folder,'test.mp4')
+  writeFileSync(path,movie)
+  const {report}=files()
+  Object.assign(report.output,{bytes:movie.length,sha256:sha(movie)})
+  const upload=await jobs.begin(...args,report)
+  const first=movie.subarray(0,blockSize)
+  await assert.rejects(jobs.part(...args,upload.id,1,sha(first),first),{status:409})
+  await assert.rejects(jobs.part(agent,id,'wrong',upload.id,0,sha(first),first),{status:409})
+  await assert.rejects(jobs.finish(...args,upload.id,report),{status:409})
+  const sent=[],offsets=[]
+  const result=await uploadRecording(async(action,body,headers)=>{
+    if (action==='begin') {
+      const current=await jobs.begin(...args,body.report)
+      offsets.push(current.next)
+      assert.equal(current.id,upload.id)
+      return current
+    }
+    if (action==='finish') return jobs.finish(...args,body.id,body.report)
+    const index=Number(headers['X-Block-Index'])
+    sent.push(index)
+    const response=await jobs.part(...args,headers['X-Upload-Id'],index,headers['X-Block-SHA256'],body)
+    if (!index && sent.length===1) {
+      jobs=queue(db,Date.now,store)
+      assert.deepEqual(await jobs.part(...args,upload.id,0,sha(first),first),{next:1})
+      const other=Buffer.from(first)
+      other[8]^=1
+      await assert.rejects(jobs.part(...args,upload.id,0,sha(other),other),{status:409})
+      await assert.rejects(jobs.begin(...args,{...report,output:{...report.output,seconds:2}}),{status:409})
+      assert.equal(Number((await jobs.list('a'))[0].percent),Math.floor(100*blockSize/movie.length))
+      throw new TypeError('Lost connection')
+    }
+    return response
+  },report,path,new AbortController().signal)
+  assert.equal(result.state,'completed')
+  assert.deepEqual(sent,[0,1,2,3,4,5,6,7,8])
+  assert.deepEqual(offsets,[0,1])
+  const video=await jobs.movie('a',id)
+  const reads=[],range=store.range
+  store.range=(ref,start,length)=>{reads.push(start);return range(ref,start,length)}
+  assert.deepEqual(Buffer.concat(await Array.fromAsync(video.read(blockSize-7,blockSize+14))),
+    movie.subarray(blockSize-7,blockSize+15))
+  assert.deepEqual(reads,[0,blockSize])
+  await db.query('UPDATE recording_files SET block_size=NULL,block_hashes=DEFAULT,movie_sha=NULL WHERE job=$1',[id])
+  const legacy=await jobs.movie('a',id)
+  assert.deepEqual(Buffer.concat(await Array.fromAsync(legacy.read(2,9))),movie.subarray(2,10))
 })

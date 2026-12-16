@@ -64,6 +64,7 @@ function row(job) {
   const time=new Date(job.created).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})
   title.append(el('b',job.target==='device'?'Studio PC':'Cloud runner'),el('small',time+(job.seconds?' · '+job.seconds.toFixed(1)+'s':'')))
   const state=el('span',job.state==='recording' && job.scene!==null?'Scene '+(job.scene+1)+' of '+workspace.scenes.length:status[job.state])
+  if (job.state==='uploading' && job.percent<100) state.textContent='Uploading '+(job.percent??0)+'%'
   state.className=job.state
   article.append(title,state)
   const path='jobs/'+job.id+'/'
@@ -79,11 +80,12 @@ function row(job) {
           await post(path+'cancel')
           return await refresh()
         }
-        const blob=await post(path+'movie',{},true)
+        const media='/v1/media/'+space+'/'+project+'/'+job.id+'/'
         const stem='forma-'+job.id.slice(0,8)
         $('heading').textContent=title.querySelector('b').textContent+' · '+time
         $('download').download=stem+'.mp4'
-        $('download').href=player.src=URL.createObjectURL(blob)
+        $('download').href=media+'download'
+        player.src=media+'movie'
         $('report').onclick=async()=>{
           try {
             const link=el('a','')
@@ -101,9 +103,13 @@ function row(job) {
   }
   return article
 }
+player.onerror=()=>{
+  if (!dialog.open || !player.hasAttribute('src')) return
+  dialog.close()
+  error('Could not play this recording. Check your connection and try again.')
+}
 dialog.onclose=()=>{
   player.pause()
-  URL.revokeObjectURL(player.src)
   player.removeAttribute('src')
   player.load()
   $('download').removeAttribute('href')
@@ -145,7 +151,7 @@ async function refresh() {
       $(runner.target).textContent=runner.online?'Online':'Offline'
       $(runner.target).classList.toggle('online',runner.online)
     }
-    const key=next.jobs.map(j=>[j.id,j.state,j.scene].join('/')).join(',')
+    const key=next.jobs.map(j=>[j.id,j.state,j.scene,j.percent].join('/')).join(',')
     if (key!==previous) {
       $('empty').hidden=!!next.jobs.length
       $('list').replaceChildren(...next.jobs.map(row))
