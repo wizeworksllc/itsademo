@@ -1,6 +1,5 @@
 // A single local take, in a fresh process so stopping it cannot affect other CLI runs.
-import { loadScenario } from '../src/scenario.js'
-import { record } from '../src/run.js'
+import { recordScript } from './record-script.mjs'
 import { supervise } from '../src/supervise.js'
 import { scrub } from '../src/evidence.js'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -55,18 +54,8 @@ try {
     const {url} = JSON.parse(await readFile('site.json','utf8'))
     await supervise(url,'movie.mp4',{onEvidence})
   } else {
-    const spec = await loadScenario('demo.json')
-    const starts=[]
-    const intro=spec.presentation?.title?72:0
-    await record(spec, 'movie.mp4', {
-      profile, window:mode.endsWith('-window'), onEvidence,
-      deviceSite:mode.startsWith('device') ? new URL(spec.steps[0].url).origin : undefined,
-      onSceneTime:ms=>starts.push(intro+Math.round(ms*30/1000)),
-      onScene: step => notify({ phase:'recording', scene:step.index })
-    })
-    // Only store frame numbers. The author's lines stay in the saved Studio version.
-    const end=Math.round(report.output.seconds*30)-(spec.presentation?.outro?60:0)
-    report.sceneTiming={starts,end}
+    const timing=await recordScript(mode,onEvidence,step=>notify({phase:'recording',scene:step.index}))
+    report.sceneTiming=timing
   }
 } catch (err) {
   notify({ error:safeError(err.message) })

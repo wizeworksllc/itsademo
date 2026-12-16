@@ -35,6 +35,11 @@ test('render files and results survive arbitrary pipe boundaries',async t=>{
     bytes:video.length,sha256:createHash('sha256').update(video).digest('hex')}}
   assert.deepEqual(await receive(fragmented(result(report,inside)),source,'export'),report)
   assert.deepEqual(await readFile(join(source,'movie.mp4')),video)
+  const recording=await folder(t)
+  await assert.rejects(receive(result(report,inside),recording,'record'),/Invalid render stream/)
+  const run={...report,kind:'run'}
+  assert.deepEqual(await receive(fragmented(result(run,inside)),recording,'record'),run)
+  assert.deepEqual(await readFile(join(recording,'movie.mp4')),video)
 })
 
 test('reject unexpected paths, duplicate names, oversized files and broken streams',async t=>{

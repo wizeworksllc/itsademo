@@ -34,7 +34,8 @@ async function stopWorker() {
   await stopped
 }
 try {
-  server=await start({database:isolated.config,port:0,folder,storage,renderToken,authOptions:{send:async m=>messages.push(m)}})
+  server=await start({database:isolated.config,port:0,folder,storage,renderToken,
+    dockerRecord:process.argv.includes('--docker-record'),authOptions:{send:async m=>messages.push(m)}})
   origin=server.origin
   startWorker()
   browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})

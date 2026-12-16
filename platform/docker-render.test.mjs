@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { hashFile } from '../src/evidence.js'
-import { createContainer,renderImage } from './docker-render.mjs'
+import { forma } from './forma.mjs'
+import { createContainer,renderImage,createRecorder,recordImage } from './docker-render.mjs'
 
 const exec=promisify(execFile)
 const docker=async(...args)=>(await exec('docker',args,{windowsHide:true,timeout:15000})).stdout.trim()
@@ -20,26 +21,53 @@ async function removed(id) {
   assert.fail('Disposable container was left behind.')
 }
 
+async function limits(container,role) {
+  const {Config,Mounts,HostConfig:h}=await inspect(container.id)
+  assert.equal(Config.User,'1000:1000')
+  assert.deepEqual(Mounts,[])
+  assert.equal(h.NetworkMode,'none')
+  assert.equal(h.ReadonlyRootfs,true)
+  assert.equal(h.Privileged,false)
+  assert.ok(h.AutoRemove && h.Init)
+  assert.deepEqual(h.CapDrop,['ALL'])
+  assert.ok(h.SecurityOpt.includes('no-new-privileges'))
+  assert.equal(h.LogConfig.Type,'none')
+  assert.equal(h.NanoCpus,2_000_000_000)
+  assert.equal(h.Memory,3*1024**3)
+  assert.equal(h.MemorySwap,h.Memory)
+  assert.equal(h.PidsLimit,256)
+  assert.match(h.Tmpfs['/tmp'],/noexec,nosuid,nodev,size=2g/)
+  assert.ok(Config.Env.every(v=>/^(PATH|HOME|NODE_VERSION|YARN_VERSION|NODE_ENV)=/.test(v) ||
+    (role==='record' && v==='PLAYWRIGHT_BROWSERS_PATH=/opt/browsers')))
+  assert.equal(Config.Labels['app.itsademo.role'],role)
+}
+
+test('cancelling an offline Forma recording after browser launch removes the container',async()=>{
+  const folder=await mkdtemp(join(tmpdir(),'itsademo-browser-'))
+  const container=await createRecorder(await recordImage())
+  try {
+    await limits(container,'record')
+    const controller=new AbortController()
+    const request={port:4175,revision:forma('http://127.0.0.1:4175').id}
+    const scenes=[]
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])
+    await assert.rejects(container.run(folder,request,signal,scene=>{
+      scenes.push(scene)
+      if (scene===1) controller.abort()
+    }),{name:'AbortError'})
+    assert.deepEqual(scenes,[0,1])
+    await removed(container.id)
+  } finally {
+    await container.remove()
+    await rm(folder,{recursive:true,force:true})
+  }
+})
+
 test('isolated video inspection runs with enforced Docker limits and no mounts',async()=>{
   const container=await createContainer(await renderImage())
   const folder=await mkdtemp(join(tmpdir(),'itsademo-check-'))
   try {
-    const {Config,Mounts,HostConfig:h}=await inspect(container.id)
-    assert.equal(Config.User,'1000:1000')
-    assert.deepEqual(Mounts,[])
-    assert.equal(h.NetworkMode,'none')
-    assert.equal(h.ReadonlyRootfs,true)
-    assert.equal(h.Privileged,false)
-    assert.ok(h.AutoRemove && h.Init)
-    assert.deepEqual(h.CapDrop,['ALL'])
-    assert.ok(h.SecurityOpt.includes('no-new-privileges'))
-    assert.equal(h.LogConfig.Type,'none')
-    assert.equal(h.NanoCpus,2_000_000_000)
-    assert.equal(h.Memory,3*1024**3)
-    assert.equal(h.MemorySwap,h.Memory)
-    assert.equal(h.PidsLimit,256)
-    assert.match(h.Tmpfs['/tmp'],/noexec,nosuid,nodev,size=2g/)
-    assert.ok(Config.Env.every(v=>/^(PATH|HOME|NODE_VERSION|YARN_VERSION|NODE_ENV)=/.test(v)))
+    await limits(container,'render')
     await copyFile('web/public/showcase.mp4',join(folder,'source.mp4'))
     const details=await container.run(folder,'probe',AbortSignal.timeout(30000))
     assert.equal(details.width,1440)

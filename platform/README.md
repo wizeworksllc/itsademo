@@ -73,13 +73,13 @@ To test an independently started renderer, set `ITSADEMO_RENDER_TOKEN` to the sa
 With Docker Desktop in Linux container mode and the [local infrastructure](#try-the-local-preview) running, use these commands from the repository root. Stop the existing port 4175 preview first if it is already running.
 
 ```sh
-npm run build:render --prefix platform
+npm run build:docker --prefix platform
 npm run dev:docker --prefix platform
 ```
 
 For an independently started worker, start the API with the external worker token as described above. Use `npm run render-worker --prefix platform -- --docker-render` in the worker environment. For either mode the worker needs access to the local Docker engine. Rebuild the [image](Render.Dockerfile) and restart the worker after changing rendering code. The worker resolves `itsademo-render:preview` to a local image ID at startup. A missing image or failed container stops that operation. The normal `npm run dev --prefix platform` command keeps the original host renderer.
 
-Each probe, preview and assembly export gets a fresh [container](docker-render.mjs). The host worker handles authorization, downloads and uploads. It [streams](render-io.mjs) the selected inputs through standard input and checks the result length and SHA-256 before using the returned video. Docker receives no job token, database or storage credentials, host directory mount or Docker socket inside the container. The application server and recording browsers still run outside these containers.
+Each probe, preview and assembly export gets a fresh [container](docker-render.mjs). The host worker handles authorization, downloads and uploads. It [streams](render-io.mjs) the selected inputs through standard input and checks the result length and SHA-256 before using the returned video. Docker receives no job token, database or storage credentials, host directory mount or Docker socket inside the container. The application server stays on the host. The same limits apply to [managed Forma recordings](#offline-forma-recordings).
 
 | Per-container setting | Local value |
 | --- | --- |
@@ -92,6 +92,14 @@ Each probe, preview and assembly export gets a fresh [container](docker-render.m
 Leave space on the host for its private staging directory as well. The worker downloads full originals even for short trims. Large inputs can exhaust scratch space before reaching the 1 GiB output limit. Docker removes containers when they exit. The worker explicitly removes its own container on cancellation. If the host shuts down abruptly, check for abandoned staging directories and inspect `docker ps -a --filter label=app.itsademo.role=render` before cleanup.
 
 The API and supervising workers share a trusted development machine. The external worker currently accepts loopback HTTP only. Azure hosting still needs independent identities, authenticated service networking and cleanup after host loss.
+
+### Offline Forma recordings
+
+`npm run dev:docker --prefix platform` enables both `--docker-record` and `--docker-render`. To isolate just the browser, run `npm run build:record --prefix platform` followed by `npm run dev --prefix platform -- --docker-record`. Rebuild the [recorder image](Record.Dockerfile) and restart the preview when the sample or recorder changes. The API resolves `itsademo-record:preview` to an image ID at startup. If Docker recording fails, the job stops without opening a host browser.
+
+Choose **Cloud runner** on the Forma sample. The host validates the claim and sends only the original port, title, example, presentation options, revision hash and any verified kit to a fresh [recorder](record.mjs). It reconstructs the script and checks the revision before launching Chromium. The page and two Inter fonts load from the container's own loopback interface. Matching the port keeps the script hash identical across the editor, browser and final report. The recording has a two-minute limit. Cancellation removes the container. Inspect leftovers after a crash with `docker ps -a --filter label=app.itsademo.role=record`.
+
+**Use only with the bundled Forma page.** Docker Desktop blocks the user namespaces Chromium needs for its inner sandbox under these limits. This preview relies on the offline container boundary and Playwright's default headless launch. Before allowing external sites, require browser sandbox support and enforce outbound destination restrictions outside the browser. Custom projects still require a paired CLI and approval. The preview remains on this computer.
 
 ### Record a custom Studio project
 
@@ -180,7 +188,8 @@ With the Compose services running, use `npm run test:azurite --prefix platform`.
 | [Assembly service](assembly-service.mjs) | Resolve private sources, check plan versions and queue immutable exports |
 | [Render broker](render-broker.mjs) and [worker](render-worker.mjs) | Lease exports separately from browser recordings, inspect video, stream previews and submit verified results |
 | [Runner](runner.mjs) | Poll outbound over HTTP, check the exact permitted draft and hash, report progress, stop on cancellation and submit the result |
-| [Recording adapter](../web/local-takes.mjs) | Run the existing recording worker in temporary storage. Keep preview jobs out of the Studio library |
+| [Offline recorder](record.mjs) | Verify the sample and run Chromium in a temporary container with bundled assets |
+| [Recording adapter](../web/local-takes.mjs) | Run local and paired takes in temporary storage. Keep preview jobs out of the Studio library |
 
 The API owns the job lifecycle. The browser can disappear at any time after submission. The API and agents must stay available to finish an active job. Preview state lives in PostgreSQL. The last 40 jobs are displayed.
 
@@ -238,7 +247,7 @@ The API checks report shape, expected script and step identities, successful ste
 
 ## Checks
 
-Run `npm run test:docker --prefix platform` with the Compose services running to build the image, inspect the applied limits, cancel a running container and exercise both independently started and API-managed workers. The checks use disposable test databases and Azurite containers. They verify branded and multi-recording exports, previews, browser closure, retry and cancellation.
+Run `npm run test:docker --prefix platform` with the Compose services running to build both images, inspect the applied limits and exercise independently started and API-managed workers. The suite cancels a browser during its second scene and stops a separate export in progress. The checks use disposable test databases and Azurite containers. They verify branded and multi-recording exports, previews, browser closure, retry and cancellation.
 
 Run `npm test` from the root for CLI tests only. Run `npm run test:platform` with the Compose services running for platform integration tests. These also exercise concurrent project edits, simultaneous first visits, deduplicated submissions and independent queue consumers.
 

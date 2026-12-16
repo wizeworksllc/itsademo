@@ -1,14 +1,15 @@
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { open,copyFile,mkdir,mkdtemp,writeFile,rm } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { homedir,tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hashFile } from '../src/evidence.js'
 import { matchesTake } from '../web/public/evidence.mjs'
 import { customRevision,recordingOptions,stepsComplete } from './custom.mjs'
 import { createHash } from 'node:crypto'
 import { runScriptedTake,artwork } from '../web/local-takes.mjs'
-import { forma } from './forma.mjs'
+import { forma,presentation } from './forma.mjs'
+import { createRecorder } from './docker-render.mjs'
 
 // The managed preview remains limited to the independently rebuilt sample.
 export function accept(job,origin,agent) {
@@ -83,7 +84,29 @@ async function saveLocal(folder,job,report,file,signal) {
   }
 }
 
-export async function listen({origin,token,agent,log=()=>{},approveTake,
+// The browser receives only sample parameters and verified artwork. The host
+// retains the job lease, runner credential and workspace upload connection.
+export function sampleRequest(origin,job,accepted) {
+  if (job.project!=='forma' || job.target!=='managed') throw Error('Expected managed Forma.')
+  return {port:Number(new URL(origin).port),revision:job.revision,name:job.draft.name,
+    example:job.draft.scenes[1].steps[2].input,style:presentation(job.draft),
+    kit:job.draft.brand?accepted.brand:undefined}
+}
+
+async function runSample(image,request,signal,update,complete) {
+  const dir=await mkdtemp(join(tmpdir(),'itsademo-record-'))
+  try {
+    const deadline=AbortSignal.any([signal,AbortSignal.timeout(120000)])
+    deadline.throwIfAborted()
+    const container=await createRecorder(image)
+    const report=await container.run(dir,request,deadline,scene=>update('recording',scene))
+    if (report.scenario?.sha256!==request.revision || report.settings?.profile!==false)
+      throw Error('Unexpected sample evidence.')
+    await complete(report,join(dir,'movie.mp4'))
+  } finally {await rm(dir,{recursive:true,force:true})}
+}
+
+export async function listen({origin,token,agent,recorder,log=()=>{},approveTake,
   folder=join(homedir(),'.itsademo','recordings')},shutdown) {
   async function call(path,body={},lease,headers={},signal=shutdown) {
     const binary=Buffer.isBuffer(body)
@@ -141,7 +164,7 @@ export async function listen({origin,token,agent,log=()=>{},approveTake,
         heartbeat=setInterval(renew,650)
       }
       log(custom?'Recording the approved Studio project.':'Recording the Forma walkthrough in a fresh browser.')
-      await runScriptedTake(draft,signal,update,async(report,file)=>{
+      const complete=async(report,file)=>{
         clearInterval(heartbeat)
         await pending
         signal.throwIfAborted()
@@ -165,7 +188,11 @@ export async function listen({origin,token,agent,log=()=>{},approveTake,
         heartbeat=setInterval(renew,2500)
         await uploadRecording((action,body,headers)=>call(path+action,body,job.lease,headers,signal),report,file,signal)
         log('Recording ready for review.')
-      },custom?(job.profile?'device-profile':'device'):'start')
+      }
+      if (recorder) {
+        if (!agent.previewPool) throw Error('Only managed samples can use a recording container.')
+        await runSample(recorder,sampleRequest(origin,job,draft),signal,update,complete)
+      } else await runScriptedTake(draft,signal,update,complete,custom?(job.profile?'device-profile':'device'):'start')
     } catch {
       clearInterval(heartbeat)
       await pending

@@ -88,7 +88,7 @@ export async function receive(stream,dir,kind) {
   const report=message.data
   if (kind==='probe') check(!report.output)
   else {
-    check(report.kind==='assembly' && report.status==='complete' && report.output)
+    check(report.kind===(kind==='record'?'run':'assembly') && report.status==='complete' && report.output)
     const path=join(dir,'movie.mp4')
     await message.save(path,report.output.bytes)
     check(await hashFile(path)===report.output.sha256)

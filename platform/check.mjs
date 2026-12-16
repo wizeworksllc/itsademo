@@ -23,7 +23,8 @@ if (storage.ITSADEMO_MEDIA_BACKEND==='azurite') {
 }
 const isolated=await fixture()
 const dockerRender=process.argv.includes('--docker-render')
-const server=await start({database:isolated.config,port:0,folder,storage,dockerRender})
+const dockerRecord=process.argv.includes('--docker-record')
+const server=await start({database:isolated.config,port:0,folder,storage,dockerRender,dockerRecord})
 const {origin}=server
 const errors=[]
 let browser,runner
@@ -214,7 +215,8 @@ try {
   assert.equal(await tablet.locator('article').count(),3)
   await verify(tablet)
   const after=await (await post(tablet,'workspace')).json()
-  assert.deepEqual(after.jobs.map(j=>[j.runner,j.state]),[[link.id,'completed'],[link.id,'cancelled'],['managed-1','completed']])
+  assert.deepEqual(after.jobs.map(j=>[j.runner,j.state]),[[link.id,'completed'],[link.id,'cancelled'],
+    [dockerRecord?'managed-docker-1':'managed-1','completed']])
   await tablet.click('#devices')
   await tablet.click('#device-list button')
   await tablet.click('#approve')

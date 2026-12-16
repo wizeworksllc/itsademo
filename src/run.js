@@ -383,7 +383,7 @@ async function take(spec, output, options, log, outcomes) {
         return route.continue();
       });
     } else {
-      browser = await launch(options.browser, options.headed);
+      browser = options.launchBrowser ? await options.launchBrowser() : await launch(options.browser, options.headed);
       context = await browser.newContext(settings);
     }
     context.setDefaultTimeout(spec.timeout);

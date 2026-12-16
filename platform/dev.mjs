@@ -18,7 +18,7 @@ import { assemblyService } from './assembly-service.mjs'
 import { mediaStore } from './media.mjs'
 import { brandService } from './brands.mjs'
 import { prepare } from '../web/local-takes.mjs'
-import { renderImage } from './docker-render.mjs'
+import { renderImage,recordImage } from './docker-render.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
@@ -41,9 +41,6 @@ for (const name of ['inter-400','inter-500','inter-700','montserrat-700','montse
   assets.set('/'+name+'.woff2','../node_modules/@fontsource/'+family+'/files/'+family+'-latin-'+weight+'-normal.woff2')
 }
 const types={html:'text/html; charset=utf-8',mjs:'text/javascript',css:'text/css',png:'image/png',woff2:'font/woff2',mp4:'video/mp4'}
-const agents=[
-  {id:'managed-1',target:'managed',previewPool:true}
-]
 const token=()=>randomBytes(32).toString('hex')
 
 async function read(req,binary,bodyLimit=4096) {
@@ -65,10 +62,12 @@ async function read(req,binary,bodyLimit=4096) {
   return bytes
 }
 
-export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,dockerRender=false,authOptions,storage={},database}={}) {
+export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,dockerRender=false,dockerRecord=false,authOptions,storage={},database}={}) {
   if (renderToken!==undefined && !/^[a-f0-9]{64}$/.test(renderToken)) throw Error('Expected a 32-byte hex render credential.')
   if (renderToken && dockerRender) throw Error('For an external renderer, select Docker on the worker itself.')
   const image=dockerRender?await renderImage():undefined
+  const recorder=dockerRecord?await recordImage():undefined
+  const agents=[{id:recorder?'managed-docker-1':'managed-1',target:'managed',previewPool:true}]
   await mkdir(folder,{recursive:true})
   const media=await mediaStore(folder,storage)
   if (!database) throw Error('A PostgreSQL database is required.')
@@ -324,14 +323,15 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
     if (renderToken) renderer('render-external',renderToken)
     else for (let i=0;i<renderWorkers;i++) renderer((image?'render-docker-':'render-')+(i+1),token())
     if (workers) for (const [key,agent] of credentials) {
-      const env={...process.env}
+      const env=recorder?Object.fromEntries(Object.entries(process.env).filter(([name])=>
+        /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE)$/i.test(name))):{...process.env}
       for (const key of Object.keys(env))
         if (/^(AZURE_|ITSADEMO_RENDER_|ITSADEMO_MEDIA_|IDENTITY_|MSI_|ITSADEMO_DATABASE_|DATABASE_URL|PG)/i.test(key)) delete env[key]
       for (const key of ['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','RESEND_API_KEY','ITSADEMO_MAIL_FROM','BETTER_AUTH_SECRET'])
         delete env[key]
       const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[],env})
       children.push(child)
-      child.send({origin,token:key,agent})
+      child.send({origin,token:key,agent,recorder})
     }
     return {origin,close}
   } catch (error) {await close();throw error}
@@ -340,7 +340,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
 if (process.argv[1]===fileURLToPath(import.meta.url)) {
   const app=await start({authOptions:providers(process.env),storage:{ITSADEMO_MEDIA_BACKEND:'azurite',...process.env},
     database:await databaseConfig(process.env),renderToken:process.env.ITSADEMO_RENDER_TOKEN,
-    dockerRender:process.argv.includes('--docker-render')})
+    dockerRender:process.argv.includes('--docker-render'),dockerRecord:process.argv.includes('--docker-record')})
   console.log('ItsaDemo! runner preview   '+app.origin)
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,app.close)
 }

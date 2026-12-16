@@ -2,10 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { mkdtempSync,rmSync,writeFileSync } from 'node:fs'
+import { mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { queue,leaseMs,fixtureRevision,sha,blockSize } from './jobs.mjs'
-import { accept,uploadRecording } from './runner.mjs'
+import { accept,sampleRequest,uploadRecording } from './runner.mjs'
+import { sampleFiles } from './record.mjs'
+import { forma,presentation } from './forma.mjs'
+import { starter } from '../web/public/brand-kit.mjs'
+import { artwork } from '../web/scripted-take.mjs'
 import { localMedia,mediaStore,blobMedia,objectKey } from './media.mjs'
 import { fixture } from './fixtures.mjs'
 import { pool,migrate } from './database.mjs'
@@ -38,6 +42,24 @@ async function setup(t,media,clock=Date.now) {
   await jobs.publish('a',revision)
   return jobs
 }
+
+test('offline Forma accepts only the pinned sample and matching artwork',()=>{
+  const logo='data:image/png;base64,'+readFileSync(new URL('../images/logo-full.png',import.meta.url),'base64')
+  const {kit,id}=artwork({...starter,logo})
+  const style={...starter,brand:{name:kit.name,id}}
+  const sample=forma(origin,'Story','Summer',style)
+  const claim={protocol:2,kind:'record',project:'forma',target:'managed',device:null,profile:false,
+    workspace:randomUUID(),id:randomUUID(),lease:randomUUID(),revision:sample.id,draft:sample.draft,kit}
+  const accepted=accept(claim,origin,{...agent,previewPool:true})
+  const request=sampleRequest(origin,claim,accepted)
+  assert.deepEqual(request,{port:4175,name:'Story',example:'Summer',revision:sample.id,style:presentation(style),kit})
+  assert.deepEqual(sampleFiles(request).at(-1),['demo.json',sample.script])
+  for (const change of [{port:80},{port:4176},{port:'4175'},{kit:null},{kit:{...kit,accent:'#000000'}},
+    {revision:'0'.repeat(64)},{example:'Other'},{style:{...style,zoom:false}}])
+    assert.throws(()=>sampleFiles({...request,...change}))
+  for (const change of [{project:'studio'},{target:'device'}])
+    assert.throws(()=>sampleRequest(origin,{...claim,...change},accepted))
+})
 
 test('one request, immutable revision, atomic claim and strict workspace boundaries',async t=>{
   const jobs=await setup(t)
