@@ -1,14 +1,13 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { runScriptedTake } from '../web/local-takes.mjs'
-import { sample,toScenario } from '../web/public/model.mjs'
-import { createHash } from 'node:crypto'
+import { forma } from './forma.mjs'
 
 // The local preview only accepts the exact, built-in Forma revision. A real
 // managed runner requires isolated execution and a separate network policy.
 export function accept(job,origin,agent) {
-  const draft=sample(origin)
-  const hash=createHash('sha256').update(JSON.stringify(toScenario(draft),null,2)+'\n').digest('hex')
-  if (job.protocol!==1 || job.kind!=='record' || job.project!=='forma' || job.workspace!==agent.workspace ||
+  const {draft,id:hash}=forma(origin,job.draft?.name,job.draft?.scenes?.[1]?.steps?.[2]?.input)
+  const scope=agent.previewPool?/^[a-f0-9-]{36}$/.test(job.workspace):job.workspace===agent.workspace
+  if (job.protocol!==1 || job.kind!=='record' || job.project!=='forma' || !scope ||
       job.target!==agent.target || job.device!==(agent.target==='device'?agent.id:null) ||
       job.revision!==hash || JSON.stringify(job.draft)!==JSON.stringify(draft))
     throw Error('Unsupported recording request.')

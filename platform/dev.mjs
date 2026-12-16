@@ -7,6 +7,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadScenario } from '../src/scenario.js'
 import { queue,fixtureRevision,requireThat,maxMovie } from './jobs.mjs'
+import { accounts } from './auth.mjs'
+import { workspaces } from './workspaces.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
@@ -19,10 +21,9 @@ for (const name of ['inter-400','inter-500','inter-700','montserrat-700','montse
   assets.set('/'+name+'.woff2','../node_modules/@fontsource/'+family+'/files/'+family+'-latin-'+weight+'-normal.woff2')
 }
 const types={html:'text/html; charset=utf-8',mjs:'text/javascript',css:'text/css',png:'image/png',woff2:'font/woff2'}
-const devUser={id:'preview-author',workspace:'sandbox',devices:['studio-pc']}
 const agents=[
-  {id:'managed-1',target:'managed',workspace:'sandbox'},
-  {id:'studio-pc',target:'device',workspace:'sandbox'}
+  {id:'managed-1',target:'managed',previewPool:true},
+  {id:'studio-pc',target:'device',previewPool:true}
 ]
 const token=()=>randomBytes(32).toString('hex')
 
@@ -51,10 +52,17 @@ async function read(req,binary) {
 export async function start({port=4175,folder=local,workers=true}={}) {
   await mkdir(folder,{recursive:true})
   const jobs=queue(join(folder,'preview.sqlite'))
-  const authorToken=token()
   const credentials=new Map(agents.map(agent=>[token(),{...agent,lastSeen:0}]))
   const children=[]
-  let origin,revision
+  let origin,identity,library
+  async function validate(revision) {
+    const temp=await mkdtemp(join(folder,'validate-'))
+    try {
+      const script=join(temp,'demo.json')
+      await writeFile(script,revision.script)
+      await loadScenario(script)
+    } finally {await rm(temp,{recursive:true,force:true})}
+  }
   const server=createServer(async(req,res)=>{
     const path=req.url
     function reply(data,status=200,type='application/json') {
@@ -64,12 +72,20 @@ export async function start({port=4175,folder=local,workers=true}={}) {
       res.end(Buffer.isBuffer(data)?data:JSON.stringify(data))
     }
     try {
-      requireThat(origin && revision && 'http://'+req.headers.host===origin,403)
+      requireThat(origin && library && 'http://'+req.headers.host===origin,403)
       if (req.method==='GET' && assets.has(path)) {
         const file=assets.get(path)
         return reply(await readFile(new URL(file,import.meta.url)),200,types[file.split('.').at(-1)])
       }
       requireThat(req.method==='POST',405)
+      if (path.startsWith('/api/auth/')) {
+        requireThat(req.headers.origin===origin && req.headers['content-type']==='application/json',403)
+        requireThat(['/api/auth/sign-up/email','/api/auth/sign-in/email','/api/auth/sign-out'].includes(path),404)
+        requireThat(Number(req.headers['content-length'])<=16384,413)
+        req.headers['x-itsademo-peer']=req.socket.remoteAddress
+        res.setHeader('Cache-Control','no-store')
+        return await identity.handle(req,res)
+      }
       const auth=req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
       if (path.startsWith('/v1/runner/')) {
         const agent=credentials.get(auth)
@@ -77,60 +93,72 @@ export async function start({port=4175,folder=local,workers=true}={}) {
         agent.lastSeen=Date.now()
         if (path==='/v1/runner/claim') {
           await read(req,false)
-          return reply(jobs.claim(agent))
+          const workspace=jobs.nextWorkspace(agent)
+          if (!workspace) return reply(null)
+          const claimed=jobs.claim({...agent,workspace})
+          if (claimed) agent.workspace=workspace
+          return reply(claimed)
         }
         const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|finish)$/.exec(path)
         requireThat(route,404)
+        requireThat(agent.workspace,409)
         const [,id,action]=route,lease=req.headers['x-job-lease']
         const body=await read(req,action==='finish')
         if (action==='finish') return reply(await jobs.finish(agent,id,lease,body.report,body.movie))
         return reply(jobs.progress(agent,id,lease,body))
       }
-      // Loopback preview only. Never enable the dev session issuer in a hosted service.
       requireThat(req.headers.origin===origin && req.headers['x-itsademo']==='preview' &&
         (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site']==='same-origin'),403)
       const body=await read(req,false)
-      if (path==='/v1/dev-session') return reply({token:authorToken})
-      requireThat(auth===authorToken,401)
-      const user=devUser
+      const account=await identity.user(req)
+      requireThat(account,401,'Sign in to continue.')
+      const workspace=req.headers['x-workspace'],project=req.headers['x-project']
+      if (path!=='/v1/workspace') requireThat(workspace && project,400,'Choose a workspace and project.')
+      const scope=library.resolve(account,workspace,project)
+      const {spaces,projects,active,selected,revision}=scope
+      const user={id:account.id,workspace:active.id,project:selected.id,devices:['studio-pc']}
+      if (path==='/v1/workspaces/create') return reply(library.create(user.id,body.name),201)
+      if (path==='/v1/projects/create' || path==='/v1/projects/update')
+        return reply(library.write(scope,body,path.endsWith('/update')))
       if (path==='/v1/workspace') {
         const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
-        return reply({name:'Preview workspace',project:revision.draft.name,revision:revision.id,
-          scenes:revision.draft.scenes.map(s=>s.name),runners,jobs:jobs.list(user.workspace)})
+        return reply({account,spaces,projects,active,selected,revision:revision.id,
+          scenes:revision.draft.scenes.map(s=>s.name),runners,jobs:jobs.list(user.workspace,user.project)})
       }
       if (path==='/v1/jobs') {
-        requireThat(body.revision===revision.id && Object.keys(body).every(k=>['target','device','revision','request'].includes(k)))
+        requireThat(Object.keys(body).every(k=>['target','device','revision','request'].includes(k)))
+        requireThat(body.revision===revision.id,409,'This project changed. Review the new version first.')
+        await validate(revision)
+        requireThat(library.resolve(account,workspace,project).revision.id===revision.id,409)
+        jobs.publish(user.workspace,revision)
         return reply(jobs.submit(user,body),202)
       }
       const route=/^\/v1\/jobs\/([a-f0-9-]{36})\/(status|cancel|movie|report)$/.exec(path)
       requireThat(route,404)
       const [,id,action]=route
+      requireThat(jobs.inProject(user.workspace,user.project,id),404,'Recording unavailable.')
       if (action==='cancel') return reply(jobs.cancel(user,id))
       if (action==='status') return reply(jobs.get(user.workspace,id))
       return reply(jobs.artifact(user.workspace,id,action),200,action==='movie'?'video/mp4':'application/json')
     } catch (error) {
       const status=error.status || (error instanceof SyntaxError?400:500)
-      if (!res.destroyed) reply({error:error.status?error.message:'Unable to process this request.'},status)
+      if (!res.destroyed && !res.headersSent) reply({error:error.status?error.message:'Unable to process this request.'},status)
     }
   })
   async function close() {
     for (const child of children) if (child.connected) child.disconnect()
     await new Promise(resolve=>server.close(resolve))
+    identity?.close()
+    library?.close()
     jobs.close()
   }
   try {
     server.listen(port,'127.0.0.1')
     await once(server,'listening')
     origin='http://127.0.0.1:'+server.address().port
-    const candidate=fixtureRevision(origin)
-    const temp=await mkdtemp(join(folder,'validate-'))
-    try {
-      const script=join(temp,'demo.json')
-      await writeFile(script,candidate.script)
-      await loadScenario(script)
-    } finally {await rm(temp,{recursive:true,force:true})}
-    jobs.publish(devUser.workspace,candidate)
-    revision=candidate
+    await validate(fixtureRevision(origin))
+    identity=await accounts(origin,folder)
+    library=workspaces(join(folder,'preview.sqlite'),origin)
     if (workers) for (const [key,agent] of credentials) {
       const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[]})
       children.push(child)

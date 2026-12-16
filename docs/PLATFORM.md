@@ -6,7 +6,7 @@ The website, Studio and review player belong on the web. A managed recording mus
 
 The assistant stays with the author. The hosted MCP service can guide and compile drafts. It has no authority to run a draft, publish a video or retrieve a browser session. A future authenticated integration needs explicit workspace grants and an author-reviewed action plan. The recording platform itself needs no model calls.
 
-The [runner preview](../platform/README.md) implements a local demonstration of the job protocol. The following services and deployment choices are proposed. No public endpoint, identity provider, cloud account or pricing plan has been configured.
+The [platform preview](../platform/README.md) implements Better Auth, owner workspaces, persistent Forma projects and the job protocol locally. No public endpoint, external login provider, cloud account or pricing plan has been configured.
 
 ## Service layout
 
@@ -42,7 +42,7 @@ Keep the API responsible for identity, authorization, revisions, jobs, artifact 
 
 ## Identity and workspace access
 
-Use a hosted identity provider for sign-in. Map the provider's stable issuer and subject to a user. Let new users start with a personal workspace. Separate viewer, editor, runner, publisher and administrator permissions so creating a draft grants no automatic right to connect a device, execute side effects or publish footage. A workspace selector conveys the requested scope. The API resolves membership and verifies every referenced object belongs to it.
+Use Better Auth for sign-in and sessions. The application maps its stable user ID to workspace memberships. New accounts start with a personal workspace. Before inviting teams, separate viewer, editor, runner, publisher and administrator permissions so creating a draft grants no automatic right to connect a device, execute side effects or publish footage. A workspace selector conveys the requested scope. The API resolves membership and verifies every referenced object belongs to it.
 
 The CLI pairs through a browser confirmation showing device name, workspace and requested capabilities. The CLI holds its device credential in the operating system's credential store, connects outbound and can be revoked. Revocation stops new claims and invalidates outstanding access. Recording from mobile through a paired device requires that agent online. Keep independent CLI recording usable offline.
 
@@ -60,7 +60,7 @@ Recording a web application from a phone means controlling a browser running els
 ## Delivery sequence
 
 1. **Job protocol preview, implemented locally.** Exercise both destinations, browser reconnection, cancellation, evidence and failure handling on the built-in sample.
-2. **Accounts and projects.** Replace the development session issuer with authenticated workspace access, a persistent project API and immutable revisions. Test with two users and two workspaces before connecting user projects.
+2. **Accounts and projects, implemented for the local sample.** Better Auth replaces the development credential. Owner workspaces and versioned projects persist across restarts. Recording pins an immutable scenario revision. General Studio projects, account recovery, email verification, invitations and team permissions remain open.
 3. **Private media and device pairing.** Move media out of the preview database. Verify resumable transfers, expiration, revocation and device-only storage. Pair an actual CLI without opening an inbound desktop port.
 4. **Managed runner pilot.** Run the same sample in an isolated cloud environment. Verify disposal, network restrictions, cancellation and artifact cleanup. Then test approved external targets and supervised authentication. Deployment remains a separate decision.
 5. **Hosted Studio integration.** Use the project and job APIs from Studio. Migrate local projects through explicit imports, reconcile versions and preserve existing local backups. Test a real phone on a separate network, including screen lock, network loss, account switching and a completed download with the desktop off.

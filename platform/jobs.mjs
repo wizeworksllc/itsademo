@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { createHash,randomUUID } from 'node:crypto'
 import { matchesTake } from '../web/public/evidence.mjs'
-import { sample,toScenario } from '../web/public/model.mjs'
+export { forma as fixtureRevision } from './forma.mjs'
 
 export const sha=bytes=>createHash('sha256').update(bytes).digest('hex')
 export const leaseMs=15000
@@ -12,13 +12,8 @@ const view='id,revision,target,device,state,scene,created,updated,expires,runner
 export function requireThat(condition,code=400,message='Invalid request.') {
   if (!condition) throw Object.assign(Error(message),{status:code})
 }
-export function fixtureRevision(origin) {
-  const draft=sample(origin)
-  const script=JSON.stringify(toScenario(draft),null,2)+'\n'
-  return {id:sha(script),project:'forma',draft,script}
-}
 
-// The preview pins a workspace and principal at the HTTP boundary. All reads
+// The API resolves membership and principal at the HTTP boundary. All reads
 // and writes are scoped again here, including claims and media retrieval.
 export function queue(path,now=Date.now) {
   const db=new DatabaseSync(path)
@@ -38,6 +33,8 @@ export function queue(path,now=Date.now) {
     );
     CREATE INDEX IF NOT EXISTS pending ON jobs(workspace,target,state,created);
     CREATE UNIQUE INDEX IF NOT EXISTS running ON jobs(workspace,runner) WHERE lease IS NOT NULL;`)
+  if (!db.prepare('PRAGMA table_info(jobs)').all().some(c=>c.name==='project_id'))
+    db.exec('ALTER TABLE jobs ADD COLUMN project_id TEXT')
   function expire() {
     // Execution may already have changed an external system. Never requeue.
     db.prepare("UPDATE jobs SET state='interrupted',updated=?,lease=NULL,expires=NULL WHERE expires<=?").run(now(),now())
@@ -68,18 +65,30 @@ export function queue(path,now=Date.now) {
         typeof revision==='string' && (target==='managed' && device===null ||
           target==='device' && typeof device==='string' && user.devices.includes(device)))
       requireThat(db.prepare('SELECT 1 FROM revisions WHERE workspace=? AND id=?').get(workspace,revision),404,'Unknown revision.')
-      db.prepare(`INSERT INTO jobs(id,workspace,author,request,revision,target,device,state,created,updated)
-        VALUES(?,?,?,?,?,?,?,'queued',?,?) ON CONFLICT(workspace,author,request) DO NOTHING`)
-        .run(randomUUID(),workspace,author,request,revision,target,device,now(),now())
-      const job=db.prepare('SELECT id,revision,target,device FROM jobs WHERE workspace=? AND author=? AND request=?').get(workspace,author,request)
-      requireThat(job.revision===revision && job.target===target && job.device===device,409,'Request already used for another recording.')
+      const project=user.project??null
+      db.prepare(`INSERT INTO jobs(id,workspace,author,request,revision,target,device,state,created,updated,project_id)
+        VALUES(?,?,?,?,?,?,?,'queued',?,?,?) ON CONFLICT(workspace,author,request) DO NOTHING`)
+        .run(randomUUID(),workspace,author,request,revision,target,device,now(),now(),project)
+      const job=db.prepare('SELECT id,revision,target,device,project_id FROM jobs WHERE workspace=? AND author=? AND request=?').get(workspace,author,request)
+      requireThat(job.project_id===project && job.revision===revision && job.target===target && job.device===device,409,'Request already used for another recording.')
       return get(workspace,job.id)
     },
-    list(workspace) {
+    list(workspace,project=null) {
       expire()
+      if (project) return db.prepare('SELECT '+view+' FROM jobs WHERE workspace=? AND project_id=? ORDER BY created DESC,rowid DESC LIMIT 40').all(workspace,project)
       return db.prepare('SELECT '+view+' FROM jobs WHERE workspace=? ORDER BY created DESC,rowid DESC LIMIT 40').all(workspace)
     },
+    // Only preview workers share capacity. Legacy anonymous jobs are never claimed.
+    nextWorkspace(agent) {
+      expire()
+      if (db.prepare('SELECT 1 FROM jobs WHERE runner=? AND lease IS NOT NULL').get(agent.id)) return null
+      return db.prepare(`SELECT workspace FROM jobs WHERE target=? AND (device IS NULL OR device=?)
+        AND project_id IS NOT NULL AND state='queued' ORDER BY created,rowid LIMIT 1`).get(agent.target,agent.id)?.workspace
+    },
     get,
+    inProject(workspace,project,id) {
+      return !!db.prepare('SELECT 1 FROM jobs WHERE workspace=? AND project_id=? AND id=?').get(workspace,project,id)
+    },
     cancel(user,id) {
       const job=get(user.workspace,id)
       if (!terminal.includes(job.state)) {

@@ -13,7 +13,7 @@ export function step(action, value = '', by = 'button', input = '') {
   return { action, by, value, input, duration: 1400 }
 }
 
-export function sample(origin) {
+export function sample(origin,example='Brand refresh') {
   return {
     name: 'Create a project', url: origin + '/forma.html',
     embedded: false, zoom: true, voice: false, captions: false, highlights: true,
@@ -23,11 +23,11 @@ export function sample(origin) {
       ] },
       { name: 'Name the project', line: 'Choose New project and enter a name.', steps: [
         step('click', 'New project'), step('focus', 'Project name', 'label'),
-        step('type', 'Project name', 'label', 'Brand refresh'), step('pause')
+        step('type', 'Project name', 'label', example), step('pause')
       ] },
       { name: 'Save and verify', line: 'Create the project and check that it appears in the gallery.', steps: [
-        step('wide'), step('click', 'Create project'), step('assert', 'Brand refresh', 'heading'),
-        step('highlight', 'Brand refresh', 'heading'), step('pause')
+        step('wide'), step('click', 'Create project'), step('assert', example, 'heading'),
+        step('highlight', example, 'heading'), step('pause')
       ] }
     ]
   }

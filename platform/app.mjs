@@ -1,16 +1,84 @@
 import '/ui.mjs'
 
 const $=id=>document.getElementById(id)
-const form=document.querySelector('form'),dialog=document.querySelector('dialog'),player=document.querySelector('video')
+const form=$('recording'),dialog=$('review'),player=document.querySelector('video')
 const status={queued:'Queued',preparing:'Starting',recording:'Recording',rendering:'Rendering',uploading:'Checking video',
   completed:'Ready',failed:'Failed',interrupted:'Interrupted',cancelling:'Stopping',cancelled:'Cancelled'}
 const finished=['completed','failed','interrupted','cancelled']
-let session,workspace,busy=false,refreshId=0,previous
+let workspace,busy=false,refreshId=0,previous,signup=false,signedIn=false
+let space=sessionStorage.getItem('space'),project=sessionStorage.getItem('project')
+const changes=new BroadcastChannel('itsademo-platform')
+changes.onmessage=()=>location.reload()
+function select(spaceId,projectId) {
+  space=spaceId
+  project=projectId
+  for (const [key,value] of Object.entries({space,project}))
+    if (value) sessionStorage.setItem(key,value)
+    else sessionStorage.removeItem(key)
+}
+function signIn() {
+  ++refreshId
+  select(null,null)
+  signedIn=false
+  workspace=previous=null
+  dialog.close()
+  $('editor').close()
+  $('list').replaceChildren()
+  $('dashboard').hidden=$('account').hidden=true
+  $('access').hidden=$('visitor').hidden=false
+  $('password').value=''
+}
+async function authenticate(path,body={}) {
+  const res=await fetch('/api/auth/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  if (!res.ok) {
+    const message=(await res.json().catch(()=>null))?.message
+    throw Error(res.status===429?'Too many attempts. Please wait a minute.':message || 'Unable to sign in. Check your details.')
+  }
+}
+$('toggle').onclick=()=>{
+  signup=!signup
+  $('access-title').textContent=signup?'Create your account':'Welcome back'
+  $('intro').textContent=signup?'Start with a private workspace on this computer.':'Sign in to your ItsaDemo! workspace.'
+  $('prompt').textContent=signup?'Already a member?':'New to ItsaDemo?'
+  $('toggle').textContent=signup?'Sign in':'Create account'
+  $('enter').textContent=signup?'Create account':'Sign in'
+  $('minimum').hidden=$('name-row').hidden=!signup
+  $('person').required=signup
+  $('password').autocomplete=signup?'new-password':'current-password'
+  $('password').minLength=signup?12:1
+  $('login-error').hidden=true
+}
+$('login').onsubmit=async event=>{
+  event.preventDefault()
+  $('enter').disabled=$('toggle').disabled=true
+  $('login-error').hidden=true
+  try {
+    const payload={email:$('email').value.trim(),password:$('password').value}
+    if (signup) {
+      payload.name=$('person').value.trim()
+      if (!payload.name) throw Error('Enter your name.')
+    }
+    await authenticate(signup?'sign-up/email':'sign-in/email',payload)
+    $('login').reset()
+    changes.postMessage('session')
+    await refresh()
+  } catch (e) {
+    $('login-error').hidden=false
+    $('login-error').textContent=e.message
+  } finally {$('enter').disabled=$('toggle').disabled=false}
+}
+$('logout').onclick=async()=>{
+  try {
+    await authenticate('sign-out')
+    changes.postMessage('session')
+    location.reload()
+  } catch {error('Sign out failed. Check the connection and try again.')}
+}
 async function post(path,body={},file=false) {
   const res=await fetch('/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Itsademo':'preview',
-    ...(session?{Authorization:'Bearer '+session}:{})},body:JSON.stringify(body)})
-  if (res.status===401) session=null
-  if (!res.ok) throw Error((await res.json()).error || 'Request failed.')
+    ...(space?{'X-Workspace':space}:{}),...(project?{'X-Project':project}:{})},body:JSON.stringify(body)})
+  if (res.status===401) signIn()
+  if (!res.ok) throw Object.assign(Error((await res.json()).error || 'Request failed.'),{status:res.status})
   return file?res.blob():res.json()
 }
 function error(text='') {
@@ -77,12 +145,30 @@ dialog.onclose=()=>{
   player.load()
   $('download').removeAttribute('href')
 }
+function showProjects(next) {
+  $('access').hidden=$('visitor').hidden=true
+  $('dashboard').hidden=$('account').hidden=false
+  signedIn=true
+  select(next.active.id,next.selected.id)
+  $('identity').textContent=next.account.name
+  $('identity').title=next.account.email
+  $('project').textContent=next.selected.name
+  $('example').textContent='Creates “'+next.selected.example+'” in Forma.'
+  for (const [id,selected] of [['spaces',space],['projects',project]]) {
+    const menu=$(id)
+    if (menu.dataset.version!==JSON.stringify(next[id])) {
+      menu.dataset.version=JSON.stringify(next[id])
+      menu.replaceChildren(...next[id].map(item=>new Option(item.name,item.id)))
+    }
+    menu.value=selected
+  }
+}
 async function refresh() {
   const id=++refreshId
   try {
-    if (!session) session=(await post('dev-session')).token
     const next=await post('workspace')
     if (id!==refreshId) return
+    showProjects(next)
     if (!workspace || workspace.revision!==next.revision)
       $('scenes').replaceChildren(...next.scenes.map(s=>el('li',s)))
     workspace=next
@@ -98,13 +184,66 @@ async function refresh() {
     }
     if ($('error').textContent.startsWith('Reconnecting')) error()
     enable()
-  } catch {
+  } catch (e) {
     if (id!==refreshId) return
-    workspace=null
+    if (e.status===404 && space) {
+      select(null,null)
+      return refresh()
+    }
+    if (!signedIn) {
+      signIn()
+      $('login-error').hidden=false
+      $('login-error').textContent='Could not open the workspace. Reload and try again.'
+      return
+    }
     $('record').disabled=true
     error('Reconnecting to the preview. Existing recordings will stay in the queue.')
   }
 }
+async function switchTo(spaceId,projectId) {
+  select(spaceId,projectId)
+  workspace=previous=null
+  $('list').replaceChildren()
+  $('record').disabled=true
+  $('edit').disabled=$('new-space').disabled=$('new-project').disabled=true
+  await refresh()
+  $('edit').disabled=$('new-space').disabled=$('new-project').disabled=false
+}
+$('spaces').onchange=()=>switchTo($('spaces').value,null)
+$('projects').onchange=()=>switchTo(space,$('projects').value)
+function editor(kind) {
+  if (!workspace) return
+  const group=kind==='space',edit=kind==='edit'
+  const current=workspace.selected
+  $('edit-title').textContent=group?'New workspace':edit?'Edit project':'New Forma project'
+  $('title-label').textContent=group?'Workspace name':'Walkthrough title'
+  $('title').value=edit?current.name:''
+  $('example-row').hidden=group
+  $('value').required=!group
+  $('value').value=edit?current.example:'Brand refresh'
+  $('edit-error').hidden=true
+  $('editor').showModal()
+  $('title').focus()
+  $('details').onsubmit=async event=>{
+    event.preventDefault()
+    $('save').disabled=$('cancel-edit').disabled=true
+    try {
+      const name=$('title').value.trim()
+      const result=group?await post('workspaces/create',{name}):await post(edit?'projects/update':'projects/create',
+        {name,example:$('value').value.trim(),version:current.version})
+      $('editor').close()
+      await switchTo(result.workspace || space,result.project)
+    } catch (e) {
+      $('edit-error').hidden=false
+      $('edit-error').textContent=e.message
+    } finally {$('save').disabled=$('cancel-edit').disabled=false}
+  }
+}
+$('new-space').onclick=()=>editor('space')
+$('new-project').onclick=()=>editor('new')
+$('edit').onclick=()=>editor('edit')
+$('cancel-edit').onclick=()=>$('editor').close()
+$('editor').oncancel=e=>{if ($('save').disabled) e.preventDefault()}
 form.onchange=enable
 form.onsubmit=async event=>{
   event.preventDefault()
@@ -123,4 +262,4 @@ form.onsubmit=async event=>{
   finally {busy=false;enable()}
 }
 await refresh()
-setInterval(refresh,1100)
+setInterval(()=>{if (signedIn) refresh()},1600)
