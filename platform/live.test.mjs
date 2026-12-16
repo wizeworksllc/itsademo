@@ -7,12 +7,12 @@ import { request } from 'node:http'
 import { blank,step } from '../web/public/model.mjs'
 import { customRevision } from './custom.mjs'
 import { accept } from './runner.mjs'
-import { sitePolicies,livePolicy,livePage } from './live-sites.mjs'
+import { sitePolicies,livePolicy,livePage,microsoftPolicy,jobPolicy } from './live-sites.mjs'
 import { liveProxy } from './live-proxy.mjs'
 import { liveNetwork } from './live-network.mjs'
 import { endpoint } from './private-channel.mjs'
 import { controlRelay } from './control-relay.mjs'
-import { OPEN,CLOSE,END,DATA,frames } from './live-pipe.mjs'
+import { OPEN,CLOSE,END,DATA,CONTROL,frames } from './live-pipe.mjs'
 
 const site='https://app.example',cdn='https://assets.example'
 const policies=sitePolicies({[site]:[cdn]})
@@ -54,6 +54,35 @@ test('private preview expires when the tab stops polling and is erased on comple
   await relay.publish(null,'id','lease',{done:true})
   assert.deepEqual(await relay.poll(null,'id',{after:0}),{state:'preparing'})
   relay.close()
+})
+
+test('temporary Microsoft destinations require a private session and a matching supervisor policy',async()=>{
+  const extra=microsoftPolicy(policy),controller=(await endpoint()).publicKey
+  const request={...job,controller,live:extra.id}
+  const run=(input,enabled=true)=>accept(input,'',{target:'managed',previewPool:true},null,policies,false,enabled)
+  assert.deepEqual(run(request),job.draft)
+  assert.throws(()=>run(request,false))
+  assert.throws(()=>run({...request,controller:null}))
+  assert.equal(jobPolicy(policy,true,{...request,live:policy.id}),policy)
+  assert.equal(jobPolicy(policy,true,{...request,live:'1'.repeat(64)}),null)
+  assert.notEqual(extra.id,microsoftPolicy(sitePolicies({[site]:[]})[0]).id)
+  assert.equal(microsoftPolicy(sitePolicies({[site]:[extra.signin[0]]})[0]),null)
+})
+
+test('the supervisor destroys temporary TLS connections and refuses to reopen them before capture',async()=>{
+  const extra=microsoftPolicy(policy),sockets=[]
+  const open=()=>{const socket=new PassThrough();socket.setTimeout=()=>{};sockets.push(socket);return socket}
+  const provider=policy.origins.length
+  const input=Readable.from([frame(OPEN,1,[0]),frame(OPEN,2,[provider]),
+    frame(CONTROL,1,JSON.stringify({done:true})),frame(OPEN,3,[provider]),frame(END)])
+  const output=new PassThrough()
+  await collect(liveNetwork(input,output,extra,AbortSignal.timeout(3000),async()=>['93.184.216.34'],open,async()=>{
+    assert.equal(sockets[0].destroyed,false)
+    assert.equal(sockets[1].destroyed,true)
+    return {}
+  }))
+  assert.equal(sockets.length,2)
+  assert.ok(sockets.every(socket=>socket.destroyed))
 })
 
 test('public mode derives exactly the starting origin and rejects local or literal addresses',()=>{
@@ -165,6 +194,43 @@ test('container proxy refuses unapproved tunnels and plain HTTP without forwardi
   } finally {
     input.end(frame(END))
     await proxy.close()
+  }
+})
+
+test('private windows cannot nest, leave approved origins or survive the start of capture',async()=>{
+  const extra=microsoftPolicy(policy),[provider,asset]=extra.signin
+  for (const mode of ['second','after','asset','unknown','download','opener']) {
+    const context=new EventEmitter(),page=new EventEmitter()
+    let blocked=false
+    context.route=async()=>{}
+    context.close=async()=>{}
+    page.mainFrame=()=>page
+    const check=await livePage(context,page,extra,()=>{blocked=true},{documents:1})
+    const popup=new EventEmitter()
+    popup.mainFrame=()=>popup
+    popup.opener=async()=>mode==='opener'?null:page
+    popup.isClosed=()=>false
+    popup.url=()=>provider+'/authorize'
+    assert.throws(check.finishSignIn)
+    context.emit('page',popup)
+    await Promise.resolve()
+    assert.equal(check.current().tab,popup)
+    assert.throws(check.finishSignIn)
+    if (mode==='second') context.emit('page',new EventEmitter())
+    if (mode==='download') popup.emit('download')
+    if (mode==='after') {
+      popup.emit('close')
+      check.finishSignIn()
+      check()
+      page.url=()=>provider+'/authorize'
+      page.emit('framenavigated',page)
+    }
+    if (mode==='asset' || mode==='unknown') {
+      popup.url=()=>mode==='asset'?asset+'/login':'https://other.example/'
+      popup.emit('framenavigated',popup)
+    }
+    assert.ok(blocked,mode)
+    assert.throws(check)
   }
 })
 

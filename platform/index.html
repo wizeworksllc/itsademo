@@ -82,6 +82,13 @@
       </section>
       <div id="private-option" hidden>
         <label><input type="checkbox" id="private-start">Sign in before recording</label>
+        <div id="provider-option" hidden>
+          <label for="private-provider">Sign-in method</label>
+          <select id="private-provider">
+            <option value="site">On this site</option>
+            <option value="microsoft">Microsoft work or school</option>
+          </select>
+        </div>
       </div>
       <p id="destination">You can close this tab after recording starts.</p>
       <button class="btn primary" id="record" disabled><i data-icon="record"></i><span id="record-label">Start recording</span></button>
@@ -101,6 +108,7 @@
     <span id="private-time"></span>
   </div>
   <p id="private-site"></p>
+  <p id="private-location" hidden></p>
   <div id="private-view"><canvas id="private-screen" hidden aria-label="Live cloud browser"></canvas></div>
   <p role="status" id="private-hint"></p>
   <div id="private-controls" hidden>
@@ -120,6 +128,7 @@
   <div class="private-tools">
     <button class="btn secondary" id="private-cancel">Cancel</button>
     <button class="btn secondary" id="private-back" hidden>Back</button>
+    <button class="btn secondary" id="private-popup" hidden>Close sign-in window</button>
     <button class="btn primary" id="private-check" hidden>Check start page</button>
     <button class="btn primary" id="private-resume" hidden>Start recording</button>
   </div>

@@ -16,7 +16,7 @@ const interactive=process.argv.includes('--private')
 let server,browser
 try {
   server=await start({database:isolated.config,port:0,folder,renderWorkers:0,dockerRecord:true,
-    publicSites:true,authOptions:{send:async msg=>messages.push(msg)}})
+    publicSites:true,liveMicrosoft:interactive,authOptions:{send:async msg=>messages.push(msg)}})
   const {origin}=server
   browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
   const context=await browser.newContext({viewport:{width:390,height:844}})
@@ -31,7 +31,13 @@ try {
   const created=await (await post('/v1/projects/create',{draft},headers)).json()
   headers['X-Project']=created.project
   const home=async()=> (await post('/v1/workspace',{},headers)).json()
-  const {revision,live,siteCopy}=await home()
+  const {revision,live,siteCopy,microsoft}=await home()
+  assert.equal(!!microsoft,interactive)
+  if (interactive) {
+    assert.notEqual(microsoft.id,live.id)
+    const signedOut={target:'managed',revision,request:randomUUID(),live:microsoft.id}
+    assert.equal((await post('/v1/jobs',signedOut,headers)).status(),400)
+  }
   assert.equal(siteCopy,null)
   assert.deepEqual(live.origins,['https://httpbin.org'])
   for (const extra of [{live:null},{live:'f'.repeat(64)},{snapshot:live.id},{storage:'local'},{profile:true}]) {
@@ -92,8 +98,14 @@ try {
   await review.click('#review .close')
   if (interactive) {
     await review.check('#private-start')
+    await review.selectOption('#private-provider','microsoft')
     await review.click('#record')
     await review.waitForSelector('#private-screen:visible')
+    assert.equal((await home()).jobs[0].live,microsoft.id)
+    assert.equal(await review.isVisible('#private-text'),false)
+    await review.click('#private-check')
+    await review.getByText(/before checking the start page/).waitFor()
+    assert.equal(await review.isVisible('#private-resume'),false)
     await review.click('#private-cancel')
     await review.waitForSelector('article[data-state=cancelled]')
     const stopped=(await home()).jobs[0]

@@ -159,6 +159,9 @@ nav select{min-width:0;flex:1;text-overflow:ellipsis}
 #private-time{font:13px var(--mono);white-space:nowrap}
 #private-panel h2{font-size:clamp(16px,4.6vw,21px)}
 #private-site{overflow-wrap:anywhere;margin:5px 0 12px}
+#recording #provider-option label{padding:0;border:0;font-size:13px;font-weight:600;margin:14px 0 6px}
+#private-provider{width:100%;min-height:44px;padding:0 8px;background:var(--paper);border:1px solid var(--line);border-radius:8px;font-size:15px}
+#private-location{overflow-wrap:anywhere;font-weight:600;color:#24203f;background:#eeedf7;padding:8px 10px;margin:0 0 10px;border-radius:8px}
 #private-hint{margin:12px 0;line-height:1.5}
 #private-view{overflow:auto;max-height:51dvh;border-radius:8px;background:var(--fog);border:1px solid var(--line)}
 #private-screen:not([hidden]){display:block;width:100%;cursor:crosshair}

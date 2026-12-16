@@ -20,7 +20,7 @@ import { brandService } from './brands.mjs'
 import { prepare } from '../web/local-takes.mjs'
 import { renderImage,recordImage } from './docker-render.mjs'
 import { eligible,verifyCopy } from './site-copy.mjs'
-import { sitePolicies,livePolicy } from './live-sites.mjs'
+import { sitePolicies,livePolicy,jobPolicy,microsoftPolicy } from './live-sites.mjs'
 import { controlRelay } from './control-relay.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
@@ -67,7 +67,7 @@ async function read(req,binary,bodyLimit=4096) {
 }
 
 export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
-  dockerRender=false,dockerRecord=false,site,liveSites,publicSites=false,authOptions,storage={},database}={}) {
+  dockerRender=false,dockerRecord=false,site,liveSites,publicSites=false,liveMicrosoft=false,authOptions,storage={},database}={}) {
   if (renderToken!==undefined && !/^[a-f0-9]{64}$/.test(renderToken)) throw Error('Expected a 32-byte hex render credential.')
   if (renderToken && dockerRender) throw Error('For an external renderer, select Docker on the worker itself.')
   const image=dockerRender?await renderImage():undefined
@@ -276,16 +276,17 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       if (path==='/v1/projects/version') return reply({version:selected.version})
       const copy=site?.workspace===user.workspace && eligible(site.copy,revision)?snapshot:null
       const live=copy?null:livePolicy(policies,revision,publicSites)
-      const approved={snapshot:copy,live:live?.id}
       if (path==='/v1/workspace') {
         const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
         runners.push(...await links.list(user.workspace))
         return reply({account,spaces,projects,active,selected,revision:revision?.id??null,
           siteCopy:copy?{sha256:copy,captured:site.copy.captured}:null,live,
+          microsoft:liveMicrosoft?microsoftPolicy(live):null,
           brand:scope.draft.brand?.name,plan:revision?.plan,issue:scope.issue,scenes:scope.draft.scenes.map(s=>s.name),
           runners,jobs:await jobs.list(user.workspace,user.project)})
       }
       if (path==='/v1/jobs') {
+        const approved={snapshot:copy,live:jobPolicy(live,liveMicrosoft,body)?.id}
         requireThat(revision,409,scope.issue??'Finish the draft in Studio first.')
         requireThat(Object.keys(body).every(k=>['target','device','revision','request','profile','storage','snapshot','live','controller'].includes(k)))
         requireThat(recordingOptions(revision.plan,body,approved),400,
@@ -357,7 +358,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
         delete env[key]
       const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[],env})
       children.push(child)
-      child.send({origin,token:key,agent,recorder,site,policies,publicSites})
+      child.send({origin,token:key,agent,recorder,site,policies,publicSites,liveMicrosoft})
     }
     return {origin,close}
   } catch (error) {await close();throw error}
@@ -370,6 +371,7 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
     database:await databaseConfig(process.env),renderToken:process.env.ITSADEMO_RENDER_TOKEN,
     liveSites:JSON.parse(process.env.ITSADEMO_LIVE_SITES??'{}'),
     publicSites:process.argv.includes('--live-public'),
+    liveMicrosoft:process.argv.includes('--live-microsoft'),
     dockerRender:process.argv.includes('--docker-render'),dockerRecord:process.argv.includes('--docker-record'),site})
   console.log('ItsaDemo! runner preview   '+app.origin)
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,app.close)

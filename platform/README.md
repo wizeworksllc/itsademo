@@ -2,7 +2,7 @@
 
 Studio will run in a browser. Someone using the managed service on a phone should be able to create a walkthrough, start a recording, leave and come back to the result with no desktop setup. The local preview can send Forma and approved Studio projects to a paired CLI. Independent CLI use stays available.
 
-**Cloud recording is still in development.** The local Cloud runner can [record live public sites](#live-public-recording) in a fresh browser, with optional private sign-in on the same origin. Use the paired CLI for internal sites and flows that need a trusted desktop or external sign-in provider. Hosted launch requires [live signed-in and signed-out recording](../docs/PLATFORM.md#cloud-recording-launch-requirements) directly from Studio.
+**Cloud recording is still in development.** The local Cloud runner can [record live public sites](#live-public-recording) in a fresh browser, with private same-site sign-in and an optional [Microsoft preview](#microsoft-work-or-school-preview). Use the paired CLI for internal sites or flows that need a trusted desktop. Hosted launch requires [live signed-in and signed-out recording](../docs/PLATFORM.md#cloud-recording-launch-requirements) directly from Studio.
 
 ## Try the local preview
 
@@ -108,7 +108,7 @@ node platform/dev.mjs --docker-render --docker-record --live-public
 2. Review the actions in Studio, then choose **Done**. Keep credentials and private links out of drafts. Live clicks and form submissions can change real data.
 3. Select **Cloud runner** and check the site, revision and any extra destinations. For a signed-out take, choose **Record live site**. Once recording starts, close the tab and reopen the project to review or download the private video. The report includes the destination policy hash, successful document and API response counts and the number of subresource requests blocked by the page guard.
 
-The pilot supports up to 10 scenes and 100 compiled steps with voice off. Each job starts with a clean browser and has two minutes for recording and rendering. Popups, downloads and leaving the starting origin stop the job. Background requests to other origins are denied unless configured below. A page may render incompletely when a dependency is blocked.
+The pilot supports up to 10 scenes and 100 compiled steps with voice off. Each job starts with a clean browser and has two minutes for recording and rendering. During capture, popups, downloads and leaving the starting origin stop the job. Background requests to other origins are denied unless configured below. A page may render incompletely when a dependency is blocked.
 
 #### Private sign-in
 
@@ -117,15 +117,29 @@ The pilot supports up to 10 scenes and 100 compiled steps with voice off. Each j
 3. Choose **Check start page**. The same browser reloads the exact starting URL. A redirect or a detected password, username or one-time-code field keeps capture off. Inspect the preview for sensitive data. Choose **Back** to keep working or **Cancel** to discard the session.
 4. Choose **Start recording** only when the page is safe to share. The recorder rechecks the document before capture. Once recording starts you may close the tab. The workspace receives the video and report. The `live.privateStart` flag records an approved handoff. It does not prove authentication or redact anything displayed during recording.
 
-This preview supports same-origin sign-in forms. External identity providers, popups and reusable cloud profiles remain unsupported. Closing or reloading the tab loses the session key. A 20-second gap in polling during the preview stops the handoff. Sign-in cannot be resumed from another tab.
+The default sign-in method keeps navigation on the original site. Every take starts with a fresh profile. Closing or reloading the tab loses the session key. A 20-second gap in polling during the preview stops the handoff. Sign-in cannot be resumed from another tab.
 
 The [tab](private-panel.mjs) and [recorder](private-start.mjs) use per-take [Web Crypto keys](private-channel.mjs). The API persists the tab’s public key and relays encrypted screen and input packets in process memory. The recorder handles the plaintext in its disposable browser. The API, served code, browser and worker remain trusted. Require HTTPS outside loopback, disable request body logging, and route both sides to the same API process. Restarting that process loses the handoff.
 
-Run `npm run test:private --prefix platform` with Chrome and FFmpeg for an intercepted same-origin login using an ephemeral password and an HttpOnly cookie. It checks the recorded frames, logs and output files. Run `npm run test:live:private --prefix platform` for a phone-sized preview, approval, playback, download, cancellation and redirect checks against HTTPBin in Docker. That test sends no credentials to HTTPBin.
+Run `npm run test:private --prefix platform` with Chrome and FFmpeg for intercepted same-site, redirect and popup logins using an ephemeral password and an HttpOnly cookie. It checks the recorded frames, logs and output files. Run `npm run test:live:private --prefix platform` for a phone-sized preview, approval, playback, download, cancellation and redirect checks against HTTPBin in Docker. That test sends no credentials to HTTPBin.
+
+#### Microsoft work or school preview
+
+Start `node platform/dev.mjs --docker-render --docker-record --live-public --live-microsoft` after building the recorder. The Microsoft flag is separate from public recording and defaults to off.
+
+1. Choose **Sign in before recording** and **Microsoft work or school**. Open the private browser and choose Microsoft in the target app. It can redirect in the same tab or open one sign-in window.
+2. Verify the current address above the preview. Text entry in this mode is limited to `https://login.microsoftonline.com`. Enter one field at a time. Pending text is discarded when the displayed document changes.
+3. Complete sign-in yourself. Wait for the app to return. If a popup stays open after the app confirms success, choose **Close sign-in window**. Check the starting page and review it before recording.
+
+The [policy](live-sites.mjs) pins the app and temporary Microsoft hosts to a separate policy ID. Only the sign-in host can open as an external page. The four CDN hosts only serve resources. If an app already lists any of these hosts in its permanent policy, the Microsoft option is unavailable. The [supervisor](live-network.mjs) closes temporary connections and denies new ones before capture. Apps needing further Microsoft access during recording, federated domains, personal Microsoft accounts and detached popups may fail. Use a test tenant. A real tenant sign-in still needs verification.
+
+`npm run test:microsoft --prefix platform` fetches [public discovery metadata](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc) and verifies the cutoff. It never signs in. The interactive tests use a synthetic provider and check that sign-in pages stay out of the video.
+
+For Google, use a [paired computer and dedicated Chrome profile](#record-a-custom-studio-project). [Google’s OAuth policy](https://developers.google.com/identity/protocols/oauth2/policies) restricts authorization in developer-controlled embedded browsers. This limitation concerns sign-in to a recorded app. ItsaDemo account authentication is separate.
 
 #### Runner configuration for deployment
 
-The API and trusted recorder supervisor must use the same destination policy. Live access defaults to off. Use `--docker-record` and a freshly built image. Apply migrations through [010](migrations/010_private_control.sql) and rebuild `itsademo-record:sandbox-v2` before switching workers. Avoid mixed versions. A live job pins its exact script revision and origin policy and fails if either no longer matches.
+The API and trusted recorder supervisor must use the same destination policy. Live access defaults to off. Use `--docker-record` and a freshly built image. Apply migrations through [010](migrations/010_private_control.sql) and rebuild `itsademo-record:sandbox-v3` before switching workers. Avoid mixed versions. A live job pins its exact script revision and origin policy and fails if either no longer matches.
 
 `ITSADEMO_LIVE_SITES` is a JSON map of exact starting origins to their required asset and API origins. Without `--live-public`, only the listed starting origins are eligible. With that flag, other eligible sites can contact their own starting origin only. A configured offline copy takes precedence for its matching revision. Example for PowerShell with an explicit allowlist only
 
@@ -140,7 +154,7 @@ Keep this preview behind local development access. Before enabling public traffi
 
 ### Offline Forma recordings
 
-`npm run dev:docker --prefix platform` enables both `--docker-record` and `--docker-render`. To isolate just the browser, run `npm run build:record --prefix platform` followed by `npm run dev --prefix platform -- --docker-record`. Rebuild the [recorder image](Record.Dockerfile) and restart the preview when the sample or recorder changes. The API resolves `itsademo-record:sandbox-v2` to an image ID at startup. If Docker recording fails, the job stops without opening a host browser.
+`npm run dev:docker --prefix platform` enables both `--docker-record` and `--docker-render`. To isolate just the browser, run `npm run build:record --prefix platform` followed by `npm run dev --prefix platform -- --docker-record`. Rebuild the [recorder image](Record.Dockerfile) and restart the preview when the sample or recorder changes. The API resolves `itsademo-record:sandbox-v3` to an image ID at startup. If Docker recording fails, the job stops without opening a host browser.
 
 Choose **Cloud runner** on the Forma sample. The host validates the claim and sends only the original port, title, example, presentation options, revision hash and any verified kit to a fresh [recorder](record.mjs). It reconstructs the script and checks the revision before launching Chromium. The page and two Inter fonts load from the container's own loopback interface. Matching the port keeps the script hash identical across the editor, browser and final report. The recording has a two-minute limit. Cancellation removes the container. Inspect leftovers after a crash with `docker ps -a --filter label=app.itsademo.role=record`.
 

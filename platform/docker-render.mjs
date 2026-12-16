@@ -18,7 +18,7 @@ export async function recordImage() {
   return localImage('record')
 }
 async function localImage(role) {
-  const name=role==='record'?'itsademo-record:sandbox-v2':'itsademo-render:preview'
+  const name=role==='record'?'itsademo-record:sandbox-v3':'itsademo-render:preview'
   try {
     const {stdout}=await exec('docker',['image','inspect','--format','{{.Id}}',name],options)
     if (digest.test(stdout.trim())) return stdout.trim()

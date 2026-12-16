@@ -7,6 +7,8 @@ import { publicAddress } from './snapshot.mjs'
 // arbitrary DNS requests, HTTP destination parsing, or credentials in the relay.
 export async function* liveNetwork(input,output,policy,signal,resolve,dial=connect,control) {
   const addresses=new Map()
+  const temporary=new Set()
+  let signing=!!policy.signin
   const link=channels(output,()=>input.destroy(Error('Live transfer limit exceeded.')))
   let last=0,finished=false
   try {
@@ -20,12 +22,21 @@ export async function* liveNetwork(input,output,policy,signal,resolve,dial=conne
         output.end()
       } else if (type===CONTROL) {
         check(typeof control==='function')
-        const reply=await control(JSON.parse(data.toString('utf8')))
+        const message=JSON.parse(data.toString('utf8'))
+        if (message.done===true && signing) {
+          signing=false
+          for (const stream of temporary) link.sockets.get(stream)?.destroy()
+          temporary.clear()
+        }
+        const reply=await control(message)
         link.send(CONTROL,1,Buffer.from(JSON.stringify(reply)))
       } else if (type===OPEN) {
         check(id===++last)
-        const origin=policy.origins[data[0]]
+        const index=data[0],extra=index>=policy.origins.length
+        const origin=extra?policy.signin?.[index-policy.origins.length]:policy.origins[index]
         check(origin && link.sockets.size<32)
+        if (extra && !signing) {link.send(CLOSE,id);continue}
+        if (extra) temporary.add(id)
         const host=new URL(origin).hostname
         if (!addresses.has(host)) addresses.set(host,publicAddress(host,resolve))
         let address

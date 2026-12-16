@@ -71,6 +71,8 @@ function enable() {
   const managedCustom=!!(live || copied)
   $('private-option').hidden=!live
   const interactive=live && $('private-start').checked
+  $('provider-option').hidden=!interactive || !workspace.microsoft
+  const microsoft=interactive && workspace.microsoft && $('private-provider').value==='microsoft'
   $('record-label').textContent=interactive?'Open private browser':live?'Record live site':workspace?.selected.custom?'Request recording':'Start recording'
   if (workspace?.plan) $('plan').textContent=workspace.plan.steps+' steps · Revision '+workspace.revision.slice(0,12)+
     (!copied && workspace.plan.inputs?' · Includes clicks or inputs that may change live data.':'')
@@ -81,7 +83,8 @@ function enable() {
   $('destination').textContent=device?(available?'Keep the CLI running. The MP4 and report will be saved in this workspace.':
     'Start itsademo device run on this computer to record.'):'You can close this tab after recording starts.'
   if (workspace?.plan && (!device || available)) {
-    $('destination').textContent=interactive?'Sign in on this site in a fresh browser. Keep this tab open until recording starts. External sign-in providers and popups are unavailable.':
+    $('destination').textContent=microsoft?'Choose Microsoft in the app. You can type only at login.microsoftonline.com. Keep this tab open until recording starts.':
+      interactive?'Sign in on this site and keep the tab open until recording starts. For Google or a trusted browser, use a paired computer.':
       live?'Runs signed out on the live site. The MP4 and report will be saved in this workspace.':
       copied?'Runs offline in a fresh browser. The MP4 and report will be saved in this workspace.':
       !device?'Choose a computer for this recording.':
@@ -186,7 +189,7 @@ function row(job) {
     ' · '+(job.storage==='local'?'Device only':'Workspace')))
   if (job.snapshot) title.append(el('small','Offline copy · '+job.snapshot.slice(0,12)))
   if (job.live) title.append(el('small',job.interactive?'Live site · Private sign-in':'Live site · Signed out'))
-  if (job.blocked) title.append(el('small',job.live?'The site left the approved page origin, opened another window or started a download.':
+  if (job.blocked) title.append(el('small',job.live?'A page, window or download was blocked. For Google or a trusted browser, use a paired computer.':
     'The page requested something outside the approved copy. Check the included files or use a paired computer.'))
   const state=el('span',job.state==='recording' && job.scene!==null?'Scene '+(job.scene+1)+' of '+workspace.scenes.length:status[job.state])
   if (job.state==='uploading' && job.percent<100) state.textContent='Uploading '+(job.percent??0)+'%'
@@ -270,9 +273,11 @@ function showProjects(next) {
     $('pair-custom').hidden=!!next.issue
   }
   if (!workspace || workspace.selected.id!==next.selected.id || workspace.revision!==next.revision ||
-      workspace.siteCopy?.sha256!==next.siteCopy?.sha256 || workspace.live?.id!==next.live?.id) {
+      workspace.siteCopy?.sha256!==next.siteCopy?.sha256 || workspace.live?.id!==next.live?.id ||
+      workspace.microsoft?.id!==next.microsoft?.id) {
     $('session-mode').value='fresh'
     $('private-start').checked=false
+    $('private-provider').value='site'
     $('storage').value='local'
     for (const radio of form.querySelectorAll('[name=target]')) radio.checked=cloud && radio.value==='managed'
   }
@@ -423,11 +428,13 @@ form.onsubmit=async event=>{
   }
   try {
     const site=workspace.plan?.site
+    const provider=body.live && $('private-start').checked && $('private-provider').value==='microsoft'?workspace.microsoft:null
+    if (provider) body.live=provider.id
     const session=body.live && $('private-start').checked?await endpoint():null
     if (session) body.controller=session.publicKey
     const job=await post('jobs',body)
     if (session) {
-      try {await privatePanel(post,job,session,site)}
+      try {await privatePanel(post,job,session,site,provider?.signin[0])}
       catch {error('The private browser disconnected or timed out. Check recent recordings before starting another take.')}
     }
     await refresh()

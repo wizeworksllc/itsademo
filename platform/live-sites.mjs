@@ -29,10 +29,28 @@ export function livePolicy(policies,revision,publicSites=false) {
   try {return sitePolicies({[plan.site]:[]})[0]} catch {return null}
 }
 
+// A separate policy ID pins the exact temporary destinations. No origin
+// from a job, redirect or page is ever added to the supervisor's list.
+const microsoft=['https://login.microsoftonline.com','https://aadcdn.msauth.net',
+  'https://aadcdn.msftauth.net','https://logincdn.msauth.net','https://logincdn.msftauth.net']
+
+export function microsoftPolicy(base) {
+  if (!base || base.origins.some(origin=>microsoft.includes(origin))) return null
+  const id=createHash('sha256').update(JSON.stringify([base.id,'microsoft',microsoft])).digest('hex')
+  return {id,origins:base.origins,signin:microsoft}
+}
+
+export function jobPolicy(base,enabled,job) {
+  if (!base || job.live===base.id) return base
+  const extra=enabled && job.controller && microsoftPolicy(base)
+  return extra && extra.id===job.live?extra:null
+}
+
 // Check documents independently from the network boundary, including
 // navigations to a host otherwise approved just for scripts or APIs.
 export async function livePage(context,page,policy,onBlocked,stats) {
-  let stopped=false
+  let stopped=false,popup=null,epoch=0,visited=false
+  let signin=policy.signin
   const stop=()=>{
     if (stopped) return
     stopped=true
@@ -42,23 +60,43 @@ export async function livePage(context,page,policy,onBlocked,stats) {
   const allowed=(value,document)=>{
     const url=URL.parse(value)
     return url && !url.username && !url.password && url.protocol==='https:' &&
-      (document?policy.origins[0]===url.origin:policy.origins.includes(url.origin))
+      (document?policy.origins[0]===url.origin || signin?.[0]===url.origin:
+        policy.origins.includes(url.origin) || signin?.includes(url.origin))
   }
-  context.on('page',stop)
-  page.on('download',stop)
-  // Chromium can follow a redirect without calling the route handler again.
-  // The proxy still denies unlisted hosts. Stop on the request event too.
-  page.on('request',request=>{
-    if (request.isNavigationRequest() && !allowed(request.url(),true) && request.frame()===page.mainFrame()) stop()
+  function watch(tab) {
+    tab.on('download',stop)
+    const navigate=frame=>{
+      if (frame!==tab.mainFrame()) return
+      epoch++
+      if (tab!==page && frame.url()==='about:blank') return
+      if (!allowed(frame.url(),true)) return stop()
+      if (signin && new URL(frame.url()).origin===signin[0]) visited=true
+    }
+    tab.on('framenavigated',navigate)
+    if (tab!==page) navigate(tab.mainFrame())
+  }
+  watch(page)
+  context.on('page',tab=>{
+    if (!signin || popup) return stop()
+    popup=tab
+    watch(tab)
+    tab.once('close',()=>{epoch++;popup=null})
+    void tab.opener().then(opener=>{if (!tab.isClosed() && opener!==page) stop()},stop)
   })
-  page.on('framenavigated',frame=>{
-    if (frame===page.mainFrame() && !allowed(frame.url(),true)) stop()
+  // A popup's initial request can precede its frame. Reject an unknown
+  // document destination even then, including on a redirect.
+  function main(request) {
+    try {return !request.frame().parentFrame()} catch {return true}
+  }
+  context.on('request',request=>{
+    if (request.isNavigationRequest() && !allowed(request.url(),true) && main(request)) stop()
   })
   await context.route('**/*',async route=>{
     const request=route.request()
     const doc=request.isNavigationRequest()
-    if (!allowed(request.url(),doc)) {
-      if (doc && request.frame()===page.mainFrame()) stop()
+    if (!allowed(request.url(),doc) ||
+        (doc && signin && new URL(request.url()).origin===signin[0] && !main(request))) {
+      if (doc && main(request)) stop()
       else stats.blockedResources++
       return route.abort().catch(()=>{})
     }
@@ -70,7 +108,14 @@ export async function livePage(context,page,policy,onBlocked,stats) {
     if (request.isNavigationRequest() && request.frame()===page.mainFrame()) stats.documents++
     if (allowed(request.url(),false) && ['xhr','fetch'].includes(request.resourceType())) stats.apiResponses++
   })
-  return ()=>{
+  const check=()=>{
     if (stopped || !stats.documents) throw Error('Live page could not be verified.')
   }
+  check.current=()=>({tab:popup??page,epoch,visited})
+  check.finishSignIn=()=>{
+    if (popup || (signin && !visited)) throw Error('Finish private sign-in first.')
+    signin=null
+    check()
+  }
+  return check
 }

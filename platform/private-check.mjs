@@ -12,6 +12,9 @@ import { privateStart } from './private-start.mjs'
 import { livePage } from './live-sites.mjs'
 
 const site='https://app.example',url=site+'/dashboard'
+const popup=process.argv.includes('--popup')
+const provider=popup || process.argv.includes('--redirect')?'https://identity.example':undefined
+const live={origins:[site],signin:provider?[provider]:undefined}
 const password=randomUUID(),cookie=randomUUID(),id=randomUUID()
 const draft={...blank(),url,zoom:false}
 draft.scenes[0].steps=[step('assert','Signed in','heading'),{action:'pause',duration:900}]
@@ -52,17 +55,25 @@ try {
     return relay.poll(null,id,data)
   })
   await phone.goto('https://workspace.example/')
-  const controller=await phone.evaluate(async({id,revision,site})=>{
+  const controller=await phone.evaluate(async({id,revision,site,provider})=>{
     const {endpoint}=await import('/private-channel.mjs')
     const {privatePanel}=await import('/private-panel.mjs')
     const tab=await endpoint()
-    window.finished=privatePanel(window.post,{id,revision},tab,site)
+    window.finished=privatePanel(window.post,{id,revision},tab,site,provider)
     return tab.publicKey
-  },{id,revision,site})
+  },{id,revision,site,provider})
   async function signIn() {
     await phone.tap('#private-check')
-    await phone.getByText(/still shows a sign-in field/).waitFor()
+    await phone.getByText(provider?/before checking the start page/:/still shows a sign-in field/).waitFor()
     assert.equal(await phone.isVisible('#private-resume'),false)
+    if (provider) {
+      assert.equal(await phone.isVisible('#private-text'),false)
+      await phone.tap('#private-screen',{position:{x:40,y:25}})
+      await phone.waitForSelector('#private-text:visible')
+      assert.equal(await phone.textContent('#private-location'),(popup?'Sign-in window · ':'Current site · ')+provider)
+      assert.equal(await phone.isVisible('#private-check'),false)
+      assert.equal(await phone.isVisible('#private-popup'),popup)
+    }
     await phone.tap('#private-screen',{position:{x:40,y:25}})
     await phone.fill('#private-text',password)
     await phone.tap('#private-send')
@@ -70,6 +81,10 @@ try {
     assert.equal(await phone.inputValue('#private-text'),'')
     await phone.tap('[data-key=Enter]')
     await phone.waitForFunction(()=>document.querySelector('canvas').getContext('2d').getImageData(250,100,1,1).data[1]>220)
+    if (provider) {
+      assert.equal(await phone.isVisible('#private-text'),false)
+      assert.equal(await phone.textContent('#private-location'),'Current site · '+site)
+    }
     await phone.tap('#private-check')
     await phone.tap('#private-resume')
     await phone.evaluate(()=>window.finished)
@@ -79,23 +94,32 @@ try {
     launchBrowser:()=>chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true}),
     async restrictPage(context,page) {
       const stats={documents:0,apiResponses:0,blockedResources:0}
-      const check=await livePage(context,page,{origins:[site]},()=>assert.fail('Unexpected navigation'),stats)
-      await page.route('**/*',async route=>{
+      const check=await livePage(context,page,live,()=>assert.fail('Unexpected navigation'),stats)
+      const form='<body style="background:red"><form method="post" action="/login"><input style="height:40px" type="password" name="password"></form>'
+      const success={contentType:'text/html',headers:{'set-cookie':'sid='+cookie+'; Secure; HttpOnly; Path=/'},
+        body:popup?'<script>opener.location.reload(); window.close()</script>':'<script>location.replace("/dashboard")</script>'}
+      await context.route('**/*',async route=>{
         const req=route.request()
-        assert.equal(new URL(req.url()).origin,site)
-        if (req.url()===site+'/login' && req.method()==='POST') {
+        const origin=new URL(req.url()).origin
+        assert.ok(origin===site || origin===provider)
+        if (provider && req.url()===provider+'/authorize') return route.fulfill({contentType:'text/html',body:form})
+        if (provider && req.url()===site+'/callback') return route.fulfill(success)
+        if (req.url()===(provider??site)+'/login' && req.method()==='POST') {
           assert.ok(new URLSearchParams(req.postData()).get('password')===password)
-          return route.fulfill({contentType:'text/html',headers:{'set-cookie':'sid='+cookie+'; Secure; HttpOnly; Path=/'},
-            body:'<script>location.replace("/dashboard")</script>'})
+          return route.fulfill(provider?{contentType:'text/html',body:'<script>location.replace("'+site+'/callback")</script>'}:success)
         }
         if (req.url()!==url) return route.fulfill({status:404})
         const signedIn=(await req.headerValue('cookie'))==='sid='+cookie
         if (signedIn) loads++
+        if (!signedIn && provider) {
+          const open=popup?'window.open':'location.assign'
+          return route.fulfill({contentType:'text/html',
+            body:`<body style="background:red"><button style="width:200px;height:60px" onclick="${open}('${provider}/authorize')">Continue</button>`})
+        }
         return route.fulfill({contentType:'text/html',body:signedIn?
-          '<body style="background:lime"><h1>Signed in</h1>':
-          '<body style="background:red"><form method="post" action="/login"><input style="height:40px" type="password" name="password"></form>'})
+          '<body style="background:lime"><h1>Signed in</h1>':form})
       })
-      const [confirmed]=await Promise.all([privateStart(page,{controller,draft,revision},exchange),signIn()])
+      const [confirmed]=await Promise.all([privateStart(page,{controller,draft,revision,live},exchange,check),signIn()])
       verify=confirmed
       return check
     },
@@ -115,4 +139,4 @@ const rgb=execFileSync(process.env.ITSADEMO_FFMPEG || 'ffmpeg',
   ['-v','error','-i','movie.mp4','-vf','scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],{windowsHide:true})
 assert.ok(rgb.length>=30)
 for (let i=0;i<rgb.length;i+=3) assert.ok(rgb[i]<45 && rgb[i+1]>200 && rgb[i+2]<45,'Unexpected frame '+i/3)
-console.log('Verified same-session sign-in, protected start and '+rgb.length/3+' private-data-free frames.')
+console.log('Verified '+(popup?'popup':provider?'redirect':'same-site')+' sign-in, protected start and '+rgb.length/3+' private-data-free frames.')

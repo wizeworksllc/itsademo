@@ -10,7 +10,7 @@ import { forma } from './forma.mjs'
 import { customRevision } from './custom.mjs'
 import { eligible,verifyCopy,checkSite,replaySite } from './site-copy.mjs'
 import { result } from './render-io.mjs'
-import { sitePolicies,livePolicy,livePage } from './live-sites.mjs'
+import { sitePolicies,livePolicy,livePage,jobPolicy } from './live-sites.mjs'
 import { liveProxy } from './live-proxy.mjs'
 import { privateStart } from './private-start.mjs'
 
@@ -61,8 +61,10 @@ function liveFiles(request) {
   const {draft,revision,kit,live}=request
   const plan=customRevision(draft)
   const [origin,...resources]=live.origins
-  const policy=livePolicy(sitePolicies({[origin]:resources}),plan)
-  checkSite(policy && policy.id===live.id && revision===plan.id && !request.copy)
+  const base=livePolicy(sitePolicies({[origin]:resources}),plan)
+  const policy=jobPolicy(base,true,{live:live.id,controller:request.controller})
+  checkSite(policy && policy.id===live.id && revision===plan.id && !request.copy &&
+    JSON.stringify(policy.signin)===JSON.stringify(live.signin))
   return scriptFiles(plan.draft,plan.script,kit)
 }
 
@@ -85,7 +87,7 @@ async function main(deadline) {
     await writeFile(path,data,{flag:'wx',mode:0o600})
   }
   const server=copy || live?null:await sampleServer(request.port)
-  const proxy=live?await liveProxy(live.origins,process.stdin,process.stdout):null
+  const proxy=live?await liveProxy(live.origins.concat(live.signin??[]),process.stdin,process.stdout):null
   const stats={documents:0,apiResponses:0,blockedResources:0}
   let report,verifyStart,blocked=false
   const stop=()=>{
@@ -102,7 +104,7 @@ async function main(deadline) {
       restrictPage:live?async(context,page)=>{
         const check=await livePage(context,page,live,stop,stats)
         if (request.controller) {
-          verifyStart=await privateStart(page,request,proxy.exchange)
+          verifyStart=await privateStart(page,request,proxy.exchange,check)
           check()
           Object.assign(stats,{documents:1,apiResponses:0,blockedResources:0,privateStart:true})
           deadline(120000)

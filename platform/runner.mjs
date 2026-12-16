@@ -11,17 +11,17 @@ import { runScriptedTake,artwork } from '../web/local-takes.mjs'
 import { forma,presentation } from './forma.mjs'
 import { createRecorder } from './docker-render.mjs'
 import { eligible,verifyCopy } from './site-copy.mjs'
-import { livePolicy } from './live-sites.mjs'
+import { livePolicy,jobPolicy } from './live-sites.mjs'
 
 // An approval comes only from local supervisor configuration, never a job.
-export function accept(job,origin,agent,site,policies,publicSites=false) {
+export function accept(job,origin,agent,site,policies,publicSites=false,liveMicrosoft=false) {
   const revision=job.project==='studio'?customRevision(job.draft):
     forma(origin,job.draft?.name,job.draft?.scenes?.[1]?.steps?.[2]?.input,job.draft)
   const {draft,id:hash}=revision
   const scope=agent.previewPool?/^[a-f0-9-]{36}$/.test(job.workspace):job.workspace===agent.workspace
   const snapshot=agent.previewPool && site && site.workspace===job.workspace && eligible(site.copy,revision)
     ?verifyCopy(site.copy):null
-  const live=agent.previewPool && !snapshot?livePolicy(policies,revision,publicSites):null
+  const live=agent.previewPool && !snapshot?jobPolicy(livePolicy(policies,revision,publicSites),liveMicrosoft,job):null
   if (job.protocol!==2 || job.kind!=='record' || job.project!==revision.project || !scope ||
       !/^[a-f0-9-]{36}$/.test(job.id) || (revision.plan && agent.previewPool && !job.snapshot && !job.live) ||
       !recordingOptions(revision.plan,job,{snapshot,live:live?.id}) ||
@@ -113,7 +113,7 @@ async function runManaged(image,request,signal,update,complete,control) {
   } finally {await rm(dir,{recursive:true,force:true})}
 }
 
-export async function listen({origin,token,agent,recorder,site,policies,publicSites=false,log=()=>{},approveTake,
+export async function listen({origin,token,agent,recorder,site,policies,publicSites=false,liveMicrosoft=false,log=()=>{},approveTake,
   folder=join(homedir(),'.itsademo','recordings')},shutdown) {
   async function call(path,body={},lease,headers={},signal=shutdown) {
     const binary=Buffer.isBuffer(body)
@@ -144,7 +144,7 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
       }
     }
     try {
-      const draft=accept(job,origin,agent,recorder?site:undefined,recorder?policies:undefined,!!recorder && publicSites)
+      const draft=accept(job,origin,agent,recorder?site:undefined,recorder?policies:undefined,!!recorder && publicSites,liveMicrosoft)
       await beat()
       signal.throwIfAborted()
       let missed=0
@@ -200,7 +200,8 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
       if (recorder) {
         if (!agent.previewPool) throw Error('Expected a managed job.')
         const request=custom?{revision:job.revision,draft:job.draft,controller:job.controller,kit:job.draft.brand?draft.brand:undefined,
-          ...(job.live?{live:livePolicy(policies,customRevision(job.draft),publicSites)}:{copy:site.copy,snapshot:job.snapshot})}
+          ...(job.live?{live:jobPolicy(livePolicy(policies,customRevision(job.draft),publicSites),liveMicrosoft,job)}:
+            {copy:site.copy,snapshot:job.snapshot})}
           :sampleRequest(origin,job,draft)
         const control=job.controller?packet=>call(path+'control',packet,job.lease,{},signal):undefined
         await runManaged(recorder,request,signal,update,complete,control)
