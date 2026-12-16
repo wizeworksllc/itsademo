@@ -47,12 +47,25 @@ async function partEvidence(file, sha256) {
     matches: run.output?.sha256 === sha256 };
 }
 
+// One chapter per clip, named after its scenario. Repeated names get the
+// clip's file name, so every chapter can be told apart.
+export function chapterTitles(parts) {
+  const names = parts.map(part => part.evidence?.scenario ?? null);
+  return parts.map((part, i) => {
+    const stem = basename(part.file, extname(part.file));
+    const name = names[i];
+    const title = !name ? stem : names.filter(n => n === name).length > 1 ? name + ' · ' + stem : name;
+    return title.replace(/[=;#\\\n]/g, ' ');
+  });
+}
+
 function chapters(parts) {
   let start = 0;
   const lines = [';FFMETADATA1'];
-  for (const part of parts) {
+  const titles = chapterTitles(parts);
+  for (const [i, part] of parts.entries()) {
     const end = start + Math.round(part.seconds * 1000);
-    const title = (part.evidence?.scenario ?? basename(part.file, extname(part.file))).replace(/[=;#\\\n]/g, ' ');
+    const title = titles[i];
     lines.push('[CHAPTER]', 'TIMEBASE=1/1000', 'START=' + start, 'END=' + end, 'title=' + title);
     start = end;
   }

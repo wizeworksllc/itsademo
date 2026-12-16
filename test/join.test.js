@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { mkdtemp, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { probe } from '../src/join.js';
+import { chapterTitles, probe } from '../src/join.js';
 
 const exec = promisify(execFile);
 const cli = (...args) => exec(process.execPath, [resolve('bin/itsademo.js'), ...args], { timeout: 60000 });
@@ -56,4 +56,10 @@ test('join refuses bad inputs before writing anything', async t => {
   await assert.rejects(cli('join', a, sub, '-o', a), /cannot be one of the clips|already exists/);
   await assert.rejects(cli('join', a, join(dir, 'missing.mp4'), '-o', join(dir, 'x.mp4')), /Cannot read missing\.mp4/);
   assert.deepEqual((await readdir(dir)).sort(), ['a.mp4', 'cue.srt', 'sub.mp4']);
+});
+
+test('repeated scenario names in chapters get the clip name', () => {
+  const part = (file, scenario) => ({ file, evidence: scenario ? { scenario } : null });
+  assert.deepEqual(chapterTitles([part('/x/a-reply.mp4', 'Threads'), part('/x/b.mp4', 'Public'), part('/x/c-hide.mp4', 'Threads'), part('/x/d.mp4')]),
+    ['Threads · a-reply', 'Public', 'Threads · c-hide', 'd']);
 });
