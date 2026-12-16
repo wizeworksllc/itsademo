@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Forma • Projects</title>
+<style>
+@font-face{font-family:Inter;src:url(./inter-500.woff2)}
+@font-face{font-family:Inter;src:url(./inter-700.woff2);font-weight:700}
+*{box-sizing:border-box}
+body{margin:0;background:#fdfdfd;color:#1a1921;font:500 24px Inter,Arial,sans-serif}
+header,main{padding:0 5.2%}
+header,nav,.row,.title,.profile,.logo,button{display:flex;align-items:center}
+header{height:110px;border-bottom:2px solid #ededee;justify-content:space-between}
+nav,.profile{gap:42px}
+nav{color:#686872}
+nav b{color:#171619}
+.logo{font-weight:700;letter-spacing:-2px;font-size:40px;gap:10px}
+.profile div{border-radius:100%;display:grid;place-items:center;width:55px;height:55px;font-size:21px;background:#e5def9}
+.title{justify-content:space-between;margin:60px 0 40px}
+h1{font-size:53px;letter-spacing:-2.5px;margin:0}
+button{cursor:pointer;background:#19181e;color:#fafafa;font:inherit;border-radius:15px;border:none;padding:19px 29px;gap:12px}
+button:hover{background:#343439}
+.row{gap:32px}
+article{flex:1;background:white;border:2px solid #e6e6e8;border-radius:22px;overflow:hidden}
+canvas{display:block;width:100%;aspect-ratio:1.28}
+h2{font-size:28px;margin:26px 25px 10px;letter-spacing:-.9px}
+span{float:right;font-weight:500}
+p{margin:0 25px 30px;font-size:21px;color:#707078}
+dialog{border:1px solid #eeeeef;border-radius:22px;padding:48px;width:610px;box-shadow:0 24px 60px #1817212b}
+dialog::backdrop{background:#18172155}
+dialog h2{margin:0 0 38px;font-size:40px}
+input{padding:19px;font:inherit;width:100%;border:2px solid #bfbfc4;border-radius:12px;margin:12px 0 32px}
+input:focus{outline:3px solid #7675dc}
+dialog button{margin-left:auto}
+</style>
+<header>
+<div class="logo"><svg width="52" height="50" viewBox="0 0 52 50" fill="currentColor"><path d="M0 47 18 3h14L14 47zm20 0L38 3h14L34 47z"/></svg>Forma</div>
+<nav><b>Projects</b><span>Templates</span><span>Team</span></nav>
+<div class="profile"><svg viewBox="0 0 30 30" width="33" fill="none" stroke="currentColor" stroke-width="2.3"><circle cx="13" cy="13" r="9"/><path d="m20 20 7 7"/></svg><div>JD</div></div>
+</header>
+<main>
+<div class="title"><h1>Projects</h1><button onclick="document.querySelector('dialog').showModal()"><svg aria-hidden="true" width="24" height="24" stroke="currentColor" stroke-width="3"><path d="M0 12h24M12 0v24"/></svg>New project</button></div>
+<div class="row"></div>
+</main>
+<dialog>
+<form method="dialog">
+<h2>New project</h2>
+<label>Project name<input name="project" required autocomplete="off" placeholder="Give your project a name"></label>
+<button>Create project</button>
+</form>
+</dialog>
+<script>
+function project(title, time, theme) {
+  const item = document.createElement('article')
+  item.innerHTML = '<canvas width="816" height="638"></canvas><h2><span>···</span></h2><p></p>'
+  item.querySelector('h2').append(title)
+  item.querySelector('span').setAttribute('aria-hidden','true')
+  item.querySelector('p').textContent = 'Edited ' + time
+  const c = item.firstChild.getContext('2d')
+  const [bg, light, mid, dark] = [
+    ['#ffb67a','#ffdc86','#ff501b','#a21a08'],
+    ['#c5c0ff','#f3e9ff','#8f7cee','#251e65'],
+    ['#cae5ce','#d3f9aa','#227860','#07292f'],
+    ['#bde0ff','#edfcfe','#68acfc','#062473']
+  ][theme]
+  c.fillStyle = bg
+  c.fillRect(0,0,816,638)
+  c.translate(408,319)
+  if(theme === 1 || theme === 3) {
+    for (let i=0;i<42;i++) {
+      c.rotate(Math.PI/21)
+      const g=c.createLinearGradient(-30,0,110,0)
+      g.addColorStop(0,dark)
+      g.addColorStop(.65,mid)
+      g.addColorStop(1,light)
+      c.fillStyle=g
+      c.beginPath()
+      c.ellipse(9,-217,102,200,.49,0,2*Math.PI)
+      c.fill()
+    }
+  } else {
+    c.rotate(theme ? .46 : -.63)
+    for (let i=0;i<9;i++) {
+      const y=i*115-370
+      const g=c.createLinearGradient(0,y-60,60,y+160)
+      g.addColorStop(0,light)
+      g.addColorStop(.39,mid)
+      g.addColorStop(1,dark)
+      c.fillStyle=g
+      c.beginPath()
+      c.moveTo(-700,y)
+      c.bezierCurveTo(-80,y+270,40,y-330,700,y)
+      c.lineTo(700,1000)
+      c.lineTo(-700,1000)
+      c.fill()
+      c.rotate(theme ? .06 : -.09)
+    }
+  }
+  const pixels=c.getImageData(0,0,816,638)
+  let seed=2883
+  for(let i=0;i<pixels.data.length;i+=4) {
+    seed = seed * 16807 % 2147483647
+    for(let j=0;j<3;j++) pixels.data[i+j]+=seed/2147483647*24-12
+  }
+  c.putImageData(pixels,0,0)
+  document.querySelector('.row').prepend(item)
+}
+project('Field Notes','yesterday',2)
+project('Studio Index','1 hour ago',1)
+project('Solstice','2 min ago',0)
+document.querySelector('form').onsubmit = event => {
+  document.querySelector('article:last-child').remove()
+  project(event.target.project.value,'just now',3)
+}
+</script>
+</html>

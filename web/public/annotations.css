@@ -1,0 +1,43 @@
+#ann-stage{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none}
+#ann-stage.moving{pointer-events:auto;touch-action:none}
+#ann-stage:focus-visible{outline-offset:-2px}
+#assembly:has(#seq-panel[data-mode=preview]) #ann-edit,#ann-return{display:none}
+#assembly:has(#seq-panel[data-mode=preview]) #ann-return{display:inline-flex}
+#assembly .mix-tabs{width:100%}
+#assembly .mix-tabs button{flex:1;display:flex;justify-content:center;gap:5px;padding-inline:5px;font-size:13px}
+#cut-chapters>.cut-line{margin-bottom:13px}
+#ann-count{color:var(--muted);font-size:12px}
+#ann-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:13px}
+#ann-tools button{display:grid;justify-items:center;gap:6px;font-size:12px;font-weight:500;border:1px solid var(--line);border-radius:8px;padding:11px 0 9px}
+#ann-tools .icon{width:20px;height:20px}
+#ann-tools button:enabled:hover,.ann-time button:hover{background:var(--fog);color:#b1262b}
+#ann-help,#ann-panel .ann-note{font-size:12px;color:var(--muted);line-height:1.5;margin:12px 0}
+#ann-panel .ann-note{margin:14px 0 0;padding:12px;background:var(--fog);border-radius:8px}
+#ann-list{display:grid;gap:5px;max-height:184px;overflow:auto}
+#ann-list button{display:flex;gap:8px;padding:9px 10px;align-items:center;min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:7px}
+#ann-list button[aria-pressed=true]{background:#fff1ef;border-color:#ffccc7}
+#ann-list span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:500}
+#ann-list small{margin-left:auto;white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
+#ann-fields{padding-top:14px;margin-top:14px;border-top:1px solid var(--line)}
+#ann-fields label{font-size:12px;display:block;min-width:0}
+#ann-fields input{display:block;margin-top:4px;width:100%}
+.ann-format{margin:12px 0}
+.ann-format label:first-child{width:54px}
+.ann-format label:last-child{flex:1}
+#ann-color{height:32px;border-radius:7px;background:white;padding:1px;cursor:pointer}
+#ann-size{accent-color:var(--red);height:32px;margin-inline:0;padding:0}
+#ann-percent{float:right;color:var(--ink);font-weight:500}
+.ann-time{display:grid;grid-template-columns:1fr 1fr;gap:7px 10px}
+.ann-time button,.ann-options button{font-size:12px;font-weight:500;min-height:30px}
+.ann-time button{border:1px solid var(--line);border-radius:6px}
+.ann-options{margin-top:10px}
+.ann-options button{color:#b1262b}
+#ann-lanes>div{position:relative;height:25px;margin-top:4px;background:#f6f7f9;border-radius:5px}
+.ann-bar{position:absolute;top:0;height:25px;min-width:2px;display:flex;justify-content:space-between;align-items:center;gap:3px;touch-action:none;overflow:hidden;border-radius:5px;background:color-mix(in srgb,var(--mark) 13%,white);border:1px solid color-mix(in srgb,var(--mark) 43%,white);cursor:grab}
+.ann-bar span{font-size:11px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;pointer-events:none}
+.ann-bar i{width:13px;height:100%;flex:none;cursor:ew-resize;display:grid;place-items:center}
+.ann-bar i::after{content:'';height:12px;width:2px;background:color-mix(in srgb,var(--mark) 85%,black);border-radius:2px}
+.ann-bar.narrow i,.ann-bar.narrow span{display:none}
+.ann-bar.narrow{background:var(--mark)}
+.ann-bar:hover,.ann-bar.ann-drag{outline:1px solid var(--mark);outline-offset:-1px}
+@media(max-width:430px){#assembly .mix-tabs button{font-size:12px;padding-inline:3px}#ann-tools button{font-size:11px}}

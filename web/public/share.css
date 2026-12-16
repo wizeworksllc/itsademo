@@ -1,0 +1,38 @@
+#share{width:min(94vw,550px);max-height:92dvh;overflow:auto}
+#share h2{margin-bottom:10px}
+#share p{font-size:14px;line-height:1.55;overflow-wrap:anywhere;margin:10px 0 18px}
+.share-tabs,.share-end,.copy-field{display:flex;align-items:center;gap:8px}
+.share-tabs{padding:4px;background:#eeeff2;border-radius:10px;gap:4px}
+.share-tabs button{flex:1;font-size:14px;font-weight:500;line-height:1.2;color:var(--muted);min-height:39px;border-radius:7px}
+.share-tabs [aria-pressed=true]{color:var(--ink);background:var(--paper);box-shadow:0 1px 5px #17181924;font-weight:700}
+#share label{display:block;font-size:13px;font-weight:700;margin:15px 0 6px}
+#share input,#share select{display:block;width:100%;min-width:0;box-sizing:border-box;font-size:14px;font-weight:400;color:var(--ink);padding:10px;border:1px solid #d6d7da;border-radius:8px;background:var(--paper);text-overflow:ellipsis}
+#share label input,#share label select{margin-top:6px}
+#share input[readonly]{background:var(--fog);font:13px/1.55 var(--mono)}
+#share input[readonly]:focus{text-overflow:clip}
+#share-create{margin:20px 0 0 auto;display:flex}
+#share-text{background:var(--fog);border-radius:10px;margin:15px 0;padding:12px 14px;font-size:13px}
+#share #share-opt{display:flex;align-items:center;gap:9px;margin:0 0 4px}
+#share #share-include{width:16px;height:16px;margin:0;accent-color:var(--red)}
+#share-info{display:block;font-size:13px;color:var(--muted)}
+#share-update,#share-preview summary{font-weight:500;cursor:pointer;color:#4c3da9;margin-top:7px}
+#share-update.remove{color:#ab2129}
+#share-preview ol{max-height:138px;overflow:auto;margin:5px 0 0;padding:0;list-style:none}
+#share-preview li{display:flex;gap:9px;white-space:pre-line;overflow-wrap:anywhere;padding:4px 0}
+#share-preview time{color:var(--muted);font:11px/1.8 var(--mono)}
+#share-live{border-top:1px solid var(--line);padding-top:18px}
+#share-label{overflow-wrap:anywhere}
+#share #share-details{font-size:13px;margin:3px 0 12px}
+#share .btn{font-size:13px;min-height:40px;padding:0 13px}
+.share-end{justify-content:space-between;margin-top:24px}
+#share-revoke{font-size:14px;color:#b2262b;font-weight:500;padding:8px 0}
+#share-revoke:hover{text-decoration:underline}
+#share #share-status{font-size:13px;margin:15px 0 0;color:var(--muted);padding:11px 12px;background:var(--fog);border-radius:8px}
+#share-status:empty{display:none}
+@media(max-width:500px){
+  #share{padding:20px 16px}
+  #share .btn{padding-inline:10px}
+  #share .copy-field .icon{display:none}
+  .share-tabs button{font-size:13px}
+  #history #run{margin-left:0}
+}

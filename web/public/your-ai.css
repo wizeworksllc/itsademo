@@ -1,0 +1,40 @@
+nav [aria-current],strong,.split .kicker{color:var(--red)}
+strong{font-weight:inherit}
+.lead,.split{display:grid;align-items:center;grid-template-columns:49% 46%;gap:5%;padding-block:clamp(60px,6.5vw,100px)}
+.lead h1{font-size:min(5vw,73px)}
+.lead p,.split p{font-size:clamp(17px,1.35vw,20px);line-height:1.65;letter-spacing:-.02em;color:var(--muted);max-width:55ch}
+.lead p{max-width:43ch}
+.lead .actions{gap:26px}
+.lead .inline{margin:auto 0}
+figure{background:repeating-radial-gradient(ellipse at 105% 165%,#dc1d2a 0,#fb5545 8%,#d61229 8.2%,#a70820 16%);padding:7%;border-radius:18px}
+.story{border-radius:12px;overflow:hidden;background:var(--paper);box-shadow:0 14px 32px #31000461}
+.story-title{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;padding:13px 4%}
+.story-title span{margin-left:auto;color:var(--muted);font-size:12px;font-weight:500}
+video{display:block;width:100%;aspect-ratio:16/9}
+#shots{display:flex;gap:3%;padding:3% 4%}
+#shots button{font-size:12px;text-align:left;font-weight:700}
+#shots img{width:100%;display:block;border:2px solid var(--line);border-radius:6px;margin-bottom:5px}
+#shots [aria-current=true] img{border-color:var(--red)}
+#shots [aria-current=true]{color:var(--red)}
+.split{align-items:start;grid-template-columns:37% 55%;gap:8%}
+.split p{font-size:17px;margin-bottom:1em}
+.split h2{font-size:clamp(34px,3.6vw,52px);margin:0 0 24px}
+.split .kicker{margin-bottom:18px}
+.split .btn{margin-top:6px}
+.why{background:var(--fog)}
+.recipe h3{font-size:23px;margin-bottom:14px;scroll-margin-top:24px}
+.recipe h3:not(:first-child){margin-top:42px}
+code{font-family:var(--mono);color:var(--ink);overflow-wrap:anywhere}
+blockquote{margin:20px 0 0;background:#fff2ee;border-radius:12px;padding:26px;font-size:18px;line-height:1.65}
+pre{background:var(--ink);color:var(--paper);font:15px/1.8 var(--mono);padding:20px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:16px}
+#mcp{border-top:1px solid var(--line)}
+@media(max-width:960px){
+.lead,.split{display:block;max-width:670px;padding-block:48px}
+.lead h1{font-size:clamp(32px,9.7vw,66px)}
+.lead .actions{gap:16px;margin-bottom:38px}
+.lead .kicker,.lead .actions,.split .kicker{justify-content:flex-start}
+.lead .inline{font-size:14px;margin:auto 0}
+.recipe{margin-top:36px}
+.split p,blockquote,.lead p{font-size:16px}
+}
+@media(max-width:480px){figure{padding:5%}.story-title{font-size:12px}#shots button{font-size:10px}.lead .inline{font-size:12px}.lead .actions{gap:12px}.lead .btn{padding-inline:10px}}

@@ -1,0 +1,39 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { once } from 'node:events'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+import { endpoint } from './server.mjs'
+import { loadScenario } from '../src/scenario.js'
+
+const server = endpoint('http://127.0.0.1:0')
+server.listen(0,'127.0.0.1')
+await once(server,'listening')
+const client = new Client({name:'itsademo-check',version:'1.0'})
+const url = new URL('http://127.0.0.1:' + server.address().port + '/mcp')
+try {
+  const response = await fetch(url,{ method:'POST', headers:{Origin:'https://foreign.example'} })
+  assert.equal(response.status,403)
+  assert.equal((await fetch(url)).status,405)
+  await client.connect(new StreamableHTTPClientTransport(url))
+  const list = await client.listTools()
+  assert.deepEqual(list.tools.map(t=>t.name),['demo_guide','compile_demo'])
+  const guide = await client.callTool({name:'demo_guide',arguments:{}})
+  const project = guide.structuredContent.example
+  const compile = project => client.callTool({name:'compile_demo',arguments:{project}})
+  const {script, review} = (await compile(project)).structuredContent
+  assert.equal(review.steps,12)
+  const file = join(await mkdtemp(join(tmpdir(),'itsademo-mcp-')),'demo.json')
+  await writeFile(file,JSON.stringify(script))
+  assert.equal((await loadScenario(file)).steps.length,12)
+  assert.ok((await compile({...project,url:'file:///x'})).isError)
+  assert.ok((await compile({...project,review:'bad'})).isError)
+  assert.ok((await compile({...project,scenes:[]})).isError)
+  assert.equal((await compile({...project,captions:true})).structuredContent.script.captions,'burn')
+  console.log('HTTP MCP discovery, guide, compilation, CLI parsing, invalid input and origin checks passed')
+} finally {
+  await client.close()
+  server.close()
+}

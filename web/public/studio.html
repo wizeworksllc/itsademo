@@ -1,0 +1,945 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio • ItsaDemo!</title>
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/studio.css">
+<link rel="stylesheet" href="/review.css">
+<link rel="stylesheet" href="/brands.css">
+<link rel="stylesheet" href="/record.css">
+<link rel="stylesheet" href="/history.css">
+<link rel="stylesheet" href="/share.css">
+<link rel="stylesheet" href="/masks.css">
+<link rel="stylesheet" href="/assembly.css">
+<link rel="stylesheet" href="/saved-cuts.css">
+<link rel="stylesheet" href="/replacement.css">
+<link rel="stylesheet" href="/sequence.css">
+<link rel="stylesheet" href="/mixer.css">
+<link rel="stylesheet" href="/annotations.css">
+<link rel="stylesheet" href="/camera.css">
+<link rel="stylesheet" href="/captions.css">
+<script type="module" src="/studio.mjs"></script>
+</head>
+<body>
+<header>
+  <a href="/" aria-label="ItsaDemo! home"><img src="/logo.png" alt="ItsaDemo!" class="logo"></a>
+  <button id="library" class="btn quiet"><i data-icon="folder"></i> Projects <i data-icon="down"></i></button>
+  <a href="#brands" id="brand-link" class="btn quiet"><i data-icon="frame"></i>Brands</a>
+  <span id="status" role="status"></span>
+  <a href="#review" class="btn secondary review-link"><i data-icon="play"></i>Review</a>
+  <button class="btn secondary" id="export"><i data-icon="download"></i>Export script</button>
+  <button class="btn primary" id="record"><span></span><b>Record</b></button>
+</header>
+<main>
+  <aside class="sidebar">
+    <label class="field">Project name<input id="name" maxlength="90" autocomplete="off"></label>
+    <label class="field">Starting URL<input id="url" type="url" placeholder="https://example.com" autocomplete="off" spellcheck="false"></label>
+    <div class="row section-title"><h2>Scenes</h2><span id="count"></span></div>
+    <nav id="scenes" aria-label="Scenes"></nav>
+    <button id="add-scene" class="btn quiet"><i data-icon="plus"></i>Add scene</button>
+  </aside>
+  <section class="work">
+    <div class="row toolbar">
+      <h1>Studio</h1>
+      <div class="modes" role="group" aria-label="Viewer">
+        <button id="preview" aria-pressed="true"><i data-icon="play"></i>Sample</button>
+        <button id="script" aria-pressed="false"><i data-icon="code"></i>Script</button>
+      </div>
+    </div>
+    <div id="screen">
+      <video controls muted playsinline src="/showcase.mp4" aria-label="Original Forma sample recording"></video>
+      <pre id="json" tabindex="0" aria-label="Generated CLI script" hidden></pre>
+    </div>
+    <p class="hint" id="caption"></p>
+    <div class="rail-head row">
+      <h2>Scene timeline</h2>
+      <button id="approved-take" hidden><i data-icon="check"></i> Approved take</button>
+      <button id="latest-take" hidden></button>
+      <button id="assemble" class="btn secondary" aria-haspopup="dialog" aria-controls="assembly"><i data-icon="film"></i> Assemble</button>
+      <button id="versions"><i data-icon="repeat"></i> History</button>
+    </div>
+    <div id="timeline" aria-label="Scene timeline"></div>
+    <section class="editor">
+      <div class="row scene-heading">
+        <label class="index" for="scene-name"></label>
+        <input id="scene-name" aria-label="Scene name" placeholder="Scene name" maxlength="90">
+        <div class="tools" id="sort"></div>
+      </div>
+      <div id="steps"></div>
+      <div class="additions"><button id="add-step" class="btn quiet"><i data-icon="plus"></i>Add step</button>
+      <button id="focus-step"><i data-icon="zoom"></i> Focus</button><button id="callout"><i data-icon="cursor"></i> Highlight</button></div>
+      <label class="field line">Narration &amp; captions<textarea id="line" rows="2" maxlength="180" placeholder="Write a line for this scene."></textarea></label>
+    </section>
+  </section>
+  <aside class="options">
+    <div class="attached"><h2>Brand</h2><a href="#brands" id="attached-name">Choose brand</a><button id="detach" hidden>Remove from project</button></div>
+    <h2>Presentation</h2>
+    <div id="effects"></div>
+    <p class="hint" id="tip"></p>
+    <section class="output">
+      <h2>Recording</h2>
+      <dl><dt>Video</dt><dd>MP4</dd><dt>Resolution</dt><dd>1440 × 810</dd><dt>Recorder</dt><dd>Local CLI</dd></dl>
+      <p class="hint">Record here with the local CLI or export a script for later. Keep passwords and private links out of your draft.</p>
+      <button class="btn secondary" id="project-file"><i data-icon="download"></i>Save project file</button>
+      <a class="learn" href="/your-ai">Use your own AI <i data-icon="northeast"></i></a>
+    </section>
+  </aside>
+</main>
+<dialog id="projects" aria-labelledby="library-title">
+  <div class="dashbar">
+    <a href="/"><img src="/logo.png" alt="ItsaDemo!" class="logo"></a>
+    <a href="/your-ai">Use your own AI</a>
+    <button class="close btn secondary" aria-label="Back to editor">Back to editor <i data-icon="arrow"></i></button>
+  </div>
+  <div class="dashboard">
+    <div class="row heading">
+      <div><h2 id="library-title">Projects</h2><p>Saved in this browser on this device.</p></div>
+      <div class="row">
+        <button id="import" class="btn secondary"><i data-icon="folder"></i>Import project</button>
+        <input id="import-file" type="file" accept=".json" hidden>
+        <button id="new" class="btn primary"><i data-icon="plus"></i>New project</button>
+      </div>
+    </div>
+    <div class="row filters">
+      <input type="search" id="find" aria-label="Search projects" placeholder="Search projects">
+      <button id="example"><i data-icon="play"></i> Use sample</button>
+    </div>
+    <p role="alert" id="import-status" hidden></p>
+    <div id="list"></div>
+    <p id="empty" hidden>No matching projects.</p>
+  </div>
+</dialog>
+<dialog id="history" aria-labelledby="history-title">
+  <button class="close" aria-label="Close"><i data-icon="close"></i></button>
+  <h2 id="history-title">Project history</h2>
+  <p id="history-project"></p>
+  <div id="approval" hidden>
+    <div><b><i data-icon="check"></i> Approved take</b><small id="approval-name"></small></div>
+    <button id="open-approved" class="btn secondary">Open take</button>
+    <button id="clear-approval">Clear approval</button>
+  </div>
+  <div class="row">
+    <button class="btn primary" id="checkpoint">Save version</button>
+    <button class="btn secondary" id="compare">Compare versions</button>
+    <button class="btn secondary" id="assemble-history"><i data-icon="film"></i> Assemble</button>
+    <button class="btn secondary" id="share-links"><i data-icon="link"></i> Share</button>
+    <button class="btn secondary" id="run">Add run report</button>
+    <input type="file" id="run-file" accept=".json" hidden>
+  </div>
+  <p role="status" id="info"></p>
+  <div id="records"></div>
+</dialog>
+<dialog id="share" aria-labelledby="share-heading">
+  <button class="close" aria-label="Close sharing"><i data-icon="close"></i></button>
+  <h2 id="share-heading">Share a recording</h2>
+  <p>Anyone with the link on this computer can watch while the local server is running.</p>
+  <div class="share-tabs" role="group" aria-label="Link type">
+    <button id="share-approved">Approved video</button>
+    <button id="share-review">Private review</button>
+  </div>
+  <p id="share-explain"></p>
+  <div id="share-new" hidden>
+    <label>Recording<select id="share-source"></select></label>
+    <label>Viewer title<input id="share-title" maxlength="90" autocomplete="off"></label>
+    <label>Link expires<select id="share-days">
+      <option value="1">After 24 hours</option><option value="7">After 7 days</option>
+      <option value="30">After 30 days</option><option value="0">When revoked</option>
+    </select></label>
+    <div id="share-text" hidden>
+      <label id="share-opt"><input type="checkbox" id="share-include"><span></span></label>
+      <small id="share-info"></small>
+      <details id="share-preview"><summary></summary><ol></ol></details>
+      <button id="share-update" hidden></button>
+    </div>
+    <button id="share-create" class="btn primary"><i data-icon="link"></i> Create link</button>
+  </div>
+  <div id="share-live" hidden>
+    <b id="share-label"></b>
+    <p id="share-details"></p>
+    <label for="share-url">Viewing link</label>
+    <div class="copy-field"><input id="share-url" readonly><button class="btn secondary" id="copy-link"><i data-icon="copy"></i> Copy link</button></div>
+    <div id="share-frame">
+      <label for="share-code">Embed on a local page</label>
+      <div class="copy-field"><input id="share-code" readonly><button class="btn secondary" id="copy-frame"><i data-icon="code"></i> Copy embed</button></div>
+    </div>
+    <div class="share-end"><button id="share-revoke">Revoke link</button>
+      <a class="btn primary" target="_blank" rel="noopener noreferrer" id="share-open">Open viewer <i data-icon="northeast"></i></a>
+    </div>
+  </div>
+  <p id="share-status" role="status"></p>
+</dialog>
+<dialog id="comparison" aria-labelledby="compare-title">
+  <button class="close" aria-label="Close comparison"><i data-icon="close"></i></button>
+  <h2 id="compare-title">Compare versions</h2>
+  <div class="compare-pair">
+    <label>From<select id="compare-from"></select></label>
+    <label>To<select id="compare-to"></select></label>
+  </div>
+  <p id="change-count" role="status"></p>
+  <div id="changes"></div>
+</dialog>
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title">Delete this project?</h2>
+  <p id="remove-name"></p>
+  <div class="row"><button class="btn secondary" id="cancel">Cancel</button>
+  <button class="btn primary" id="remove">Delete project</button></div>
+</dialog>
+<dialog id="handoff" aria-labelledby="handoff-title">
+  <button class="close" aria-label="Close"><i data-icon="close"></i></button>
+  <h2 id="handoff-title">Record your demo</h2>
+  <p id="single-help">Save the script as <code>demo.json</code> in your ItsaDemo checkout. Open a terminal there and run these commands with the CLI installed.</p>
+  <p id="zip-help" hidden>Extract the ZIP in your ItsaDemo checkout. Keep the brand folder beside <code>demo.json</code>. Run these commands from the checkout.</p>
+  <pre>node bin/itsademo.js validate demo.json
+node bin/itsademo.js record demo.json --out demo.mp4</pre>
+  <p>Keep this server running for the Forma sample. Check the URL and steps before recording. Each run performs real actions and needs a fresh output filename.</p>
+  <p id="voice-note">First use of voice may download a speech model.</p>
+  <p id="export-error" role="alert" hidden></p>
+  <p><button class="btn primary" id="bundle" hidden><i data-icon="download"></i>Download ZIP</button></p>
+  <div class="row"><button class="btn primary" id="save"><i data-icon="download"></i>Download JSON</button>
+  <button class="btn secondary" id="copy"><i data-icon="copy"></i>Copy script</button></div>
+</dialog>
+<dialog id="review" aria-labelledby="review-heading">
+  <div class="review-bar">
+    <button class="close btn secondary"><i data-icon="back"></i> Studio</button>
+    <h2 id="review-heading">Recording review</h2>
+    <button id="pick" class="btn primary"><i data-icon="folder"></i>Open files</button>
+    <input hidden type="file" id="media" multiple accept=".mp4,.json">
+  </div>
+  <div class="review-wrap">
+    <div id="drop">
+      <span>Drop a <b>.run.json</b> report and its <b>MP4</b> here, together or separately. Files stay in this browser.</span>
+      <button id="reset-review">Load sample</button>
+    </div>
+    <p id="review-message" role="status" hidden></p>
+    <div class="review-heading">
+      <h3 id="take"></h3>
+      <span id="outcome"></span>
+      <button class="btn secondary" id="edit-masks" hidden><i data-icon="mask"></i> Privacy masks</button>
+    </div>
+    <div class="review-grid">
+      <section class="playback" aria-label="Take review">
+        <div class="movie">
+          <video id="movie" controls playsinline aria-label="Selected recording"></video>
+          <div id="no-movie"><i data-icon="record"></i><span></span></div>
+        </div>
+        <div class="identities">
+          <div><b>Script</b><span id="script-check"></span></div>
+          <div><b>Video</b><span id="video-check"></span></div>
+          <button class="btn secondary" id="save-run">Save to history</button>
+        </div>
+        <div id="approval-choice" hidden>
+          <span id="approval-hint"></span>
+          <button id="approve" class="btn primary">Approve take</button>
+          <button id="share-reviewed" class="btn secondary"><i data-icon="link"></i> Share</button>
+        </div>
+        <section id="notes">
+          <div class="row"><h4>My notes</h4><button id="download-notes"><i data-icon="download"></i> Export notes</button></div>
+          <form id="note-form">
+            <output id="timestamp">0:00</output>
+            <input id="note" type="text" maxlength="500" placeholder="Leave a note at this time…" aria-label="Review note" required>
+            <button class="btn secondary">Add note</button>
+          </form>
+          <div id="note-list"></div>
+          <small>Notes stay open for this take. Export them before closing or changing files.</small>
+        </section>
+      </section>
+      <section class="run-panel">
+        <div id="review-tabs" role="group" aria-label="Review details" hidden>
+          <button id="show-run" aria-pressed="true">Run details</button>
+          <button id="show-inbox" aria-pressed="false">Feedback <span id="feedback-count"></span></button>
+        </div>
+        <section id="run-details">
+          <div class="row"><h4 id="details-heading">Run details</h4><span id="summary"></span></div>
+          <p id="jump-hint"></p>
+          <div id="issue" hidden>
+            <strong></strong><p></p>
+            <button class="btn primary" id="fix"></button>
+          </div>
+          <div id="run-steps"></div>
+        </section>
+        <section id="inbox" aria-label="Feedback on this take" hidden>
+          <div class="row">
+            <select id="feedback-filter" aria-label="Filter feedback">
+              <option value="all">All feedback</option><option value="open">Open</option><option value="resolved">Resolved</option>
+            </select>
+            <button id="refresh-feedback"><i data-icon="repeat"></i> Refresh</button>
+          </div>
+          <p role="status" id="inbox-status"></p>
+          <div id="feedback-list"></div>
+          <div class="row feedback-actions">
+            <button id="import-feedback">Import notes</button>
+            <input id="feedback-file" type="file" accept=".json" hidden>
+            <button id="export-feedback" disabled>Export feedback</button>
+          </div>
+        </section>
+      </section>
+    </div>
+  </div>
+</dialog>
+<dialog id="assembly" aria-labelledby="assembly-heading">
+  <div class="mask-bar">
+    <button class="close btn secondary"><i data-icon="back"></i> Studio</button>
+    <h2 id="assembly-heading">Video assembly</h2>
+    <span id="cut-save" role="status"></span>
+    <div class="cut-history" role="group" aria-label="Assembly edits">
+      <button id="cut-saved" aria-haspopup="dialog" aria-controls="saved-cuts"><i data-icon="folder"></i>Saved cuts</button>
+      <button id="cut-undo" title="Undo (Ctrl or ⌘ Z)" aria-keyshortcuts="Control+z Meta+z" disabled><i data-icon="undo"></i>Undo</button>
+      <button id="cut-redo" title="Redo (Ctrl or ⌘ Shift Z)" aria-keyshortcuts="Control+y Control+Shift+z Meta+Shift+z" disabled><i data-icon="redo"></i>Redo</button>
+    </div>
+    <button id="cut-render" class="btn primary" disabled>Create video <i data-icon="arrow"></i></button>
+  </div>
+  <div class="cut-work">
+    <section class="cut-main">
+      <div class="cut-line"><h3 id="cut-heading">Source preview</h3><span id="cut-meta"></span><h3 id="seq-heading">Sequence preview</h3></div>
+      <div class="cut-screen">
+        <video id="cut-video" playsinline controls preload="auto" aria-label="Source recording" hidden></video>
+        <canvas id="ann-stage" hidden aria-label="Position annotation with arrow keys" tabindex="-1"></canvas>
+        <canvas id="cam-stage" hidden aria-label="Camera view. Click to zoom or drag to pan. Use arrow keys to move the camera."></canvas>
+        <canvas id="cut-canvas" width="1440" height="810" aria-label="Title card preview" hidden></canvas>
+        <canvas id="cap-stage" aria-hidden="true" hidden></canvas>
+        <canvas id="cut-join-canvas" width="1440" height="810" aria-label="Transition between chapter stills" hidden></canvas>
+        <video id="seq-movie" controls playsinline aria-label="Sequence preview" hidden></video>
+        <div id="cut-placeholder">
+          <i data-icon="film"></i>
+          <p id="cut-message" role="status"></p>
+          <div id="cut-start" hidden>
+            <button id="cut-record" class="btn primary">Open recorder</button>
+            <button id="cut-import-first" class="btn secondary"><i data-icon="upload"></i>Import MP4</button>
+          </div>
+        </div>
+      </div>
+      <section id="revision-panel" aria-label="Feedback on the reviewed video" hidden>
+        <div class="revision-tools">
+          <button id="revision-fold" aria-expanded="true" aria-controls="revision-body">Feedback</button>
+          <span id="revision-open"></span>
+          <button id="revision-pending" hidden>Next open</button>
+          <div class="revision-nav">
+            <button id="revision-prev" aria-label="Previous note">‹</button>
+            <span id="revision-count"></span>
+            <button id="revision-next" aria-label="Next note">›</button>
+          </div>
+          <button id="revision-refresh" aria-label="Refresh feedback" title="Refresh feedback">↻</button>
+        </div>
+        <div id="revision-body">
+          <div id="revision-note">
+            <button id="revision-jump"></button>
+            <div><strong id="revision-author"></strong><span id="revision-at"></span><p id="revision-text"></p></div>
+            <button id="revision-resolve"></button>
+          </div>
+          <p id="revision-status" role="status" hidden></p>
+        </div>
+      </section>
+      <section id="seq-panel" aria-label="Video timeline" hidden>
+        <div class="seq-bar">
+          <button id="seq-play"><i data-icon="play"></i>Play all</button>
+          <output id="seq-time" aria-live="off"></output>
+          <button id="seq-back" hidden>Edit clip</button>
+          <button id="seq-split" aria-keyshortcuts="s" disabled><i data-icon="split"></i>Split</button>
+          <div id="seq-timing">
+            <button id="seq-freeze" title="Hold the current frame for two seconds"><i data-icon="pause"></i>Freeze</button>
+            <label>Speed <select id="seq-speed" aria-label="Clip playback speed"></select></label>
+          </div>
+          <div class="seq-zoom">
+            <button id="seq-out" aria-label="Zoom out" title="Zoom out">−</button>
+            <button id="seq-fit" title="Fit sequence to view">Fit</button>
+            <button id="seq-in" aria-label="Zoom in" title="Zoom in">+</button>
+          </div>
+        </div>
+        <div id="seq-scroll">
+          <div id="seq-track">
+            <div id="seq-ruler" tabindex="0" role="slider" aria-label="Sequence frame" aria-valuemin="0"></div>
+            <div id="revision-marks" aria-label="Feedback markers" hidden></div>
+            <div id="seq-clips"></div>
+            <div id="seq-freezes" hidden></div>
+            <div id="cam-lane" hidden></div>
+            <div id="ann-lanes"></div>
+            <div id="cap-lane" hidden></div>
+            <div id="seq-audio"></div>
+            <div id="seq-head"></div>
+            <div id="seq-drop" hidden></div>
+          </div>
+        </div>
+        <div id="seq-follow" role="group" aria-labelledby="follow-title" hidden>
+          <strong id="follow-title">Follow edits</strong>
+          <label><input type="checkbox" id="follow-captions" aria-describedby="follow-help">Captions</label>
+          <label><input type="checkbox" id="follow-voice">Voiceover start</label>
+          <label><input type="checkbox" id="follow-music">Music start</label>
+          <span id="follow-help" hidden>Trimming or removing footage cuts its linked captions. Undo restores them.</span>
+        </div>
+        <div id="follow-status" role="status" hidden></div>
+        <div id="seq-hold" hidden>
+          <strong id="seq-held-frame"></strong>
+          <label>Duration <input id="seq-duration" type="number" min="0.03" max="30" step="any" aria-label="Freeze duration in seconds"> s</label>
+          <span id="seq-held-time"></span>
+          <button id="seq-unfreeze">Remove freeze</button>
+        </div>
+        <div class="seq-help">
+          <div id="seq-hint" role="status"></div>
+          <button id="seq-keys" aria-controls="seq-shortcuts" aria-expanded="false">Shortcuts</button>
+        </div>
+        <dl id="seq-shortcuts" hidden>
+          <div><dt>S</dt><dd>Split before this frame</dd></div>
+          <div><dt>I / O</dt><dd>Set clip start or end</dd></div>
+          <div><dt>Ctrl / ⌘ Z</dt><dd>Undo</dd></div>
+          <div><dt>Ctrl / ⌘ Shift Z</dt><dd>Redo</dd></div>
+          <div><dt>← / →</dt><dd>Step on ruler or trim edge</dd></div>
+          <div><dt>Alt + ← / →</dt><dd>Move focused chapter</dd></div>
+        </dl>
+      </section>
+      <div id="cut-edit" hidden>
+        <div class="cut-line cut-transport">
+          <button id="cut-play"><i data-icon="play"></i> Play trim</button>
+          <button id="cut-prev" aria-label="Previous frame">‹</button>
+          <button id="cut-next" aria-label="Next frame">›</button>
+          <label>Frame <input id="cut-frame" type="number" min="0"></label>
+          <small id="cut-end"></small>
+        </div>
+        <div id="cut-track"><span></span><input type="range" id="cut-scrub" aria-label="Seek to source frame" min="0"></div>
+        <div class="cut-bounds">
+          <label>First frame<input id="cut-first" type="number" min="0"></label>
+          <button id="cut-in">Start here</button>
+          <label>Last frame<input id="cut-last" type="number" min="0"></label>
+          <button id="cut-out">End here</button>
+          <button id="cut-reset">Full clip</button>
+        </div>
+      </div>
+      <div id="cut-card-editor" hidden>
+        <label>Title<input id="cut-headline" maxlength="80"></label>
+        <label>Seconds<input id="cut-seconds" type="number" min="1" max="10" step="0.1"></label>
+        <label>Subtitle <span>Optional</span><input id="cut-subtitle" maxlength="80"></label>
+      </div>
+      <div id="cut-effects" hidden>
+        <div class="cut-line">
+          <b>Between chapters</b>
+          <button id="cut-preview" hidden></button>
+          <div role="group" aria-label="Chapter transitions" id="cut-transitions">
+            <button data-transition="cut" aria-pressed="true">Cut</button>
+            <button data-transition="fade" aria-pressed="false">Fade</button>
+            <button data-transition="wipe" aria-pressed="false">Wipe</button>
+          </div>
+        </div>
+        <p id="cut-explain"></p>
+      </div>
+      <p id="cut-error" role="alert" hidden></p>
+    </section>
+    <section class="cut-side">
+      <div class="cut-line">
+        <div class="mix-tabs" role="group" aria-label="Assembly controls">
+          <button id="mix-chapters" aria-pressed="true" aria-controls="cut-chapters">Chapters</button>
+          <button id="cam-tab" aria-pressed="false" aria-controls="cam-panel">Camera</button>
+          <button id="ann-tab" aria-pressed="false" aria-controls="ann-panel"><i data-icon="annotate"></i>Annotate</button>
+          <button id="cap-tab" aria-pressed="false" aria-controls="cap-panel">Captions</button>
+          <button id="mix-tab" aria-pressed="false" aria-controls="mix-panel"><i data-icon="audio"></i>Audio mix</button>
+        </div>
+      </div>
+      <section id="cap-panel" hidden>
+        <div class="cut-line"><h3>Captions</h3><span id="cap-count"></span></div>
+        <div id="cap-scenes" hidden>
+          <button id="cap-use" hidden>Use scene lines</button>
+          <details id="cap-preview" hidden>
+            <summary>Preview lines</summary>
+            <ol id="cap-lines"></ol>
+          </details>
+          <p id="cap-hint" role="status"></p>
+        </div>
+        <div class="cap-actions">
+            <button id="cap-add"><i data-icon="plus"></i><span>Add at playhead</span></button>
+          <button id="cap-import" title="Import SRT or WebVTT"><i data-icon="upload"></i>Import</button>
+          <input id="cap-file" type="file" accept=".srt,.vtt" hidden>
+        </div>
+        <p id="cap-status" role="status" hidden></p>
+        <p id="cap-empty">Add a line or import an SRT or WebVTT file. Choose Follow edits on the timeline to link captions to footage.</p>
+        <div id="cap-list" aria-label="Caption list"></div>
+        <div id="cap-fields" hidden>
+          <div class="cut-line"><label for="cap-text">Caption text</label><button id="cap-remove">Remove</button></div>
+          <textarea id="cap-text" rows="3" maxlength="240" placeholder="Enter caption text"></textarea>
+          <div class="cap-times">
+            <label>Start (s)<input id="cap-start" type="number" min="0" step="any"></label>
+            <label>End (s)<input id="cap-end" type="number" min="0" step="any"></label>
+            <button id="cap-in">Start here</button><button id="cap-out">End here</button>
+          </div>
+          <div class="cap-style">
+            <label>Style<select id="cap-theme"><option value="dark">Dark</option><option value="light">Light</option><option value="yellow">Yellow</option></select></label>
+            <label>Position<select id="cap-position"><option value="bottom">Bottom</option><option value="top">Top</option></select></label>
+            <label>Size<select id="cap-size"><option value="80">80%</option><option value="100">100%</option><option value="120">120%</option><option value="140">140%</option></select></label>
+          </div>
+          <label class="cap-switch"><input type="checkbox" id="cap-burn"> Burn captions into MP4</label>
+          <div class="cap-actions cap-download"><span>Download</span><button id="cap-srt"><i data-icon="download"></i>SRT</button><button id="cap-vtt"><i data-icon="download"></i>VTT</button></div>
+          <p id="cap-note"></p>
+        </div>
+      </section>
+      <section id="cam-panel" hidden>
+        <div id="cam-edit">
+          <div class="cut-line"><h3>Camera</h3><span id="cam-frame"></span></div>
+          <p id="cam-help"></p>
+          <div id="cam-controls">
+            <div class="cam-map"><canvas id="cam-map" tabindex="0" aria-label="Choose camera center on full recording. Use arrow keys to adjust."></canvas></div>
+            <div class="cut-line cam-level"><label for="cam-zoom">Zoom</label><output id="cam-value" for="cam-zoom"></output></div>
+            <input id="cam-zoom" type="range" min="100" max="300" step="1">
+            <div class="cam-tools">
+              <button id="cam-focus" title="Zoom to 2× or 3× here"><i data-icon="zoom"></i>Zoom in</button>
+              <button id="cam-hold" title="Copy the previous keyframe here">Hold</button>
+              <button id="cam-wide" title="Return to 1× here">Full view</button>
+            </div>
+            <div class="cut-line cam-head"><h4>Keyframes</h4><span id="cam-count"></span></div>
+            <div id="cam-list"></div>
+            <p id="cam-note"></p>
+            <button id="cam-reset">Clear camera path</button>
+          </div>
+        </div>
+        <button id="cam-return" class="btn secondary">Edit at playhead</button>
+      </section>
+      <section id="ann-panel" hidden>
+        <div id="ann-edit">
+          <div class="cut-line"><h3>Annotations</h3><span id="ann-count"></span></div>
+          <div id="ann-tools" role="group" aria-label="Add annotation">
+            <button data-mark="text"><i data-icon="type"></i>Text</button>
+            <button data-mark="arrow"><i data-icon="northeast"></i>Arrow</button>
+            <button data-mark="callout"><i data-icon="callout"></i>Callout</button>
+            <button data-mark="highlight"><i data-icon="outline"></i>Highlight</button>
+          </div>
+          <p id="ann-help"></p>
+          <div id="ann-list" aria-label="Annotations on this clip"></div>
+          <div id="ann-fields" hidden>
+            <label id="ann-label">Label<input id="ann-text" maxlength="100" autocomplete="off"></label>
+            <div class="cut-line ann-format">
+              <label>Color<input type="color" id="ann-color"></label>
+              <label>Size <output id="ann-percent" for="ann-size"></output><input type="range" min="50" max="200" id="ann-size"></label>
+            </div>
+            <div class="ann-time">
+              <label>First frame<input type="number" id="ann-first" step="1"></label>
+              <label>Last frame<input type="number" id="ann-last" step="1"></label>
+              <button id="ann-in">Start here</button><button id="ann-out">End here</button>
+            </div>
+            <div class="cut-line ann-options"><button id="ann-jump">Go to start</button><button id="ann-remove">Remove</button></div>
+          </div>
+          <p class="ann-note">Annotations appear in the exported video. Use privacy masks to cover sensitive details.</p>
+        </div>
+        <button id="ann-return" class="btn secondary">Edit at playhead</button>
+      </section>
+      <div id="mix-panel" hidden>
+        <div class="mix-level">
+          <label for="mix-original">Recording audio</label><output for="mix-original"></output>
+          <input type="range" min="0" max="100" id="mix-original">
+        </div>
+        <div id="mix-tracks"></div>
+        <p>Use <strong>Play all</strong> to hear the mix. Muted clips stay muted. Audio stops at the end of the video.</p>
+        <small>Local MP3, WAV or M4A · Up to 128 MiB and 1 hour</small>
+      </div>
+      <div id="cut-chapters">
+      <div class="cut-line"><h3>Chapters</h3><strong id="cut-total"></strong></div>
+      <div class="cut-sources">
+        <label for="cut-source">Project recordings</label>
+        <button id="cut-import" title="Import a local MP4 up to 256 MiB and one hour long"><i data-icon="upload"></i>Import MP4</button>
+        <input type="file" id="cut-file" accept=".mp4,video/mp4" hidden>
+      </div>
+      <div class="cut-add"><select id="cut-source"></select><button id="cut-add" class="btn secondary"><i data-icon="plus"></i>Add clip</button></div>
+      <section id="cut-cards" hidden>
+        <div class="cut-line"><b>Add title card</b><span id="cut-brand"></span></div>
+        <div class="cut-card-types">
+          <button data-card="opening"><i aria-hidden="true"></i>Opening</button>
+          <button data-card="divider"><i aria-hidden="true"></i>Divider</button>
+          <button data-card="closing"><i aria-hidden="true"></i>Closing</button>
+        </div>
+        <button id="cut-rebrand" hidden>Use current project brand</button>
+      </section>
+      <div class="cut-line" id="cut-order" hidden>
+        <b>Chapter order</b>
+        <button id="cut-batch" aria-controls="chapter-selection" aria-haspopup="dialog"><i data-icon="film"></i>Edit chapters</button>
+      </div>
+      <div id="cut-list" aria-label="Chapter order"></div>
+      <div id="cut-details" hidden>
+        <label id="cut-name-field">Chapter name<input id="cut-title" maxlength="80"></label>
+        <div class="cut-line cut-options">
+          <label id="cut-sound"><input type="checkbox" id="cut-mute"> Mute clip</label>
+          <button id="cut-copy"><i data-icon="copy"></i> Duplicate</button>
+          <button id="cut-remove">Remove</button>
+        </div>
+        <button id="cut-replace" class="btn secondary"><i data-icon="repeat"></i> Replace footage</button>
+      </div>
+      <p id="cut-note"></p>
+      </div>
+      <p id="cut-warning" hidden></p>
+    </section>
+  </div>
+</dialog>
+<dialog id="swap" aria-labelledby="swap-heading">
+  <h2 id="swap-heading">Replace footage</h2>
+  <p id="swap-title"></p>
+  <div class="swap-source">
+    <label>Replacement recording<select id="swap-source"></select></label>
+    <button class="btn secondary" id="swap-import"><i data-icon="upload"></i> Import MP4</button>
+    <input id="swap-file" type="file" accept="video/mp4,.mp4" hidden>
+  </div>
+  <p id="swap-info">Imported files stay in History even if you cancel.</p>
+  <div class="swap-compare">
+    <div><div class="swap-label"><b>Current</b><span id="swap-old-frame"></span></div>
+      <div class="swap-picture"><video id="swap-old" muted playsinline aria-label="Current source"></video><span id="swap-missing" hidden>Source unavailable</span></div>
+    </div>
+    <div><div class="swap-label"><b>Replacement</b><span id="swap-new-frame"></span></div>
+      <div class="swap-picture"><video id="swap-new" muted playsinline aria-label="Replacement source" hidden></video><span id="swap-empty">Choose a recording</span></div>
+    </div>
+  </div>
+  <div id="swap-controls" hidden>
+    <div class="swap-transport">
+      <button id="swap-play"><i data-icon="play"></i><span>Play range</span></button>
+      <input type="range" id="swap-scrub" aria-label="Compare source frames">
+      <output id="swap-time"></output>
+    </div>
+    <p>Compare muted source footage before effects. Scrub to align the two ranges.</p>
+    <div class="swap-range">
+      <label>Use<select id="swap-range"></select></label>
+      <div><label>First frame<input id="swap-first" type="number" min="0" step="1"></label><button id="swap-in">Start here</button></div>
+      <div><label>Last frame<input id="swap-last" type="number" min="0" step="1"></label><button id="swap-out">End here</button></div>
+    </div>
+    <div class="swap-settings">
+      <label><input id="swap-mute" type="checkbox"> Mute clip</label>
+      <label id="swap-effects-label"><input id="swap-effects" type="checkbox"> Keep camera and annotations</label>
+      <label id="swap-holds-label"><input id="swap-holds" type="checkbox"> Keep freezes</label>
+    </div>
+    <div id="swap-impact" role="status"></div>
+    <fieldset id="swap-timing" hidden>
+      <legend>Adjust timing</legend>
+      <p>Choose what follows the replacement. Unchecked tracks keep their existing times.</p>
+      <label><input type="checkbox" id="swap-captions"> Captions <span id="swap-captions-change"></span></label>
+      <details id="swap-changes" hidden>
+        <summary>Compare caption times</summary>
+        <ol></ol>
+      </details>
+      <label><input type="checkbox" id="swap-voice"> Voiceover start <span id="swap-voice-change"></span></label>
+      <label><input type="checkbox" id="swap-music"> Music start <span id="swap-music-change"></span></label>
+      <p id="swap-audio-note" hidden>Audio plays at its original speed. Check speech that spans the edit.</p>
+    </fieldset>
+  </div>
+  <p id="swap-error" role="alert" hidden></p>
+  <div class="swap-actions">
+    <button id="swap-preview" class="btn secondary" disabled><i data-icon="play"></i> Preview cut</button>
+    <button id="swap-cancel" class="btn secondary">Cancel</button>
+    <button id="swap-apply" class="btn primary" disabled>Replace footage</button>
+  </div>
+</dialog>
+<dialog id="swap-screen" aria-labelledby="swap-screen-heading">
+  <h2 id="swap-screen-heading">Preview cut</h2>
+  <p id="swap-screen-status" role="status"></p>
+  <video id="swap-movie" controls playsinline aria-label="Proposed edit" hidden></video>
+  <div class="swap-actions">
+    <button class="btn secondary" id="swap-restart" hidden>Replay change</button>
+    <button class="btn primary" id="swap-back">Back to replacement</button>
+  </div>
+</dialog>
+<dialog id="saved-cuts" aria-labelledby="saved-heading">
+  <button class="close" aria-label="Close saved cuts"><i data-icon="close"></i></button>
+  <h2 id="saved-heading">Saved cuts</h2>
+  <p>Create a video from any saved cut without changing your current edit. Keep the original media files on this computer.</p>
+  <form id="saved-form">
+    <label for="saved-name">Current edit</label>
+    <span id="saved-info"></span>
+    <div>
+      <input id="saved-name" maxlength="80" placeholder="Name this cut" autocomplete="off" aria-label="Cut name">
+      <button id="saved-add" class="btn primary">Save cut</button>
+    </div>
+  </form>
+  <p id="saved-status" role="status" hidden></p>
+  <div id="saved-checking" hidden>
+    <span id="saved-progress" role="status"></span>
+    <button id="saved-stop" type="button">Cancel</button>
+  </div>
+  <div id="saved-list"></div>
+  <p id="saved-help">Restoring a cut saves your current edit first. Rendered videos, approvals and shared links stay unchanged.</p>
+</dialog>
+<dialog id="cut-playback" aria-labelledby="playback-heading">
+  <button class="close" id="playback-close" aria-label="Close preview"><i data-icon="close"></i></button>
+  <h2 id="playback-heading">Preview cut</h2>
+  <div id="playback-options">
+    <div role="group" aria-label="Preview version">
+      <button id="playback-saved" aria-pressed="true">Saved cut</button>
+      <button id="playback-current" aria-pressed="false">Current edit</button>
+    </div>
+    <select id="playback-align" aria-label="When switching cuts">
+      <option value="source">Match footage</option>
+      <option value="time">Keep timestamp</option>
+    </select>
+  </div>
+  <div id="playback-stage">
+    <video id="playback-a" controls playsinline aria-label="Saved cut preview" hidden></video>
+    <video id="playback-b" controls playsinline aria-label="Current edit preview" hidden></video>
+    <div id="playback-message">
+      <progress aria-label="Preparing preview"></progress>
+      <p id="playback-state" role="status"></p>
+      <button id="playback-retry" class="btn secondary" hidden>Retry</button>
+    </div>
+  </div>
+  <div id="playback-transport" hidden>
+    <select id="playback-chapter" aria-label="Jump to chapter"></select>
+    <div>
+      <button id="playback-prev" aria-label="Previous frame" title="Previous frame"><i data-icon="back"></i></button>
+      <output id="playback-clock" aria-live="off"></output>
+      <button id="playback-next" aria-label="Next frame" title="Next frame"><i data-icon="arrow"></i></button>
+    </div>
+  </div>
+  <p id="playback-hint" role="status"></p>
+  <div id="playback-footer">
+    <button id="playback-back" class="btn secondary">Back to saved cuts</button>
+    <label hidden><input type="checkbox" id="playback-inspect"> Inspect frame</label>
+    <button id="playback-use" class="btn primary" hidden>Use this chapter</button>
+  </div>
+</dialog>
+<dialog id="chapter-selection" aria-labelledby="batch-heading">
+  <button id="batch-close" class="close" aria-label="Close chapter editor"><i data-icon="close"></i></button>
+  <h2 id="batch-heading">Edit chapters</h2>
+  <p id="batch-help"></p>
+  <div id="batch-choice">
+    <label>Action<select id="batch-mode">
+      <option value="save">Save as new cut</option>
+      <option value="move">Move together</option>
+      <option value="duplicate">Duplicate</option>
+      <option value="remove">Remove</option>
+    </select></label>
+    <label>Cut name<input id="batch-name" maxlength="80" autocomplete="off" placeholder="Name this cut"></label>
+    <label hidden>Place selection<select id="batch-target"></select></label>
+  </div>
+  <div id="batch-summary">
+    <span id="batch-count" role="status"></span>
+    <button id="batch-all">Select all</button>
+    <button id="batch-clear">Clear</button>
+  </div>
+  <div id="batch-list" role="group" aria-label="Chapters in the current edit"></div>
+  <div id="batch-tracks">
+    <label>Captions<select id="batch-captions"></select></label>
+    <label>Voiceover<select id="batch-voice"></select></label>
+    <label>Music<select id="batch-music"></select></label>
+  </div>
+  <div id="batch-result" role="status" hidden>
+    <strong id="batch-total"></strong>
+    <ol id="batch-order" aria-label="Resulting chapter order"></ol>
+    <p id="batch-note" hidden></p>
+  </div>
+  <div id="batch-compare"></div>
+  <p id="batch-error" role="alert" hidden></p>
+  <div id="batch-actions">
+    <button id="batch-cancel" class="btn secondary">Cancel</button>
+    <button id="batch-preview" class="btn secondary">Preview</button>
+    <button id="batch-apply" class="btn primary">Save cut</button>
+  </div>
+</dialog>
+<dialog id="chapter-reuse" aria-labelledby="reuse-heading">
+  <button id="reuse-close" class="close" aria-label="Close chapter options"><i data-icon="close"></i></button>
+  <h2 id="reuse-heading">Use chapter</h2>
+  <p id="reuse-from"></p>
+  <div id="reuse-pick">
+    <label id="reuse-label" for="reuse-source">Saved chapter</label>
+    <button id="reuse-multiple" aria-expanded="false" aria-controls="reuse-selection">Select multiple</button>
+  </div>
+  <select id="reuse-source"></select>
+  <div id="reuse-selection" hidden>
+    <div id="reuse-list" role="group" aria-label="Saved chapters"></div>
+    <div id="reuse-summary">
+      <span id="reuse-count" role="status"></span>
+      <button id="reuse-all">Select all</button>
+      <button id="reuse-clear">Clear</button>
+    </div>
+  </div>
+  <div id="reuse-placement">
+    <label>Action<select id="reuse-mode">
+      <option value="insert">Insert</option>
+      <option value="replace">Replace</option>
+    </select></label>
+    <label><span id="reuse-destination">In the current edit</span><select id="reuse-target"></select></label>
+    <label id="reuse-range" hidden>Through<select id="reuse-through"></select></label>
+  </div>
+  <label id="reuse-lines">Captions<select id="reuse-captions">
+    <option value="fixed">Keep current times</option>
+    <option value="follow">Move current captions with the edit</option>
+    <option value="copy">Use saved chapter captions</option>
+  </select></label>
+  <p id="reuse-caption-note" hidden></p>
+  <div id="reuse-compare"></div>
+  <div id="reuse-audio" hidden>
+    <label><input type="checkbox" id="reuse-voice"> Move voiceover start</label>
+    <label><input type="checkbox" id="reuse-music"> Move music start</label>
+  </div>
+  <div id="reuse-result" role="status">
+    <strong id="reuse-duration"></strong>
+    <p id="reuse-impact"></p>
+  </div>
+  <label id="reuse-risk" hidden><input type="checkbox" id="reuse-original"><span id="reuse-risk-text"></span></label>
+  <p id="reuse-error" role="alert" hidden></p>
+  <div id="reuse-actions">
+    <button id="reuse-cancel" class="btn secondary">Cancel</button>
+    <button id="reuse-preview" class="btn secondary">Preview edit</button>
+    <button id="reuse-apply" class="btn primary">Insert chapter</button>
+  </div>
+</dialog>
+<dialog id="cut-importing" aria-labelledby="cut-import-heading">
+  <h2 id="cut-import-heading">Importing MP4</h2>
+  <progress aria-label="Preparing editing copy"></progress>
+  <p id="cut-import-status" role="status"></p>
+  <button class="btn secondary" id="cut-cancel-import">Cancel import</button>
+</dialog>
+<dialog id="masks" aria-labelledby="masks-heading">
+  <div class="mask-bar">
+    <button class="close btn secondary"><i data-icon="back"></i> Review</button>
+    <h2 id="masks-heading">Privacy masks</h2>
+    <div id="mask-save" role="status"></div>
+    <button class="btn secondary" id="export-masks" disabled><i data-icon="download"></i> Mask plan</button>
+    <button class="btn primary" id="render-masks" disabled>Create masked copy <i data-icon="arrow"></i></button>
+  </div>
+  <div id="mask-notice" role="alert" hidden></div>
+  <div class="mask-work" hidden>
+    <section class="mask-main">
+      <div class="mask-top"><b>Original with preview</b><span id="mask-size"></span></div>
+      <div id="mask-stage">
+        <video id="mask-video" muted playsinline preload="auto" aria-label="Mask placement preview"></video>
+        <div id="mask-surface" aria-label="Drag over the video to draw a mask"></div>
+      </div>
+      <div class="mask-transport">
+        <button id="mask-play" aria-label="Play"></button>
+        <button id="mask-prev" aria-label="Previous frame">‹</button>
+        <button id="mask-next" aria-label="Next frame">›</button>
+        <output id="mask-time"></output>
+        <label>Frame <input id="mask-frame" type="number" min="0" step="1"></label>
+        <span id="mask-total"></span>
+      </div>
+      <div id="mask-track"><span></span><input id="mask-scrub" type="range" min="0" step="1" aria-label="Seek to frame"></div>
+      <p id="mask-guide">Drag on the video to cover private details. Drag a box to move it or pull its lower right corner to resize. Use separate boxes when sensitive details move.</p>
+    </section>
+    <section class="mask-tools" aria-label="Mask settings">
+      <div class="mask-top"><h3 id="mask-count">Masks</h3><button id="mask-add"><i data-icon="plus"></i> Add mask</button></div>
+      <div id="mask-rows"></div>
+      <p id="mask-empty">Draw your first mask or choose Add mask to place one in the center.</p>
+      <div id="mask-fields" hidden>
+        <div class="mask-top"><b>Frame range</b><button id="mask-full">Full video</button></div>
+        <div class="mask-grid">
+          <label>First<input id="mask-first" type="number" min="0"></label>
+          <label>Last<input id="mask-last" type="number" min="0"></label>
+          <button id="mask-in">Start here</button><button id="mask-out">End here</button>
+        </div>
+        <div class="mask-top"><b>Position &amp; size</b><label>Fill <input type="color" id="mask-color"></label></div>
+        <div class="mask-grid">
+          <label>X<input id="mask-x" type="number" min="0"></label>
+          <label>Y<input id="mask-y" type="number" min="0"></label>
+          <label>Width<input id="mask-width" type="number" min="1"></label>
+          <label>Height<input id="mask-height" type="number" min="1"></label>
+        </div>
+        <div class="mask-top"><button id="mask-copy"><i data-icon="copy"></i> Duplicate</button>
+          <button id="mask-remove"><i data-icon="delete"></i> Remove</button></div>
+      </div>
+      <p id="mask-warning">The new MP4 is silent. Your original and its approval stay unchanged. Revoke any links that expose private details.</p>
+    </section>
+  </div>
+</dialog>
+<dialog id="brands" aria-labelledby="brand-heading">
+  <div class="brand-bar">
+    <button class="close btn secondary"><i data-icon="back"></i> Studio</button>
+    <h2 id="brand-heading">Brands</h2>
+    <span id="brand-status" role="status"></span>
+    <button id="save-brand" class="btn secondary">Save brand</button>
+    <button id="apply-brand" class="btn primary">Apply to project <i data-icon="arrow"></i></button>
+  </div>
+  <div class="brand-layout">
+    <section class="brand-shelf">
+      <h3>Brand library</h3>
+      <button id="new-brand" class="btn secondary"><i data-icon="plus"></i>New brand</button>
+      <div id="kits"></div>
+      <button id="import-brand" class="btn quiet"><i data-icon="folder"></i>Import brand</button>
+      <input type="file" hidden id="kit-file" accept=".json">
+    </section>
+    <section class="brand-workspace">
+      <div class="brand-tools">
+        <h3>Preview</h3>
+        <div class="modes" role="group" aria-label="Preview card">
+          <button data-view="intro" aria-pressed="true">Intro</button>
+          <button data-view="frame" aria-pressed="false">Frame</button>
+          <button data-view="outro" aria-pressed="false">Outro</button>
+        </div>
+      </div>
+      <div class="proof">
+        <canvas id="proof" width="1440" height="810" aria-label="Brand layout preview"></canvas>
+      </div>
+      <div class="brand-caption"><span id="proof-caption"></span><span>16:9</span></div>
+      <p id="contrast-tip" role="status" hidden></p>
+      <div class="brand-cards">
+        <h3>Title cards</h3>
+        <label class="brand-switch"><input type="checkbox" id="kit-intro">Intro</label>
+        <div id="opening">
+          <label class="field">Title<input id="kit-title" placeholder="Use the project name" maxlength="70"></label>
+          <label class="field">Subtitle<input id="kit-subtitle" maxlength="70" placeholder="Optional supporting line"></label>
+        </div>
+        <label class="brand-switch"><input type="checkbox" id="kit-ending">Outro</label>
+        <label class="field" id="ending">Closing line<input id="kit-outro" maxlength="70" placeholder="Your website or closing message"></label>
+        <label class="field">Scene transition<select id="kit-transition"><option value="cut">Cut</option><option value="fade">Fade</option><option value="wipe">Wipe</option></select></label>
+      </div>
+    </section>
+    <section class="brand-inspector">
+      <h3>Identity</h3>
+      <label class="field">Brand name<input id="kit-name" maxlength="64"></label>
+      <div class="brand-art">
+        <button id="pick-logo"><span>Logo</span><img id="logo-art" alt=""><small>Choose PNG</small></button>
+        <button id="pick-mark"><span>Mark</span><img id="mark-art" alt=""><small>Choose PNG</small></button>
+        <input id="logo-file" type="file" accept="image/png" hidden><input id="mark-file" type="file" accept="image/png" hidden>
+      </div>
+      <button id="clear-mark">Use logo as mark</button>
+      <label class="field">Typeface<select id="kit-font"><option>Montserrat</option><option>Inter</option></select></label>
+      <h3>Palette</h3>
+      <div id="palette"></div>
+      <h3>Presentation defaults</h3>
+      <div id="preset"></div>
+      <p>Applying a brand sets these four switches. Voice stays as you set it.</p>
+      <button id="duplicate-brand" class="btn secondary"><i data-icon="copy"></i>Make a copy</button>
+      <button id="export-brand" class="btn secondary"><i data-icon="download"></i>Export brand</button>
+      <button id="delete-brand" class="btn quiet">Remove from library</button>
+    </section>
+  </div>
+</dialog>
+<dialog id="capture" aria-labelledby="capture-heading">
+  <div class="capture-top"><div id="capture-phase">Local recording</div>
+    <button class="close" aria-label="Close recording panel"><i data-icon="close"></i></button>
+  </div>
+  <h2 id="capture-heading"></h2>
+  <p id="capture-url"></p>
+  <div id="capture-options">
+    <div class="capture-modes" role="radiogroup" aria-label="Recording mode">
+      <label><input type="radio" name="capture-mode" value="start" checked>Fresh browser</label>
+      <label><input type="radio" name="capture-mode" value="start-profile">Saved profile</label>
+      <label><input type="radio" name="capture-mode" value="supervise">Supervised</label>
+    </div>
+    <div id="profile-info" hidden>
+      <div><b id="profile-site"></b><p id="profile-note" role="status"></p></div>
+      <button id="open-login" class="btn secondary">Open sign-in</button>
+    </div>
+    <label id="window-choice" hidden><input type="checkbox" id="include-window">Show Chrome’s address bar</label>
+  </div>
+  <div id="capture-summary"></div>
+  <div class="capture-progress">
+    <span id="capture-label" role="status"></span>
+    <time id="clock"></time>
+    <progress id="capture-meter" aria-label="Scene progress"></progress>
+  </div>
+  <ol id="manual-guide" hidden>
+    <li>Sign in privately while the panel says <b>Paused</b>.</li>
+    <li>Focus the dedicated Chrome window. Select <b>Record</b> on the floating panel to capture the app or a popup.</li>
+    <li><b>Pause</b> before private steps. Select <b>Save</b> to finish or <b>Discard</b> to remove the take.</li>
+  </ol>
+  <div id="capture-scenes"></div>
+  <div id="capture-alert" role="alert" hidden></div>
+  <p id="capture-hint"></p>
+  <div id="capture-captions" hidden>
+    <span id="capture-lines"></span>
+    <button id="get-srt" aria-label="Download SRT"><i data-icon="download"></i>SRT</button>
+    <button id="get-vtt" aria-label="Download VTT"><i data-icon="download"></i>VTT</button>
+  </div>
+  <label id="action-check" hidden><input id="allow-actions" type="checkbox"><span></span></label>
+  <div class="capture-actions">
+    <button id="stop-run" class="btn secondary" hidden>Stop recording</button>
+    <button id="get-report" class="btn secondary" hidden>Report</button>
+    <button id="get-movie" class="btn secondary" hidden><i data-icon="download"></i>Save MP4</button>
+    <button id="inspect-run" class="btn primary" hidden>Review take <i data-icon="arrow"></i></button>
+    <button id="reconnect" class="btn secondary" hidden>Check status</button>
+    <button id="forget-run" class="btn quiet" hidden>Stop tracking</button>
+    <button id="start-run" class="btn primary">Start recording <i data-icon="arrow"></i></button>
+  </div>
+</dialog>
+</body>
+</html>

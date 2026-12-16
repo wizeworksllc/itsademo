@@ -1,0 +1,40 @@
+#assembly .mix-tabs button{font-size:12px;padding-inline:3px}
+#assembly .mix-tabs .icon{display:none}
+#cam-stage{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;background:#141519}
+#cam-stage.moving,#cam-map{pointer-events:auto;cursor:grab;touch-action:none}
+#cam-stage.moving:active,#cam-map:active{cursor:grabbing}
+#cam-stage:focus-visible,#cam-map:focus-visible{outline-offset:-3px}
+#assembly:has(#seq-panel[data-mode=preview]) #cam-edit,#cam-return{display:none}
+#assembly:has(#seq-panel[data-mode=preview]) #cam-return{display:inline-flex}
+#cam-frame,#cam-count,#cam-help,#cam-note{color:var(--muted);font-size:12px;line-height:1.5}
+#cam-help{margin:10px 0 12px}
+.cam-map{background:#141519;display:grid;place-items:center;border-radius:8px;overflow:hidden}
+#cam-map{display:block;width:auto;height:auto;max-width:100%;max-height:186px;min-width:0}
+.cam-level{margin-top:14px;font-weight:500}
+#cam-value{font-variant-numeric:tabular-nums;color:#b1262b}
+#cam-zoom{width:100%;height:28px;margin:2px 0 7px;accent-color:var(--red)}
+.cam-tools{display:grid;grid-template-columns:1.25fr .85fr 1.1fr;gap:6px}
+.cam-tools button{border:1px solid var(--line);border-radius:7px;font-size:12px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:5px;min-height:34px}
+.cam-tools .icon{width:15px;height:15px}
+.cam-tools button:hover:enabled,#cam-list button:hover:enabled{background:var(--fog)}
+.cam-head{margin:18px 0 8px;border-top:1px solid var(--line);padding-top:14px}
+.cam-head h4{font-size:14px;margin:0}
+#cam-list{display:grid;gap:4px;max-height:185px;overflow:auto}
+#cam-list>div{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 76px 30px;gap:6px}
+#cam-list button{font-size:12px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:7px}
+#cam-list button:first-child{font-weight:500;gap:10px;justify-content:flex-start;padding:0 10px;background:#f5f7f9}
+#cam-list button[aria-pressed=true]{background:#e2f5f1;color:#085f57}
+#cam-list button span{margin-left:auto;color:var(--muted);font-size:11px}
+#cam-list input{font-size:12px;width:100%;padding:5px 7px;min-height:32px}
+#cam-list .icon{width:15px;height:15px}
+#cam-note{margin-top:10px}
+#cam-reset{color:#b1262b;font-size:12px;margin-top:13px}
+#cam-lane{position:relative;height:31px;margin-top:6px}
+#cam-lane svg{position:absolute;top:0;height:31px;background:#e9f6f3;border-radius:5px}
+#cam-lane polyline{fill:none;stroke:#459c90;stroke-width:1.6}
+.cam-key{position:absolute;transform:translate(-50%,-50%);width:18px;height:18px;cursor:ew-resize;touch-action:none;display:grid;place-items:center}
+.cam-key:before,#cam-list i{content:"";display:block;width:10px;height:10px;transform:rotate(45deg);border-radius:2px;background:#148175;box-shadow:0 0 0 1.5px white}
+.cam-key:hover:before,.cam-key:focus-visible:before,.cam-key.cam-drag:before{background:#125c54;transform:rotate(45deg) scale(1.2)}
+.cam-key.cam-drag{z-index:4}
+.cam-key.cam-drag:after{content:attr(data-frame);position:absolute;bottom:18px;background:#125c54;color:white;font-size:12px;padding:4px 7px;border-radius:5px}
+@media(max-width:380px){#assembly .mix-tabs button{font-size:11px;padding-inline:1px}#cam-list button span{font-size:10px}}

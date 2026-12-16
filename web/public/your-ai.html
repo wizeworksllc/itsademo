@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Use your own AI • ItsaDemo!</title>
+<meta name="description" content="Keep your product context in the assistant you already use. Turn your existing work into an editable browser walkthrough and record it locally.">
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/your-ai.css">
+<script type="module" src="/your-ai.mjs"></script>
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <a href="/" aria-label="ItsaDemo! home"><img class="logo" src="/logo.png" alt="ItsaDemo!"></a>
+    <nav id="nav">
+      <a href="/#workflow">How it works</a><a href="/#uses">Use cases</a><a href="/your-ai" aria-current="page">Use your own AI</a><a href="/#faq">FAQ</a>
+      <a href="#cli" class="mobile-guide">CLI guide</a>
+    </nav>
+    <div class="links">
+      <a class="btn quiet" href="#cli"><i data-icon="terminal"></i>CLI guide</a>
+      <a class="btn primary" href="/studio">Open Studio <i data-icon="northeast"></i></a>
+      <button class="menu" aria-controls="nav" aria-expanded="false" aria-label="Toggle navigation"><i data-icon="menu"></i></button>
+    </div>
+  </div>
+</header>
+<main>
+  <section class="wrap lead">
+    <div>
+      <div class="kicker"><b></b>Use your own AI</div>
+      <h1>Keep the context.<br><strong>Make the demo.</strong></h1>
+      <p>You just built a feature with your assistant. It already knows what changed, who it’s for and which button to click. Why explain it all over again?</p>
+      <div class="actions"><a href="#example" class="btn primary">Try the workflow <i data-icon="arrow"></i></a>
+      <a href="#mcp" class="inline">About MCP <i data-icon="down"></i></a></div>
+    </div>
+    <figure>
+      <div class="story">
+        <div class="story-title"><img src="/favicon.png" alt="" width="24">Create a project <span>3 scenes</span></div>
+        <video src="/guide.mp4" poster="/frame-1.png" muted controls playsinline aria-label="Captioned Forma demo of creating a new project"></video>
+        <div id="shots" aria-label="Jump to scene">
+          <button data-time="0"><img src="/frame-1.png" alt="">01 &nbsp; Open</button>
+          <button data-time="3.7"><img src="/frame-6.png" alt="">02 &nbsp; Name</button>
+          <button data-time="11.7"><img src="/frame-11.png" alt="">03 &nbsp; Verify</button>
+        </div>
+      </div>
+    </figure>
+  </section>
+  <section class="why">
+    <div class="wrap split">
+      <h2>Why we leave the assistant to you</h2>
+      <div>
+        <p>When you and your assistant finish building a feature, you’ve already worked out the tricky parts. You know which account to use, what a successful result looks like and what should stay off camera.</p>
+        <p>We built ItsaDemo around a script you can inspect and reuse. Your assistant can write it. You decide what runs. The recorder follows the steps, and you can run them again after the next release.</p>
+        <p>Studio has no built-in chatbot, model subscription or AI key to set up. You can also write every step yourself.</p>
+      </div>
+    </div>
+  </section>
+  <section class="wrap split" id="example">
+    <div>
+      <div class="kicker">Worked example</div>
+      <h2>From feature to walkthrough</h2>
+      <p>Try it with Forma, the fictional project gallery in the video. The example uses test data and resets on reload.</p>
+      <a class="inline" href="/forma.html" target="_blank" rel="noopener">Explore Forma <i data-icon="northeast"></i></a>
+    </div>
+    <div class="recipe">
+      <h3>1. Stay in your existing conversation</h3>
+      <p>If your assistant has access to the checkout, ask it to read the authoring guide with <code>node mcp/guide.mjs</code>. Here’s a request you can adapt to your feature.</p>
+      <blockquote>“Turn the project flow we just built into a three-scene ItsaDemo walkthrough. Show the gallery, create a project named Brand refresh and verify that its heading appears. Zoom in on the name field. Use captions with voice off. Save the script and show me the steps before running anything.”</blockquote>
+      <h3>2. Check the plan in Studio</h3>
+      <p>Download the example project and choose <b>Projects → Import project</b> in Studio. Check the starting address, the text to type and the final assertion. Keep real credentials and private links out of the project.</p>
+      <button id="draft" class="btn secondary"><i data-icon="download"></i>Example project</button>
+      <h3 id="cli">3. Record on your machine</h3>
+      <p>In Studio, select <b>Record</b>, check the destination and steps, then select <b>Start recording</b>. When the take finishes, choose <b>Review take</b> to watch the result.</p>
+      <p>Prefer the terminal? Save the matching script below as <code>demo.json</code> in your ItsaDemo checkout. Keep the sample server running, then validate the file and review the actions before recording.</p>
+      <pre>node bin/itsademo.js validate demo.json
+node bin/itsademo.js record demo.json --out tour.mp4</pre>
+      <button id="scenario" class="btn secondary"><i data-icon="download"></i>CLI script</button>
+      <h3>4. Update just what changed</h3>
+      <p>If “New project” becomes “Create new”, ask your assistant to update that button target in scene 2. Review the change, run the script with a fresh filename and check the new video. Never replay a real purchase or publication just to refresh footage.</p>
+    </div>
+  </section>
+  <section id="mcp" class="wrap split">
+    <div><div class="kicker">Developer preview</div><h2>One connection for your assistant</h2></div>
+    <div>
+      <p>The Model Context Protocol (MCP) gives your assistant a way to ask ItsaDemo for the script format and check a draft. It can use <code>demo_guide</code> to see an example and <code>compile_demo</code> to produce a Studio project and CLI script.</p>
+      <p>The hosted connector is in development. Today you can use the CLI guide in your checkout. The MCP server accepts the draft your assistant sends it. It has no access to your browser session and cannot record or publish a demo.</p>
+      <p><b>Prefer a completely model-free recording?</b> Leave Voice off. Captions work independently. Turning Voice on asks the separate CLI to synthesize speech with a local model, which may require a download.</p>
+      <a href="/studio#projects" class="btn primary">View projects <i data-icon="arrow"></i></a>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap"><a href="/"><img class="logo" src="/logo.png" alt="ItsaDemo!"></a><span>Your app. On cue.</span><a href="/studio" class="inline">Open Studio <i data-icon="northeast"></i></a></div></footer>
+</body>
+</html>

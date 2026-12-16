@@ -1,0 +1,85 @@
+header #export{margin-right:-12px}
+#record span{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:currentColor}
+#record[data-active=yes] span{animation:recording 1.3s ease-in-out infinite}
+@keyframes recording{50%{opacity:.42}}
+#capture{width:min(94vw,600px);max-height:92dvh;overflow:auto;padding:28px}
+#capture-phase{font-size:11px;letter-spacing:.13em;font-weight:700;text-transform:uppercase;color:var(--red)}
+#capture h2{font-size:26px;margin:16px 34px 5px 0;overflow-wrap:anywhere}
+#capture-url{font-size:14px;color:var(--muted);margin:0 0 10px;overflow-wrap:anywhere;max-height:5rem;overflow:auto}
+#capture-summary{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--muted);line-height:1.7;overflow-wrap:anywhere}
+#latest-take{margin-left:auto;font-size:13px;font-weight:500;color:#bf242c}
+.rail-head{flex-wrap:wrap;gap:10px}
+.capture-progress{margin:22px 0 12px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;font-weight:700}
+#clock{font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--muted)}
+#capture-meter{grid-column:1/-1;accent-color:var(--red);height:8px;width:100%;border:none;border-radius:5px;overflow:hidden;background:var(--line)}
+#capture-meter::-webkit-progress-bar{background:var(--line)}
+#capture-meter::-webkit-progress-value{background:var(--red);transition:width .2s}
+#capture-scenes{max-height:33vh;overflow:auto;border-radius:10px;border:1px solid var(--line)}
+#capture-scenes details+details{border-top:1px solid var(--line)}
+#capture-scenes summary{display:flex;align-items:center;gap:12px;list-style:none;font-size:14px;padding:13px 15px;cursor:pointer}
+#capture-scenes summary::after{content:'›';transform:rotate(90deg);color:var(--muted);font-size:18px}
+#capture-scenes details[open] summary::after{transform:rotate(-90deg)}
+#capture-scenes summary::-webkit-details-marker{display:none}
+#capture-scenes summary:hover{background:var(--fog)}
+#capture-scenes summary b{overflow-wrap:anywhere}
+#capture-scenes summary small{margin-left:auto;color:var(--muted);white-space:nowrap;font-size:12px}
+#capture-scenes summary span{display:grid;place-items:center;width:28px;height:28px;flex:none;font-size:12px;font-weight:700;color:var(--muted);background:#eff0f3;border-radius:7px}
+#capture-scenes [data-state=active] summary,#capture-scenes [data-state=failed] summary{background:#fff0ee}
+#capture-scenes [data-state=active] summary span,#capture-scenes [data-state=failed] summary span{color:var(--paper);background:var(--red)}
+#capture-scenes [data-state=done] summary span{color:#196a45;background:#dff5e9}
+#capture-scenes ol{padding:0 20px 12px 57px;margin:0;line-height:1.8;overflow-wrap:anywhere;font-size:13px;color:var(--muted)}
+#capture-hint,#capture-alert{font-size:13px;line-height:1.55;overflow-wrap:anywhere;margin:15px 0}
+#capture-alert{background:#ffece7;border-radius:8px;padding:12px;color:#99252a}
+.capture-actions{display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+#capture-captions{display:flex;align-items:center;flex-wrap:wrap;gap:3px 10px;padding:9px 13px;background:var(--fog);border-radius:8px;font-size:13px;margin-bottom:18px}
+#capture-lines{margin-right:auto}
+#capture-captions button{display:flex;align-items:center;gap:5px;font-weight:600;padding:7px 3px;color:var(--pressed)}
+#capture-captions button:hover{text-decoration:underline}
+#capture-captions .icon{height:15px;width:15px}
+#stop-run{color:#ba2429}
+#capture-options{margin:16px 0 12px}
+.capture-modes{display:grid;grid-template-columns:repeat(3,1fr);padding:4px;background:#eeeff2;border-radius:10px}
+.capture-modes label{position:relative;display:grid;place-items:center;min-height:36px;font-size:13px;font-weight:500;cursor:pointer;border-radius:7px;color:var(--muted);text-align:center}
+.capture-modes input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.capture-modes label:has(:checked){background:white;box-shadow:0 1px 4px #20263226;color:var(--ink);font-weight:700}
+.capture-modes label:has(:focus-visible){outline:3px solid #4286de}
+#profile-info{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:14px 0;padding:14px;border:1px solid var(--line);border-radius:10px}
+#profile-info div{flex:1 1 220px;font-size:14px;overflow-wrap:anywhere}
+#profile-note{margin:4px 0 0;font-size:13px;line-height:1.45;color:var(--muted)}
+#profile-info .btn{min-height:36px;font-size:13px;padding-inline:12px}
+#window-choice{display:flex;align-items:center;gap:8px;margin:14px 0;font-size:13px;cursor:pointer}
+#include-window{accent-color:var(--red);width:16px;height:16px;margin:0}
+#manual-guide{padding-left:20px;margin:14px 0;font-size:14px;line-height:1.55}
+#manual-guide li+li{margin-top:7px}
+#manual-guide li::marker{font-weight:700;color:var(--red)}
+#capture-summary:empty{display:none}
+@media(max-width:980px){
+  header{gap:9px;padding-inline:14px}
+  header #brand-link,header #export,header .review-link{margin:0}
+  header .btn{padding-inline:9px}
+}
+@media(max-width:800px){
+  header{flex-wrap:wrap;height:auto;padding-block:10px}
+  header #status{order:8;flex-basis:100%;text-align:right;font-size:11px}
+  header .logo{width:112px}
+  header .btn{font-size:13px}
+  header .btn .icon{display:none}
+}
+@media(max-width:610px){
+  header{gap:6px}
+  header #library{margin-left:auto}
+  header #status{flex-basis:auto;order:4;flex:1;text-align:left}
+  header .review-link{order:5}
+  header #export{order:6}
+  #record{order:7;gap:5px}
+  header .btn{font-size:12px;padding-inline:7px;min-height:36px}
+  header #brand-link{order:3}
+  header::after{content:'';order:3;flex-basis:100%;height:0}
+  #capture{padding:20px}
+  #capture h2{font-size:22px}
+  .capture-modes label{font-size:12px;line-height:1.2;padding:5px}
+  #capture-scenes summary{gap:7px;padding:10px 8px;font-size:13px}
+  #capture .btn{font-size:13px;padding-inline:11px}
+  .capture-actions{gap:7px}
+}
+@media(max-width:375px){header #status{order:8;flex-basis:100%}header #record{margin-left:auto}}

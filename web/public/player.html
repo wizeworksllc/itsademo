@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Watch • ItsaDemo!</title>
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/player.css">
+<script type="module" src="/player.mjs"></script>
+</head>
+<body>
+<header hidden><div>
+  <img class="logo" src="/logo.png" alt="ItsaDemo!">
+  <span><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span id="access">Private video</span></span>
+</div></header>
+<main>
+  <div id="notice" role="status">Opening recording…</div>
+  <section id="video" hidden>
+    <div class="title">
+      <div><h1 id="title"></h1><span id="until"></span></div>
+      <div id="text-controls" hidden>
+        <button id="cc" aria-pressed="false" aria-label="Closed captions"><b>CC</b> Captions</button>
+        <button id="read" aria-expanded="false" aria-controls="transcript">
+          <svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18M3 12h18M3 19h12"/></svg>Transcript
+        </button>
+      </div>
+    </div>
+    <div id="view-layout">
+      <div>
+        <video id="player" playsinline controls preload="metadata"></video>
+        <nav id="chapters" aria-label="Video chapters" hidden></nav>
+      </div>
+      <aside id="transcript" aria-label="Transcript" hidden>
+        <div class="heading"><h2>Transcript</h2><small id="matches" role="status"></small></div>
+        <input id="search" type="search" placeholder="Search transcript" aria-label="Search transcript" autocomplete="off" maxlength="240">
+        <div id="lines"></div>
+        <p id="no-lines" hidden>No matching lines. Try another word.</p>
+      </aside>
+    </div>
+    <small id="text-error" role="status" hidden>Transcript unavailable. Trying again shortly.</small>
+  </section>
+  <section id="feedback" hidden>
+    <div class="heading">
+      <h2>Review notes</h2>
+      <button id="export-notes" class="btn secondary" disabled>Export notes</button>
+    </div>
+    <form id="note-form">
+      <output id="time">0:00.0</output>
+      <input id="note" placeholder="Leave a note at this time…" aria-label="Note for this moment" maxlength="500" autocomplete="off" required>
+      <button class="btn primary">Add note</button>
+    </form>
+    <div id="list"></div>
+    <div id="handoff" hidden>
+      <input id="reviewer" placeholder="Your name (optional)" aria-label="Your name (optional)" autocomplete="off" maxlength="60">
+      <button id="send-notes" class="btn primary">Send to Studio</button>
+    </div>
+    <small id="submission" role="status"></small>
+    <small>Unsent notes stay in this tab. Send them to the author or export a copy before closing.</small>
+  </section>
+</main>
+</body>
+</html>
