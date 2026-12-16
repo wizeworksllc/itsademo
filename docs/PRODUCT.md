@@ -4,6 +4,8 @@
 
 ItsaDemo! records repeatable browser walkthroughs from a script. It is useful for teams demonstrating a product, documenting a workflow or showing a reviewer how an integration works. The initial product is the CLI. A scenario should be readable, the cursor should explain what happened and a viewer should be able to see the outcome of an action.
 
+Hosted Studio must record live, internet-accessible websites and apps with or without sign-in. An author using a phone or tablet can complete the whole workflow with their computer off. The CLI also supports these sites and is the local option for internal networks, localhost and sessions tied to a trusted desktop. See the [cloud recording launch requirements](PLATFORM.md#cloud-recording-launch-requirements).
+
 The two main use cases have different visual requirements.
 
 | Use | What the viewer needs | Starting point |
@@ -22,6 +24,6 @@ Keep framing, camera zoom, voice, captions and highlights independent. The user 
 
 ## Product boundaries
 
-The repository contains a CLI, native Windows capture helpers, an example studio, review tooling and an offline player. The example studio is an in-memory fixture. The player is a generated local review page. No hosted editor, account backend, billing service, cloud rendering queue or streaming destination is implemented here.
+The repository contains a CLI, native Windows capture helpers, Studio, review tooling and an offline player. The [local platform preview](../platform/README.md) includes accounts, workspace storage and recording and rendering queues. Forma is a test fixture. The sandboxed browser currently runs offline, and live cloud recording remains open.
 
 The word broadcast emerged from the visual concepts. The user asked to preserve the idea for later. [The broadcast board](../images/ItsaDemo%20Broadcast%20Brand%20Board.png) and [roadmap](../ROADMAP.md) describe it. A later prototype could reuse scene planning with a presenter preview, safe holding screen and manual recovery. Start locally before considering actual streaming.

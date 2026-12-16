@@ -14,7 +14,13 @@ Windows capture shows [scripted popups](examples/popup-test.yaml) over the opene
 
 [Video masking](README.md#mask-an-existing-recording) exports a silent copy with opaque boxes over selected frame ranges. The [RocketEase example](examples/rocketease-facebook-review.masks.yaml) covers account identifiers in the workspace and Facebook screens.
 
-## Next — app review workflows
+## Hosted launch requirement — live custom websites
+
+An author must be able to record a live public website or web app from a phone, tablet or desktop with no CLI installation or paired computer. Both signed-out and signed-in workflows must pass the [cloud recording acceptance tests](docs/PLATFORM.md#cloud-recording-launch-requirements). Forma and offline copies are test aids.
+
+Build live public navigation and backend requests first, then private sign-in and recording in the same managed browser session. Both are required for launch. Keep the CLI available for public sites, internal networks, localhost and trusted desktop sessions.
+
+## App review workflows
 
 The [RocketEase pilot](review/README.md) exercised Chrome window capture, duplicate channel names, local media uploads, scope captions and delivery receipts on LinkedIn, TikTok, Facebook, Instagram and YouTube. The Google draft includes YouTube consent, upload and replies. Business Profile and GA4 still have setup previews. See the [handoff](docs/HANDOFF.md) before continuing.
 

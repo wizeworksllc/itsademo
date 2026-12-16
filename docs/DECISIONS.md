@@ -5,6 +5,7 @@
 | Decision | Why it matters |
 | --- | --- |
 | CLI first, with branding established early | The user wants a working recorder and consistent identity before expanding into a hosted UI. Use the supplied assets. |
+| Live recording of public sites is required for hosted launch | Authors must be able to record both anonymous and authenticated workflows without installing the CLI. Public describes network reachability. A login requirement does not make an app internal. See the [launch requirements](PLATFORM.md#cloud-recording-launch-requirements). |
 | Plain scripts with strict fields | Reviewable YAML and JSON make actions repeatable. Validation catches misspellings before a browser opens. A valid scenario can still perform irreversible actions. |
 | Five independent presentation switches | Different audiences need different footage. A review may need a full browser and real URL while a tour may use voice and embedded camera moves. |
 | Show dropdown selection | A sudden value change looked unnatural. Use Chromium’s in-page picker when available and keep direct selection available for privacy or compatibility. |

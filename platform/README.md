@@ -2,6 +2,8 @@
 
 Studio will run in a browser. Someone using the managed service on a phone should be able to create a walkthrough, start a recording, leave and come back to the result with no desktop setup. The local preview can send Forma and approved Studio projects to a paired CLI. Independent CLI use stays available.
 
+**Cloud recording is still in development.** The local Cloud runner exercises Forma and approved offline copies. Live custom sites currently use the paired CLI. Hosted launch requires [live signed-in and signed-out recording](../docs/PLATFORM.md#cloud-recording-launch-requirements) directly from Studio.
+
 ## Try the local preview
 
 Install the repository's recording dependencies and use Node 24 with Docker Desktop running Linux containers. From the repository root run the following commands.

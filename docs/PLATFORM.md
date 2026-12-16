@@ -8,6 +8,25 @@ The assistant stays with the author. The hosted MCP service can guide and compil
 
 The [platform preview](../platform/README.md) implements Better Auth, owner workspaces, persistent Studio drafts and the Forma job protocol locally. Azure Blob Storage is the selected hosted media store. No public endpoint, external login provider, cloud account or pricing plan has been configured.
 
+## Cloud recording launch requirements
+
+**Open. Both live workflows must pass before hosted launch.** A public app is reachable over the internet, even if every useful screen requires authentication. Signing in to ItsaDemo and signing in to the app being recorded are separate steps.
+
+| Target | Managed cloud at launch | CLI |
+| --- | --- | --- |
+| Public website or app without sign-in | Required | Supported |
+| Public app with sign-in | Required, including private sign-in and continuation in the authenticated session | Supported |
+| Localhost, internal network or a profile tied to a particular computer | Use a device with access | Supported where the device can reach the app |
+
+Use a real phone or tablet with the author's computer off, no paired device and no preloaded page copy. Run both tests on live custom URLs authored in Studio. For each one, close the tab during unattended recording, reconnect, play and download the private MP4, and verify its report against the submitted revision.
+
+1. **Signed out.** Start from a public URL. Load required assets and use a real backend response to demonstrate a change in the page. Verify fresh data appears in the video.
+2. **Signed in.** Start with a fresh managed browser. Give the author private interactive control for sign-in and any required verification. Keep capture paused until the author explicitly resumes. Record a protected screen and a live application interaction in the same session. Verify credentials, login frames and session material are absent from footage, reports and logs. Verify cancellation and timeout dispose of the session.
+
+Enforce outbound policy outside the browser for both paths. Verify permitted dependencies work and private networks, infrastructure endpoints and unapproved destinations stay unreachable across redirects and popups. Test sign-in providers individually. Disclose provider restrictions and offer the CLI explicitly when necessary. A paired run cannot satisfy either cloud test.
+
+Forma tests the pipeline. Offline page copies test isolated replay. Neither exercises live application traffic. Prioritize live networking and private sign-in over further replay features.
+
 ## Service layout
 
 The platform uses PostgreSQL 18 for accounts, sessions, workspace membership, Studio drafts, recording jobs and file metadata. [Docker Compose](../platform/README.md#development-database) runs PostgreSQL and Azurite locally. The hosted targets are Azure Database for PostgreSQL Flexible Server and private Azure Blob Storage. The standalone CLI keeps file-based projects and uses the operating system credential store. [Local device pairing](../platform/README.md#pair-a-computer) uses the API without direct database access.
@@ -53,7 +72,7 @@ The CLI pairs through a browser confirmation showing device name, workspace and 
 ## Execution and privacy
 
 1. Compile and validate the reviewed revision before it can enter the queue. Bind authorization to the exact revision, destination, profile choice and external actions. Require a new decision after any material change.
-2. Show runner capabilities before submission. A managed browser can serve public web workflows. Localhost, private networks, existing browser profiles and native Windows capture require an eligible paired device. Never silently move the job or its private inputs to another runner.
+2. Show runner capabilities before submission. The managed browser must serve signed-in and signed-out public web workflows. Localhost, private networks, existing desktop profiles and native Windows capture require an eligible paired device. Never silently move the job or its private inputs to another runner.
 3. For a managed job, provision a disposable browser instance with restricted networking, temporary storage and a hard lifetime. Enforce destination policy on all network requests, redirects and popups outside the browser process. Keep infrastructure services and private networks inaccessible. Apply time, media and concurrency limits.
 4. When a workflow needs sign-in, pause capture before showing a private interactive browser to the authorized operator. Keep user input, session data and authentication frames out of logs, artifacts and MCP. Resume recording only after an explicit operator decision. Time out safely if the user leaves. Test each provider separately. Offer a paired-device workflow when a provider requires a trusted browser.
 5. Let the runner report progress while Studio is closed. Expired or disconnected work becomes interrupted. Preserve any private diagnostic evidence. Never repeat a write automatically. For large media use resumable, scoped uploads, verify content and commit metadata only once. Keep incomplete objects out of the library.
