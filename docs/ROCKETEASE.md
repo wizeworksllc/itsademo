@@ -60,6 +60,7 @@ A manual Analytics refresh cleared YouTube from the degraded list. A custom peri
   - 6 Threads permissions: `threads_basic`, `threads_content_publish`, `threads_read_replies`, `threads_manage_replies`, `threads_manage_insights` and `threads_keyword_search` (`packages/providers/src/threads/client.ts`).
   - `public_profile`, added by Facebook Login.
   - The **Marketing API Access Tier** feature.
+- **Rechecked December 15, 9:25 PM (read-only, not submitted):** still the same 24 items. Footage now exists for the 6 Threads items (`05-Threads.mp4`), `public_profile`, `pages_show_list` and `business_management` (consent take), and publishing, comments, replies and reports (`04-Meta.mp4`). No footage: `pages_messaging`, `instagram_manage_messages` (dropped by the user), `ads_read`, `ads_management`, Marketing API Access Tier (no ad account) and live webhook proof for `pages_manage_metadata`. Removing an item needs the user's decision; RocketEase's Meta `SCOPES` would then need the same change.
 - Meta wants a recording for every item. The current Meta draft covers none of the 6 Threads permissions. No Threads footage exists yet. The checklist must also explain `public_profile` and the Marketing API Access Tier. No DMs were sent and no ad spend was made. A separate reviewer login, test conversations, ad account and paid confirmation require further coordination.
 
 ## Threads
