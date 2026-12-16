@@ -98,8 +98,15 @@ nav select{min-width:0;flex:1;text-overflow:ellipsis}
 #new-space{border:1px solid #d5d5db;background:white;border-radius:8px;width:44px;height:44px}
 .intro h1{overflow-wrap:anywhere;margin-bottom:8px}
 .intro p{font-size:14px;overflow-wrap:anywhere}
-#edit{float:right;margin-left:12px}
+.intro,.actions{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .intro{margin-bottom:24px}
+.intro>div:first-child{flex:1;min-width:min(310px,100%)}
+#custom{padding:32px;align-self:center}
+#custom p{margin-top:10px;font-size:15px}
+#outline:not([hidden])+ol{display:grid;gap:12px;max-height:280px;overflow:auto;overflow-wrap:anywhere;font-size:14px}
+#template{display:block;width:100%;height:44px;border:1px solid #d5d5db;background:white;border-radius:8px;margin-top:6px;padding:0 8px}
+#details #file{padding:8px;font-size:14px}
+#file-row small{font-weight:400}
 #editor{max-width:450px}
 #details{padding:6px}
 @media(max-width:880px){

@@ -1,5 +1,6 @@
 import '/ui.mjs'
 import { access,authenticate } from '/access.mjs'
+import { blank,readEditable } from '/model.mjs'
 
 const $=id=>document.getElementById(id)
 const form=$('recording'),dialog=$('review'),player=document.querySelector('video')
@@ -55,7 +56,7 @@ function el(tag,text) {
 function enable() {
   const target=form.elements.target.value
   const available=workspace?.runners.some(r=>r.target===target && r.online)
-  $('record').disabled=busy || !available || workspace.jobs.some(j=>j.target===target && !finished.includes(j.state))
+  $('record').disabled=busy || !available || !workspace.revision || workspace.jobs.some(j=>j.target===target && !finished.includes(j.state))
 }
 function row(job) {
   const article=el('article',''),title=el('div','')
@@ -115,7 +116,13 @@ function showProjects(next) {
   $('identity').textContent=next.account.name
   $('identity').title=next.account.email
   $('project').textContent=next.selected.name
-  $('example').textContent='Creates “'+next.selected.example+'” in Forma.'
+  const custom=!next.revision
+  $('kind').textContent=custom?'Studio project':'Forma sample'
+  $('edit').hidden=$('cover').hidden=form.hidden=custom
+  $('custom').hidden=$('outline').hidden=!custom
+  $('example').textContent=custom?next.scenes.length+(next.scenes.length===1?' scene':' scenes')+' · Version '+next.selected.version:
+    'Creates “'+next.selected.example+'” in Forma.'
+  $('studio').disabled=false
   for (const [id,selected] of [['spaces',space],['projects',project]]) {
     const menu=$(id)
     if (menu.dataset.version!==JSON.stringify(next[id])) {
@@ -131,8 +138,8 @@ async function refresh() {
     const next=await post('workspace')
     if (id!==refreshId) return
     showProjects(next)
-    if (!workspace || workspace.revision!==next.revision)
-      $('scenes').replaceChildren(...next.scenes.map(s=>el('li',s)))
+    if (!workspace || workspace.selected.id!==next.selected.id || workspace.selected.version!==next.selected.version)
+      $('scenes').replaceChildren(...next.scenes.map(s=>el('li',s || 'Untitled scene')))
     workspace=next
     for (const runner of next.runners) {
       $(runner.target).textContent=runner.online?'Online':'Offline'
@@ -166,22 +173,35 @@ async function switchTo(spaceId,projectId) {
   select(spaceId,projectId)
   workspace=previous=null
   $('list').replaceChildren()
-  $('record').disabled=true
+  $('studio').disabled=$('record').disabled=true
   $('edit').disabled=$('new-space').disabled=$('new-project').disabled=true
   await refresh()
   $('edit').disabled=$('new-space').disabled=$('new-project').disabled=false
 }
+$('studio').onclick=()=>{if (workspace) location.assign('/studio')}
 $('spaces').onchange=()=>switchTo($('spaces').value,null)
 $('projects').onchange=()=>switchTo(space,$('projects').value)
 function editor(kind) {
   if (!workspace) return
   const group=kind==='space',edit=kind==='edit'
   const current=workspace.selected
-  $('edit-title').textContent=group?'New workspace':edit?'Edit project':'New Forma project'
+  $('edit-title').textContent=group?'New workspace':edit?'Edit project':'New project'
+  $('template-row').hidden=group || edit
+  $('template').value='forma'
+  $('file').value=''
   $('title-label').textContent=group?'Workspace name':'Walkthrough title'
   $('title').value=edit?current.name:''
-  $('example-row').hidden=group
-  $('value').required=!group
+  $('template').onchange=()=>{
+    const importing=$('template').value==='import',forma=$('template').value==='forma'
+    $('file-row').hidden=!importing
+    $('file').required=importing
+    $('title-row').hidden=importing
+    $('title').required=!importing
+    $('example-row').hidden=group || !forma
+    $('value').required=!group && forma
+    $('edit-error').hidden=true
+  }
+  $('template').onchange()
   $('value').value=edit?current.example:'Brand refresh'
   $('edit-error').hidden=true
   $('editor').showModal()
@@ -191,13 +211,29 @@ function editor(kind) {
     $('save').disabled=$('cancel-edit').disabled=true
     try {
       const name=$('title').value.trim()
+      if ($('template').value!=='forma') {
+        let draft={...blank(),name}
+        if ($('template').value==='import') {
+          const file=$('file').files[0]
+          if (!file || file.size>2_000_000) throw Error('Choose a Studio project under 2 MB.')
+          const input=JSON.parse(await file.text())
+          if (input?.format==='itsademo.project.v2') throw Error('Remove the brand from a local copy before importing.')
+          draft=readEditable(input)
+          const url=URL.parse(draft.url)
+          if (url?.username || url?.password) throw Error('Remove credentials from the starting URL before importing.')
+        }
+        const result=await post('projects/create',{draft})
+        select(space,result.project)
+        location.assign('/studio')
+        return
+      }
       const result=group?await post('workspaces/create',{name}):await post(edit?'projects/update':'projects/create',
         {name,example:$('value').value.trim(),version:current.version})
       $('editor').close()
       await switchTo(result.workspace || space,result.project)
     } catch (e) {
       $('edit-error').hidden=false
-      $('edit-error').textContent=e.message
+      $('edit-error').textContent=e instanceof SyntaxError?'Choose a valid Studio JSON file.':e.message
     } finally {$('save').disabled=$('cancel-edit').disabled=false}
   }
 }

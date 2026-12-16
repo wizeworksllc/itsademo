@@ -31,7 +31,7 @@ for (const file of ['forma.html', 'showcase.mp4', 'base.css', 'site.css', 'studi
   'annotation-plan.mjs','annotations.mjs','annotations.css',
   'camera-plan.mjs','camera.mjs','camera.css',
   'caption-plan.mjs','captions.mjs','captions.css','follow-edits.mjs',
-  'ui.mjs', 'site.mjs', 'studio.mjs', 'model.mjs']) assets.set('/' + file, 'public/' + file)
+  'ui.mjs', 'site.mjs', 'studio.mjs', 'editor.mjs', 'model.mjs']) assets.set('/' + file, 'public/' + file)
 for (const font of ['inter-400', 'inter-500', 'inter-700', 'montserrat-700', 'montserrat-800']) {
   const [family, weight] = font.split('-')
   assets.set('/' + font + '.woff2',

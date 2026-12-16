@@ -39,12 +39,20 @@
     <div><label for="spaces">Workspace</label><select id="spaces"></select><button id="new-space" aria-label="New workspace" title="New workspace"><i data-icon="plus"></i></button></div>
     <div><label for="projects">Project</label><select id="projects"></select><button id="new-project" class="btn secondary"><i data-icon="plus"></i>New project</button></div>
   </nav>
-  <div class="intro"><span>Forma sample</span><h1 id="project"></h1>
-    <button id="edit">Edit project</button><p id="example"></p></div>
+  <div class="intro">
+    <div><span id="kind">Forma sample</span><h1 id="project"></h1><p id="example"></p></div>
+    <div class="actions"><button id="edit">Edit project</button>
+      <button class="btn secondary" id="studio"><i data-icon="film"></i>Open Studio</button></div>
+  </div>
   <section class="setup" aria-label="Record a walkthrough">
     <div class="story">
-      <img src="/frame-1.png" alt="The Forma gallery where the recording starts">
+      <img id="cover" src="/frame-1.png" alt="The Forma gallery where the recording starts">
+      <h2 id="outline" hidden>Scene outline</h2>
       <ol id="scenes"></ol>
+    </div>
+    <div id="custom" hidden>
+      <h2>Record with the CLI</h2>
+      <p>Open Studio and choose Export script to record this draft. Preview runners only support the original Forma steps.</p>
     </div>
     <form id="recording">
       <fieldset>
@@ -70,7 +78,14 @@
 <dialog id="editor" aria-labelledby="edit-title">
   <form id="details">
     <h2 id="edit-title"></h2>
-    <label><span id="title-label"></span><input required id="title" maxlength="60"></label>
+    <label id="template-row">Start from<select id="template">
+      <option value="forma">Forma sample</option><option value="blank">Blank Studio project</option>
+      <option value="import">Import a Studio project file</option>
+    </select></label>
+    <label id="file-row" hidden>Project file<input type="file" id="file" accept=".json">
+      <small>Choose an unbranded project JSON from Studio. This creates a separate copy in your workspace.</small>
+    </label>
+    <label id="title-row"><span id="title-label"></span><input required id="title" maxlength="60"></label>
     <label id="example-row">Project name to enter in Forma<input id="value" maxlength="60"></label>
     <p id="edit-error" role="alert" hidden></p>
     <div class="downloads"><button type="button" class="btn secondary" id="cancel-edit">Cancel</button><button class="btn primary" id="save">Save</button></div>

@@ -11,7 +11,17 @@ Use the repository's recording dependencies and Node 24. Install the separate pl
 3. Choose **Review** when the job is ready. Play the MP4, then download the video and report.
 4. Select **Studio PC** to run the same revision on the paired device simulation. Try cancelling during recording. A new attempt requires a new **Start recording** action.
 
-Use **New project** to create independent Forma walkthroughs. The plus beside **Workspace** creates another workspace with its own starter project. The selectors remember your choices in the current tab. Opening a new browser starts with your first workspace. Existing recordings retain the revision used when submitted.
+The plus beside **Workspace** creates another workspace with its own starter project. The selectors remember your choices in the current tab. Opening a new browser starts with your first workspace. Existing recordings retain the revision used when submitted.
+
+### Edit a workspace project
+
+Choose **Open Studio** for the selected project, or **New project** → **Blank Studio project** to start from scratch. The scene timeline, actions, narration, presentation switches and script export use the [same editor](../web/public/editor.mjs) as local Studio. The workspace editor saves drafts, including unfinished scenes, to the signed-in workspace. Wait for **Saved in workspace** before closing the tab. **Done** returns to the dashboard. A bookmark to an open project works in another signed-in browser with access to that workspace.
+
+Each save checks the version you opened. If another tab saved first, choose **Save as new project** to keep both drafts or **Reload saved version** to discard your changes. If a save fails, leave the tab open, reconnect and select **Save now**. **Save project file** downloads an independent copy. Unsaved edits live in memory and can be lost on close or sign-out. Keep secrets out of scene text, action inputs and URLs. These fields are project content.
+
+To bring in an existing unbranded project, choose **Save project file** in local Studio. In the platform choose **New project** → **Import a Studio project file** and select that JSON. This creates a new copy. Drafts are limited to 2 MB. Brand artwork, backups, take history, assembly and sharing stay in local Studio. No browser library is uploaded automatically.
+
+Only a project matching the Forma template can use preview runners. Use **Edit project** on the dashboard to change its title and example together. Other edits can turn the project into a custom draft. **Export script** keeps CLI recording available for those drafts. The platform never sends a custom draft to a preview worker.
 
 **Development use only.** This is a loopback service on `127.0.0.1`. Keep it private. Each runner uses a separate local process, a fresh browser and FFmpeg. Both workers service authenticated workspaces for this preview. The device simulation never opens a saved Chrome profile. The only permitted scenario is the three-scene Forma template with two editable text fields.
 
@@ -58,7 +68,8 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | --- | --- |
 | `/v1/workspace` | Account, workspaces, projects, current revision, runner availability and recent project jobs |
 | `/v1/workspaces/create` | Create an owner workspace and starter project |
-| `/v1/projects/create` or `update` | Save `name` and `example`. Updates also require the current `version`. Stale writes return 409 |
+| `/v1/projects/open` or `version` | Read the editable draft and version or check its version alone |
+| `/v1/projects/create` or `update` | Save a Studio `draft` or the Forma fields `name` and `example`. Updates require the current `version`. Stale writes return 409 |
 | `/v1/jobs` | Submit `revision`, a client-generated `request` UUID, `target` of `managed` or `device` and the selected `device` ID for device jobs |
 | `/v1/jobs/{id}/status` or `cancel` | Read a job or request cancellation |
 | `/v1/jobs/{id}/movie` or `report` | Retrieve a completed MP4 or JSON report in the current workspace |
@@ -83,6 +94,8 @@ The author, workspace and request UUID identify a single submission. Retrying th
 The API checks report shape, expected script and step identities, successful steps, MP4 signature, file size, duration metadata and SHA-256. It checks the lease again at commit. These checks detect mismatched files. They do not establish that an untrusted runner recorded a genuine business outcome.
 
 ## Checks
+
+Run `node platform/studio-check.mjs` for workspace autosave, mobile access, competing edits, offline retry, project transfer, CLI export, bookmarks and cross-tab sign-out.
 
 Run `npm test --prefix platform` for verification, recovery, Google redirect and cancellation, account isolation, session revocation, workspace and project access, request replay, competing claims, restart, heartbeat expiry, cancellation and invalid uploads. Run `node platform/check.mjs` to verify temporary accounts through local mail, edit and record the sample through both runners, reopen browser sessions at phone, desktop and tablet sizes, cancel a live job, verify private downloads and recover an account. The browser test uses headless Chrome. Its screenshots and temporary data stay under `platform/.local/`. Both checks run without live provider credentials.
 

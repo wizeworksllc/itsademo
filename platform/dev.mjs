@@ -15,21 +15,25 @@ const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
   ['/','index.html'],['/app.mjs','app.mjs'],['/access.mjs','access.mjs'],['/style.css','style.css'],
   ['/logo.png','../images/logo-full.png'],['/favicon.png','../images/favicon-128.png'],
-  ...['base.css','ui.mjs','forma.html','frame-1.png'].map(name=>['/'+name,'../web/public/'+name])
+  ['/studio','../web/public/studio.html'],['/studio.mjs','studio.mjs'],
+  ...['base.css','ui.mjs','forma.html','frame-1.png','frame-6.png','frame-11.png','showcase.mp4',
+    'model.mjs','editor.mjs','studio.css','review.css','brands.css','record.css','history.css',
+    'share.css','masks.css','assembly.css','saved-cuts.css','replacement.css','sequence.css',
+    'mixer.css','annotations.css','camera.css','captions.css'].map(name=>['/'+name,'../web/public/'+name])
 ])
 for (const name of ['inter-400','inter-500','inter-700','montserrat-700','montserrat-800']) {
   const [family,weight]=name.split('-')
   assets.set('/'+name+'.woff2','../node_modules/@fontsource/'+family+'/files/'+family+'-latin-'+weight+'-normal.woff2')
 }
-const types={html:'text/html; charset=utf-8',mjs:'text/javascript',css:'text/css',png:'image/png',woff2:'font/woff2'}
+const types={html:'text/html; charset=utf-8',mjs:'text/javascript',css:'text/css',png:'image/png',woff2:'font/woff2',mp4:'video/mp4'}
 const agents=[
   {id:'managed-1',target:'managed',previewPool:true},
   {id:'studio-pc',target:'device',previewPool:true}
 ]
 const token=()=>randomBytes(32).toString('hex')
 
-async function read(req,binary) {
-  const limit=binary?maxMovie+256*1024+4:4096
+async function read(req,binary,bodyLimit=4096) {
+  const limit=binary?maxMovie+256*1024+4:bodyLimit
   requireThat(req.headers['content-type']===(binary?'application/octet-stream':'application/json'),415)
   const chunks=[]
   let length=0
@@ -75,6 +79,10 @@ export async function start({port=4175,folder=local,workers=true,authOptions}={}
     try {
       requireThat(origin && library && 'http://'+req.headers.host===origin,403)
       if (req.method==='GET' && assets.has(path)) {
+        if (path==='/studio' && !await identity.user(req)) {
+          res.writeHead(303,{Location:'/','Cache-Control':'no-store'})
+          return res.end()
+        }
         const file=assets.get(path)
         return reply(await readFile(new URL(file,import.meta.url)),200,types[file.split('.').at(-1)])
       }
@@ -119,27 +127,31 @@ export async function start({port=4175,folder=local,workers=true,authOptions}={}
       }
       requireThat(req.headers.origin===origin && req.headers['x-itsademo']==='preview' &&
         (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site']==='same-origin'),403)
-      const body=await read(req,false)
       const account=await identity.user(req)
       requireThat(account,401,'Sign in to continue.')
+      const writing=path==='/v1/projects/create' || path==='/v1/projects/update'
+      const body=await read(req,false,writing?2_010_000:4096)
       const workspace=req.headers['x-workspace'],project=req.headers['x-project']
       if (path!=='/v1/workspace') requireThat(workspace && project,400,'Choose a workspace and project.')
       const scope=library.resolve(account,workspace,project)
       const {spaces,projects,active,selected,revision}=scope
       const user={id:account.id,workspace:active.id,project:selected.id,devices:['studio-pc']}
       if (path==='/v1/workspaces/create') return reply(library.create(user.id,body.name),201)
-      if (path==='/v1/projects/create' || path==='/v1/projects/update')
-        return reply(library.write(scope,body,path.endsWith('/update')))
+      if (writing) return reply(library.write(scope,body,path.endsWith('/update')))
+      if (path==='/v1/projects/open') return reply({workspace:active.name,version:selected.version,
+        recordable:!!revision,draft:library.read(scope)})
+      if (path==='/v1/projects/version') return reply({version:selected.version})
       if (path==='/v1/workspace') {
         const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
-        return reply({account,spaces,projects,active,selected,revision:revision.id,
-          scenes:revision.draft.scenes.map(s=>s.name),runners,jobs:jobs.list(user.workspace,user.project)})
+        return reply({account,spaces,projects,active,selected,revision:revision?.id??null,
+          scenes:library.read(scope).scenes.map(s=>s.name),runners,jobs:jobs.list(user.workspace,user.project)})
       }
       if (path==='/v1/jobs') {
+        requireThat(revision,409,'Custom drafts require CLI export in this preview.')
         requireThat(Object.keys(body).every(k=>['target','device','revision','request'].includes(k)))
         requireThat(body.revision===revision.id,409,'This project changed. Review the new version first.')
         await validate(revision)
-        requireThat(library.resolve(account,workspace,project).revision.id===revision.id,409)
+        requireThat(library.resolve(account,workspace,project).revision?.id===revision.id,409)
         jobs.publish(user.workspace,revision)
         return reply(jobs.submit(user,body),202)
       }

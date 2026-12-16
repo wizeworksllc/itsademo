@@ -1,4 +1,15 @@
 body{font-size:14px}
+#sync-warning{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 4%;background:#fff1e6;color:#703411}
+#sync-warning span{flex:1;min-width:min(100%,290px)}
+.workspace-editor #library{max-width:30vw;min-width:0}
+.workspace-editor #library span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.workspace-editor .output .hint{overflow-wrap:anywhere}
+@media(max-width:760px){
+  .workspace-editor header #library{max-width:48vw}
+  .workspace-editor header #status{flex:1 1 116px;text-align:left}
+  .workspace-editor header #export{order:5;margin-right:0}
+  .workspace-editor header #record{order:6}
+}
 header,.row,.tools,.modes,#list>div{display:flex;align-items:center}
 header{gap:26px;border-bottom:1px solid var(--line);padding:0 28px;height:74px}
 .logo{width:143px}
