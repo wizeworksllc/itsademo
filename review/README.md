@@ -67,7 +67,7 @@ Run from the ItsaDemo project root. Replace `linkedin` with `tiktok`, `google`, 
 .\itsademo.cmd record review\scenarios\google-login.yaml --browser chrome --window
 ```
 
-Check the default workspace and the order of identically named channels before recording. After connecting YouTube, the exact-case WizeWorks options were TikTok, Facebook, LinkedIn and YouTube in that order. The channel scenarios assert the loaded network in Analytics. Keep new raw captures private until reviewed. To regenerate the five workspace scripts from [scenes.mjs](scenes.mjs), run `node --input-type=module -e "import('./review/scenes.mjs').then(m => m.build())"`. The login scenario is maintained separately.
+Check the default workspace before recording. Several Analytics channels share the name WizeWorks, and their order changes. The scenarios pick them by channel ID (`value`) and assert the loaded network. [scenes.mjs](scenes.mjs) lists the IDs in `channel`. Keep new raw captures private until reviewed. The YAML files in `scenarios/` are edited directly. `node bin/itsademo.js batch review/check-batch.yaml --live` re-checks all 6 read-only scenarios.
 
 ## Rebuild this edit offline
 

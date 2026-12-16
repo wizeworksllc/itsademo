@@ -6,7 +6,7 @@ All paths in this guide are relative to the ItsaDemo root. The [review directory
 
 | Item | Purpose |
 | --- | --- |
-| `review/scenes.mjs` and `review/scenarios/*.yaml` | Generator and repeatable read-only scripts. The Google login YAML is maintained separately. |
+| `review/scenes.mjs` and `review/scenarios/*.yaml` | Step helpers for review scripts (`act`, `confirm`, `until`, `pick` by channel ID) and the repeatable read-only scenarios. The YAML files are the source; the old generator was removed on December 15, 2026 because it still held stale channel positions. |
 | `review/supervised.mjs` and `review/*-supervised.mjs` | Standard Chrome recording launchers for Google, LinkedIn and TikTok. They read local draft URLs to locate WizeLens Accounts. Google uses the existing Meta draft as its workspace seed. |
 | `recordings/review/parts/*.mp4` | **Private** original shots, including incomplete takes. Only a subset appears in the edits. Preserve original filenames and bytes. |
 | `recordings/review/edit/sources.json` | SHA-256 map binding checked footage to masks. Preserve it with the original shots. Other edit files include clip caches, concatenation lists and previous ZIPs. |
