@@ -6,7 +6,7 @@ import { setupMixer } from './mixer.mjs'
 import { setupAnnotations } from './annotations.mjs'
 import { setupCamera } from './camera.mjs'
 import { trimAnnotations,hasText } from './annotation-plan.mjs'
-import { checkMovie,matchesTake } from './evidence.mjs'
+import { checkSource,movieURL,matchesTake } from './evidence.mjs'
 import { icon } from './ui.mjs'
 import { cuts,maxClips,lengthOf,totalFrames,typeOfTake,brandOf,joinFrames,sourceAt,sourceLength,trimFreezes } from './cut-plan.mjs'
 import { builtin,storeKit,loadKit } from './brand-kit.mjs'
@@ -24,12 +24,13 @@ const video = $('video')
 const clock = frames=>Math.floor(frames/1800)+':'+((frames%1800)/30).toFixed(2).padStart(5,'0')
 const clamp = (n,max)=>Math.min(max,Math.max(0,Math.round(n)))
 const date = at=>new Date(at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})
-const name = item=>'V'+(item.index+1)+' · '+typeOfTake(item.run)+' · '+date(item.run.at)
+const name = item=>item.label || 'V'+(item.index+1)+' · '+typeOfTake(item.run)+' · '+date(item.run.at)
 
 const cardName = {opening:'Opening',divider:'Divider',closing:'Closing'}
 const transitions = [...$('transitions').querySelectorAll('button')]
 const types = [...$('cards').querySelectorAll('[data-card]')]
 export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
+  const saving=recorder.workspace?'Saving…':'Saved locally'
   let project,clips,items,active,meta,objectURL,session=0,playing=false,raf,frame
   let kit,art,id,currentBrand,preview,loading=0
   const past=[],future=[]
@@ -212,7 +213,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     project.assembly=structuredClone(clips)
     project.mix=structuredClone(mix)
     project.subtitles=structuredClone(subtitles)
-    $('save').textContent=save()?'Saved locally':'Unsaved · reload Studio'
+    $('save').textContent=save()?saving:'Unsaved · reload Studio'
     updateHistory()
   }
   // The saved draft is detached from the working array. Keep only plan
@@ -317,7 +318,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
   for (const [,input] of links) input.onchange=()=>{
     const enabled=links.filter(([,box])=>box.checked)
     project.follow=enabled.length?Object.fromEntries(enabled.map(([key])=>[key,true])):undefined
-    $('save').textContent=save()?'Saved locally':'Unsaved · reload Studio'
+    $('save').textContent=save()?saving:'Unsaved · reload Studio'
     showLinks()
   }
   function persist(field,edit) {
@@ -363,7 +364,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     }
     to.push(prior)
     from.pop()
-    $('save').textContent='Saved locally'
+    $('save').textContent=saving
     loadSnapshot(saved,prior)
   }
   function loadSnapshot(saved,prior,loaded) {
@@ -586,6 +587,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     $('note').textContent=c?'The first recording sets the video size and version in History. Viewers can see chapter names. Check them before sharing.':
       'Import an MP4 up to 256 MiB and one hour long. Studio makes a 30 fps editing copy on this computer. Your original file stays unchanged.'
     if (c && !firstVideo()) $('note').textContent='Add at least one recording to create your video.'
+    if (recorder.workspace) $('note').textContent=c?'Edits leave the original recordings unchanged. Chapter names appear in the exported MP4.':'Choose a completed recording from this project.'
     if (unlabeled>=0) $('note').textContent='Open Annotate in chapter '+(unlabeled+1)+' to fill in or remove the empty label.'
     if (incomplete) $('note').textContent='Open Captions to finish or remove the incomplete line.'
     $('warning').textContent=originalWarning(clips)
@@ -660,9 +662,8 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     if (imported?.id===run.take && imported.sha256===sha256) file=imported.movie
     else {
       file=await request(run.take,'movie',null,false,signal)
-      const checked=await checkMovie(report,file)
+      await checkSource(report,file)
       signal.throwIfAborted()
-      if (checked!=='Hash matches') throw Error('Cannot verify clip. '+checked)
     }
     if (details.finishedAt!==report.finishedAt || details.sha256!==sha256)
       throw Error('Recording changed during verification.')
@@ -676,7 +677,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     $('edit').hidden=video.hidden=false
     $('end').textContent='of '+(meta.frames-1)
     for (const field of ['scrub','frame','first','last']) $(field).max=meta.frames-1
-    video.src=objectURL=URL.createObjectURL(file)
+    video.src=objectURL=movieURL(file)
     seek(Math.min(c.last,c.first+offset))
     draw(true)
   }
@@ -731,7 +732,8 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     release()
     active=-1
     draw()
-    $('message').textContent=items.length?'Choose a recording and select Add clip.':'Record a walkthrough or import an MP4 to start editing.'
+    $('message').textContent=items.length?'Choose a recording and select Add clip.':recorder.workspace?
+      'Save a recording in this workspace to start editing.':'Record a walkthrough or import an MP4 to start editing.'
     $('start').hidden=!!items.length
   }
   $('record').onclick=()=>{
@@ -821,7 +823,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     feedback.open(reviewed,run,context)
     return run
   }
-  function open(context) {
+  function open(context,addTake) {
     timings.clear()
     openedByLink=location.hash==='#assemble'
     project=entry()
@@ -840,10 +842,14 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     mixer.chapters()
     document.querySelector('#screen video').pause()
     document.getElementById('history').close()
-    $('save').textContent=clips.length?'Saved locally':''
+    $('save').textContent=clips.length?(recorder.workspace?'Saved in workspace':'Saved locally'):''
     error()
     dialog.showModal()
-    if (!clips.length) empty()
+    const index=addTake?items.findIndex(item=>item.run.take===addTake):-1
+    if (index>=0 && clips.length<maxClips) {
+      $('source').selectedIndex=index
+      openClip(index,true)
+    } else if (!clips.length) empty()
     else if (context && run?.clips) {
       release()
       active=0
@@ -970,16 +976,17 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     $('play').innerHTML=icon('pause')+' Pause'
     try { await video.play() } catch { if (meta) error('Unable to play the clip.') }
   }
-  $('render').onclick=()=>{
+  $('render').onclick=async()=>{
     try {
       if (project!==entry()) throw Error('Reopen the project to continue.')
       const plan=cuts(clips)
       if (!$('warning').hidden && !confirm($('warning').textContent+' Render with these originals?')) return
-      recorder.assemble(source(firstVideo()).version,plan,brandOf(plan)?kit:undefined,mixPlan(mix),captionPlan(subtitles))
+      const result=recorder.assemble(source(firstVideo()).version,plan,brandOf(plan)?kit:undefined,mixPlan(mix),captionPlan(subtitles))
+      if (recorder.workspace) await result
       dialog.close()
     } catch (e) { error(e.message) }
   }
-  return (sequence,sound,lines,context)=>{
+  function restoreAssembly(sequence,sound,lines,context) {
     const next=cuts(sequence)
     const nextMix=mixPlan(sound)
     const nextCaptions=captionPlan(lines)
@@ -1017,4 +1024,5 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     open(context)
     return true
   }
+  return Object.assign(restoreAssembly,{open})
 }

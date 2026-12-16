@@ -14,7 +14,6 @@ import { mixAudio } from './local-audio.mjs'
 import { captionPlan,paintCaption } from './public/caption-plan.mjs'
 
 const exec = promisify(execFile)
-const original = take=>fileURLToPath(new URL('./.local/takes/'+take+'/movie.mp4',import.meta.url))
 export async function chapterList(file) {
   const {stdout} = await exec(process.env.ITSADEMO_FFPROBE || 'ffprobe',[
     '-v','error','-show_chapters','-of','json',file
@@ -185,7 +184,9 @@ async function captionStream(track,width,height,frames) {
 
 // Keep all boundaries on a 30 fps clock, including mixed sound and silent sources.
 // A clip has exactly 1600 audio samples per frame at 48 kHz.
-export async function renderAssembly({preview=false}={}) {
+export async function renderAssembly({preview=false,workspace=false}={}) {
+  // Workspace workers receive only verified sources in a private staging directory.
+  const original=take=>workspace?take+'.mp4':fileURLToPath(new URL('./.local/takes/'+take+'/movie.mp4',import.meta.url))
   const startedAt = new Date().toISOString()
   const clips = cuts(JSON.parse(await readFile('assembly.json','utf8')))
   let captions
@@ -198,7 +199,8 @@ export async function renderAssembly({preview=false}={}) {
   for (const clip of clips) {
     if (clip.card) continue
     if (!sources.has(clip.take)) {
-      const meta = await maskSource(clip.take,clip.sha256,true)
+      const meta = workspace?{...await probe(original(clip.take),true),sha256:clip.sha256,finishedAt:clip.finishedAt}:
+        await maskSource(clip.take,clip.sha256,true)
       if (await hashFile(original(clip.take))!==clip.sha256) throw Error('Source changed.')
       sources.set(clip.take,meta)
     }
@@ -220,7 +222,7 @@ export async function renderAssembly({preview=false}={}) {
   let start=0
   for (const [i,c] of clips.entries()) {
     if (c.card) inputs.push('-threads','1','-loop','1','-framerate','30','-i',await card(c,i))
-    else inputs.push('-threads','1','-i',original(c.take))
+    else inputs.push('-threads','1',...(workspace?['-protocol_whitelist','file','-f','mov']:[]),'-i',original(c.take))
     const length = lengthOf(c)
     const end = start+length
     metadata.push('[CHAPTER]','TIMEBASE=1/30','START='+start,'END='+end,'title='+c.title.replace(/[\\;=#]/g,'\\$&'))

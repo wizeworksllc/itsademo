@@ -41,6 +41,7 @@ article .btn{font-size:13px;min-height:38px;padding:0 14px}
 dialog{width:min(94vw,900px);padding:22px}
 video{display:block;width:100%;max-height:62dvh;aspect-ratio:16/9;background:#111;border-radius:8px}
 .downloads{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+#review .downloads{flex-wrap:wrap}
 .downloads .btn{font-size:14px;padding-inline:14px}
 @media(max-width:880px){
   main{max-width:540px}

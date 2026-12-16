@@ -135,6 +135,21 @@ export function remember(version, report, verified = false) {
   version.runs.sort((a,b) => a.at-b.at)
 }
 
+// Workspace playback verifies each requested range on the server. Keep
+// independent whole-file verification for imported files and local takes.
+export class ProjectMovie {
+  constructor(url,checksum) {this.url=url;this.checksum=checksum}
+}
+export const movieURL=file=>file instanceof ProjectMovie?file.url:URL.createObjectURL(file)
+export async function checkSource(report,file) {
+  if (file instanceof ProjectMovie) {
+    if (sha(file.checksum) && file.checksum===report.output?.sha256) return
+    throw Error('The recording no longer matches this clip.')
+  }
+  const checked=await checkMovie(report,file)
+  if (checked!=='Hash matches') throw Error('Cannot verify clip. '+checked)
+}
+
 export async function checkMovie(report, file) {
   if (!file) return 'No video selected'
   const out = report?.output

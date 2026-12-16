@@ -14,6 +14,7 @@ import { workspaces } from './workspaces.mjs'
 import { databaseConfig,migrate,pool } from './database.mjs'
 import { devices } from './devices.mjs'
 import { recordingOptions } from './custom.mjs'
+import { assemblyService } from './assembly-service.mjs'
 import { mediaStore } from './media.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
@@ -21,7 +22,13 @@ const assets=new Map([
   ['/','index.html'],['/app.mjs','app.mjs'],['/access.mjs','access.mjs'],['/style.css','style.css'],
   ['/logo.png','../images/logo-full.png'],['/favicon.png','../images/favicon-128.png'],
   ['/studio','../web/public/studio.html'],['/studio.mjs','studio.mjs'],
+  ['/record.mjs','workspace-media.mjs'],['/workspace-cuts.mjs','workspace-cuts.mjs'],
+  ['/workspace-cuts.css','workspace-cuts.css'],['/mark.png','../images/logo-mark.png'],
   ...['base.css','ui.mjs','forma.html','frame-1.png','frame-6.png','frame-11.png','showcase.mp4',
+    'assembly.mjs','mix-plan.mjs','captions.mjs','caption-plan.mjs','cut-plan.mjs','annotation-plan.mjs',
+    'camera-plan.mjs','mixer.mjs','annotations.mjs','camera.mjs','evidence.mjs','mask-plan.mjs','brand-kit.mjs',
+    'title-card.mjs','join-preview.mjs','sequence.mjs','feedback.mjs','replacement.mjs','replacement-timing.mjs',
+    'cut-preview.mjs','follow-edits.mjs','saved-cuts.mjs','cut-playback.mjs','chapter-reuse.mjs','chapter-selection.mjs',
     'model.mjs','editor.mjs','studio.css','review.css','brands.css','record.css','history.css',
     'share.css','masks.css','assembly.css','saved-cuts.css','replacement.css','sequence.css',
     'mixer.css','annotations.css','camera.css','captions.css'].map(name=>['/'+name,'../web/public/'+name])
@@ -62,6 +69,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
   const db=pool(database)
   const links=devices(db)
   const jobs=queue(db,Date.now,media)
+  const assembly=assemblyService(db,jobs,folder)
   const credentials=new Map(agents.map(agent=>[token(),{...agent,lastSeen:0}]))
   const children=[]
   let origin,identity,library,cleanupTimer,cleaning
@@ -78,6 +86,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
     function reply(data,status=200,type='application/json') {
       res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
         'Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"+
+          (path==='/studio'?"; img-src 'self' data: blob:":'')+
           (path==='/forma.html'?"; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'":'')})
       res.end(Buffer.isBuffer(data)?data:JSON.stringify(data))
     }
@@ -164,12 +173,23 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
       const account=await identity.user(req)
       requireThat(account,401,'Sign in to continue.')
       const writing=path==='/v1/projects/create' || path==='/v1/projects/update'
-      const body=await read(req,false,writing?2_010_000:4096)
+      const body=await read(req,false,writing || path.startsWith('/v1/assembly/')?2_010_000:4096)
       const workspace=req.headers['x-workspace'],project=req.headers['x-project']
       if (path!=='/v1/workspace') requireThat(workspace && project,400,'Choose a workspace and project.')
       const scope=await library.resolve(account,workspace,project)
       const {spaces,projects,active,selected,revision}=scope
       const user={id:account.id,workspace:active.id,project:selected.id,version:selected.version}
+      if (path.startsWith('/v1/assembly/')) {
+        requireThat(active.role==='owner',403)
+        const controller=new AbortController()
+        res.once('close',()=>controller.abort())
+        if (path==='/v1/assembly/library') return reply(await assembly.library(user))
+        if (path==='/v1/assembly/info') return reply(await assembly.info(user,body,controller.signal))
+        if (path==='/v1/assembly/save') return reply(await assembly.save(user,body))
+        if (path==='/v1/assembly/create') return reply(await assembly.create(user,body),202)
+        if (path==='/v1/assembly/preview') return await assembly.preview(user,body,res,controller.signal)
+        requireThat(false,404)
+      }
       if (path.startsWith('/v1/devices/')) {
         requireThat(active.role==='owner',403)
         if (path==='/v1/devices/review') return reply(await links.review(user,body.code))
@@ -214,6 +234,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
   })
   async function close() {
     clearInterval(cleanupTimer)
+    await assembly.close()
     for (const child of children) if (child.connected) child.disconnect()
     await new Promise(resolve=>server.close(resolve))
     await cleaning

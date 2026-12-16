@@ -1,5 +1,6 @@
 import { lengthOf,replaceFootage,sourceLength } from './cut-plan.mjs'
 import { icon } from './ui.mjs'
+import { movieURL } from './evidence.mjs'
 import { setupReplacementTiming } from './replacement-timing.mjs'
 
 const $=id=>document.getElementById('swap-'+id)
@@ -167,7 +168,7 @@ export function setupReplacement({items,name,readSource,importFile,commit,kit}) 
     $('effects').checked=$('holds').checked=true
     $('effects-label').hidden=!clip.annotations && !clip.camera
     $('holds-label').hidden=!clip.freezes
-    after.src=url=URL.createObjectURL(loaded.file)
+    after.src=url=movieURL(loaded.file)
     after.hidden=false
     for (const id of ['scrub','first','last']) $(id).max=frames-1
     $('scrub').min=0

@@ -10,10 +10,10 @@ import { describeOutput,version } from '../src/evidence.js'
 const root = fileURLToPath(new URL('./.local/takes/',import.meta.url))
 const exec = promisify(execFile)
 
-export async function probe(path) {
+export async function probe(path,mp4Only=false) {
   const {stdout} = await exec(process.env.ITSADEMO_FFPROBE || 'ffprobe',[
     '-v','error','-show_entries','stream=codec_type,width,height,nb_frames,r_frame_rate,avg_frame_rate,start_time:stream_side_data=rotation',
-    '-of','json',path
+    '-of','json',...(mp4Only?['-protocol_whitelist','file','-f','mov']:[]),path
   ],{windowsHide:true,timeout:30000})
   const streams = JSON.parse(stdout).streams
   const video = streams.find(s=>s.codec_type==='video')

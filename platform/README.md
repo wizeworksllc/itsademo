@@ -40,7 +40,18 @@ Choose **Open Studio** for the selected project, or **New project** → **Blank 
 
 Each save checks the version you opened. If another tab saved first, choose **Save as new project** to keep both drafts or **Reload saved version** to discard your changes. If a save fails, leave the tab open, reconnect and select **Save now**. **Save project file** downloads an independent copy. Unsaved edits live in memory and can be lost on close or sign-out. Keep secrets out of scene text, action inputs and URLs. These fields are project content.
 
-To bring in an existing unbranded project, choose **Save project file** in local Studio. In the platform choose **New project** → **Import a Studio project file** and select that JSON. This creates a new copy. Drafts are limited to 2 MB. Brand artwork, backups, take history, assembly and sharing stay in local Studio. No browser library is uploaded automatically.
+To bring in an existing unbranded project, choose **Save project file** in local Studio. In the platform choose **New project** → **Import a Studio project file** and select that JSON. This creates a new copy. Drafts are limited to 2 MB. Local recordings, assemblies and brand artwork stay in the original library.
+
+### Review and assemble workspace recordings
+
+1. Choose **Review** on a completed workspace recording, then **Review in Studio**. Select a scene to seek to it. Use the video selector to compare recordings from different revisions of the project.
+2. Choose **Add to assembly** to append the recording. To reopen the current timeline without adding a clip, choose **Assemble** on the dashboard or in Studio. Use **Add clip** to include another recording. Set first and last frames, name the chapters and choose **Play all** to preview.
+3. Wait for **Saved in workspace** before closing the tab. Each project has one autosaved assembly with its own version. Editing it leaves the script and recordings unchanged. If a save fails, choose **Retry**. If another tab saved first, **Reload saved assembly** discards the unsaved timeline edits after confirmation.
+4. Choose **Create video**. Once the job appears you can close the tab. Keep the preview server running. You can cancel an active export on the dashboard. Completed assemblies have chapter navigation, an MP4 and a report. Review them with the other project videos. Only original workspace recordings can be used as sources.
+
+The preview supports up to 24 clips including cards, one hour of video and a 1 GiB output file. It uses the built-in brand and the recordings' audio. Device-only takes stay on the paired computer. Use standalone Studio for local media imports, additional audio tracks, custom artwork, named cuts, backups and sharing.
+
+The [assembly service](assembly-service.mjs) looks up recordings in the selected project and stages private files in a temporary directory. A child process runs the shared renderer. Previews stream back to the requesting browser. Exports pin the saved plan, renew a job lease and publish through the same verified storage path as recordings. The local server allows two renders and two metadata probes at a time. Allow temporary disk space for the source files and output. Production still needs isolated workers, storage quotas and cleanup after abrupt shutdown.
 
 ### Record a custom Studio project
 
@@ -124,6 +135,8 @@ With the Compose services running, use `npm run test:azurite --prefix platform`.
 | [Browser](app.mjs) | Load workspace state, select a destination, submit or cancel work, watch progress and retrieve completed results |
 | [Loopback API](dev.mjs) | Verify sessions and workspace membership, validate revisions with the CLI, separate author and runner requests, start the managed simulation and authenticate CLI connections |
 | [Queue](jobs.mjs) | Store immutable revisions, deduplicate submissions, grant exclusive leases and atomically accept verified results |
+| [Workspace Studio](workspace-cuts.mjs) | Review project videos, open the shared timeline and save edits independently of the script |
+| [Assembly service](assembly-service.mjs) | Resolve private sources, check plan versions, manage previews and publish completed exports through the queue |
 | [Runner](runner.mjs) | Poll outbound over HTTP, check the exact permitted draft and hash, report progress, stop on cancellation and submit the result |
 | [Recording adapter](../web/local-takes.mjs) | Run the existing recording worker in temporary storage. Keep preview jobs out of the Studio library |
 
@@ -139,6 +152,9 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/workspaces/create` | Create an owner workspace and starter project |
 | `/v1/projects/open` or `version` | Read the editable draft and version or check its version alone |
 | `/v1/projects/create` or `update` | Save a Studio `draft` or the Forma fields `name` and `example`. Updates require the current `version`. Stale writes return 409 |
+| `/v1/assembly/library` or `info` | Read the project timeline, eligible recordings and finished exports, or verify a recording by `take` and `checksum` |
+| `/v1/assembly/save` | Save a `plan` against its current `version`. Use zero on first save. Stale writes return 409 |
+| `/v1/assembly/preview` or `create` | Preview a plan as an MP4, or start an export with the saved `version` and a unique `request` UUID |
 | `/v1/jobs` | Submit `revision`, a client-generated `request` UUID, `target` of `managed` or `device` and the selected `device` ID for device jobs |
 | `/v1/jobs/{id}/status` or `cancel` | Read a job or request cancellation |
 | `/v1/jobs/{id}/movie` or `report` | Retrieve a completed MP4 or JSON report in the current workspace |
@@ -175,12 +191,12 @@ The API checks report shape, expected script and step identities, successful ste
 
 Run `npm test` from the root for CLI tests only. Run `npm run test:platform` with the Compose services running for platform integration tests. These also exercise concurrent project edits, simultaneous first visits, deduplicated submissions and independent queue consumers.
 
-Run `node platform/custom-check.mjs` for a disposable custom project, cancel and decline paths, a device-only save, private workspace playback and a blocked redirect. It uses a local test site and simulated approval decisions.
+Run `node platform/custom-check.mjs` for a disposable custom project, cancel and decline paths, a device-only save, private workspace playback and a blocked redirect. It also checks that the device-only recording stays out of the mobile assembly library and previews an opening card with the uploaded recording. It uses a local test site and simulated approval decisions.
 
 The browser checks exercise the CLI with a temporary in-memory credential store. Run `node platform/device-check.mjs` for the optional OS integration check. It creates a disposable credential for a random loopback origin, launches separate CLI processes, revokes during capture and removes the test credential.
 
 Run `node platform/studio-check.mjs` for workspace autosave, mobile access, competing edits, offline retry, project transfer, CLI export, bookmarks and cross-tab sign-out.
 
-Run `npm test --prefix platform` for verification, recovery, Google redirect and cancellation, account isolation, session revocation, workspace and project access, request replay, competing claims, restart, heartbeat expiry, cancellation, invalid uploads, a lost block acknowledgment and a seek across a block boundary. Run `node platform/check.mjs` to verify temporary accounts through local mail, edit and record the sample through both runners, reopen browser sessions at phone, desktop and tablet sizes, cancel a live job, verify private downloads and recover an account. The browser test uses headless Chrome. Its screenshots and temporary data stay under `platform/.local/`. Both checks run without live provider credentials.
+Run `npm test --prefix platform` for verification, recovery, Google redirect and cancellation, account isolation, session revocation, workspace and project access, request replay, competing claims, restart, heartbeat expiry, cancellation, invalid uploads, a lost block acknowledgment and a seek across a block boundary. Run `node platform/check.mjs` to verify temporary accounts through local mail, edit and record the sample through both runners, reopen browser sessions at phone, desktop and tablet sizes, cancel a live job, verify private downloads and recover an account. The browser test also trims two recordings, restores the saved assembly, previews it, verifies the export's chapters, frame count and checksum and cancels a second export. It uses headless Chrome. Its screenshots and temporary data stay under `platform/.local/`. Both checks run without live provider credentials.
 
 See the [hosted platform plan](../docs/PLATFORM.md) for migration, identity, device pairing and managed execution.

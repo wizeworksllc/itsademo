@@ -1,5 +1,5 @@
 import { request } from './record.mjs'
-import { checkMovie } from './evidence.mjs'
+import { checkSource,movieURL } from './evidence.mjs'
 import { paintCard } from './title-card.mjs'
 import { joinFrames,lengthOf,sourceAt } from './cut-plan.mjs'
 import { activeAt,paintMark } from './annotation-plan.mjs'
@@ -17,11 +17,10 @@ async function still(clip,index,frame,kit,art,signal) {
   }
   const file=await request(clip.take,'movie')
   signal.throwIfAborted()
-  if (await checkMovie({output:{sha256:clip.sha256}},file)!=='Hash matches')
-    throw Error('Could not verify this recording for preview.')
+  await checkSource({output:{sha256:clip.sha256}},file)
   signal.throwIfAborted()
   const video=document.createElement('video')
-  const url=URL.createObjectURL(file)
+  const url=movieURL(file)
   try {
     await new Promise((resolve,reject)=>{
       signal.addEventListener('abort',()=>reject(signal.reason),{once:true})

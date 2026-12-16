@@ -3,7 +3,7 @@ import { readEditable } from './model.mjs'
 import { icon } from './ui.mjs'
 
 const $=selector=>document.querySelector(selector)
-const link=/^#([a-f0-9-]{36})\/([a-f0-9-]{36})$/.exec(location.hash)
+const link=/^#([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/(assemble|review)(?:\/([a-f0-9-]{36}))?)?$/.exec(location.hash)
 const space=link?.[1] || sessionStorage.getItem('space')
 const project=link?.[2] || sessionStorage.getItem('project')
 const status=$('#status'),save=$('#record'),warning=$('#sync-warning')
@@ -165,6 +165,13 @@ async function mount() {
   $('main').inert=false
   $('#export').disabled=false
   ready()
+  try {
+    const {workspaceCuts}=await import('./workspace-cuts.mjs')
+    await workspaceCuts({space,project,flush,leave,route:link?.[3],jobId:link?.[4],
+      projectDraft:()=>JSON.parse(current),closed:()=>closed})
+  } catch {
+    status.textContent='Recording tools unavailable. Reload to retry.'
+  }
   document.addEventListener('visibilitychange',()=>{
     if (document.hidden) flush()
     else checkVersion()

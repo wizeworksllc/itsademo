@@ -71,7 +71,7 @@ function enable() {
         'Only job status returns to the workspace.':'Anyone with workspace access can review the recording.')
   }
   $('record').disabled=busy || !available || !workspace.revision || (workspace.selected.custom && !device) ||
-    workspace.jobs.some(j=>j.target===target && (!device || j.device===device) && !finished.includes(j.state))
+    workspace.jobs.some(j=>!j.assembled && j.target===target && (!device || j.device===device) && !finished.includes(j.state))
 }
 function renderRunners(runners) {
   const managed=runners.find(r=>r.target==='managed')
@@ -163,7 +163,7 @@ function row(job) {
   const time=new Date(job.created).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})
   const computer=workspace.runners.find(r=>r.id===job.device)
   const source=job.device==='studio-pc'?'Studio PC':computer?.name??'Device '+job.device?.slice(0,8)
-  title.append(el('b',job.target==='device'?source:'Cloud runner'),el('small',time+(job.seconds?' · '+job.seconds.toFixed(1)+'s':'')))
+  title.append(el('b',job.assembled?'Assembled video':job.target==='device'?source:'Cloud runner'),el('small',time+(job.seconds?' · '+job.seconds.toFixed(1)+'s':'')))
   if (job.storage) title.append(el('small',job.id.slice(0,8)+' · '+(job.profile?'Site profile':'Fresh browser')+
     ' · '+(job.storage==='local'?'Device only':'Workspace')))
   const state=el('span',job.state==='recording' && job.scene!==null?'Scene '+(job.scene+1)+' of '+workspace.scenes.length:status[job.state])
@@ -189,6 +189,7 @@ function row(job) {
         $('download').download=stem+'.mp4'
         $('download').href=media+'download'
         player.src=media+'movie'
+        $('edit-take').onclick=()=>location.assign('/studio#'+space+'/'+project+'/review/'+job.id)
         $('report').onclick=async()=>{
           try {
             const link=el('a','')
@@ -307,6 +308,7 @@ async function switchTo(spaceId,projectId) {
   $('edit').disabled=$('new-space').disabled=$('new-project').disabled=false
 }
 $('studio').onclick=()=>{if (workspace) location.assign('/studio')}
+$('assemble').onclick=()=>{if (workspace) location.assign('/studio#'+space+'/'+project+'/assemble')}
 $('spaces').onchange=()=>switchTo($('spaces').value,null)
 $('projects').onchange=()=>switchTo(space,$('projects').value)
 function editor(kind) {

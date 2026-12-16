@@ -6,7 +6,7 @@ import { drawCameraLane } from './camera.mjs'
 import { cuts,lengthOf,totalFrames,brandOf,maxClips,speeds,maxFreezes,offsetAt,sourceAt } from './cut-plan.mjs'
 import { paintCard } from './title-card.mjs'
 import { previewAssembly,request } from './record.mjs'
-import { checkMovie } from './evidence.mjs'
+import { checkSource,movieURL } from './evidence.mjs'
 
 const $=id=>document.getElementById('seq-'+id)
 const panel=$('panel'),movie=$('movie'),scroll=$('scroll'),rail=$('clips'),ruler=$('ruler')
@@ -354,8 +354,9 @@ export function setupSequence({pauseSource,select,move,trim,inspect,lock,known,h
       let temp
       try {
         const file=await request(c.take,'movie',null,false,signal)
-        if (signal.aborted || await checkMovie({output:{sha256:c.sha256}},file)!=='Hash matches') continue
-        temp=URL.createObjectURL(file)
+        await checkSource({output:{sha256:c.sha256}},file)
+        if (signal.aborted) return
+        temp=movieURL(file)
         for (const clip of clips) {
           if (signal.aborted) return
           const thumb=thumbnails.get(clip)

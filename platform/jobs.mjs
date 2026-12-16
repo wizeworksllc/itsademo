@@ -1,7 +1,8 @@
 import { row,transaction } from './database.mjs'
 import { createHash,randomUUID } from 'node:crypto'
 import { recordingOptions,stepsComplete } from './custom.mjs'
-import { matchesTake } from '../web/public/evidence.mjs'
+import { matchesTake,checkReport } from '../web/public/evidence.mjs'
+import { cuts } from '../web/public/cut-plan.mjs'
 export { forma as fixtureRevision } from './forma.mjs'
 
 export const sha=bytes=>createHash('sha256').update(bytes).digest('hex')
@@ -16,7 +17,7 @@ async function stored(operation) {
 }
 const stages=['awaiting','preparing','recording','rendering','uploading']
 const terminal=['declined','saved','completed','cancelled','failed','interrupted']
-const view='id,revision,target,device,profile,storage,state,scene,created::float8,updated::float8,expires::float8,runner,seconds,checksum'
+const view='id,revision,target,device,profile,storage,assembly IS NOT NULL AS assembled,state,scene,created::float8,updated::float8,expires::float8,runner,seconds,checksum'
 export function requireThat(condition,code=400,message='Invalid request.') {
   if (!condition) throw Object.assign(Error(message),{status:code})
 }
@@ -118,9 +119,9 @@ export function queue(db,now=Date.now,media) {
         await client.query(`INSERT INTO jobs(id,workspace,author,request,revision,target,device,state,created,updated,project_id,profile,storage)
           VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$8,$9,$10,$11) ON CONFLICT(workspace,author,request) DO NOTHING`,
           [randomUUID(),workspace,author,request,revision,target,device,now(),project,profile,storage])
-        const job=await row(client,`SELECT id,revision,target,device,project_id,profile,storage FROM jobs
+        const job=await row(client,`SELECT id,revision,target,device,project_id,profile,storage,assembly IS NOT NULL AS assembled FROM jobs
           WHERE workspace=$1 AND author=$2 AND request=$3`,workspace,author,request)
-        requireThat(job.project_id===project && job.revision===revision && job.target===target && job.device===device && job.storage===storage && job.profile===profile,409,'Request already used for another recording.')
+        requireThat(!job.assembled && job.project_id===project && job.revision===revision && job.target===target && job.device===device && job.storage===storage && job.profile===profile,409,'Request already used for another recording.')
         return job.id
       })
       return get(workspace,id)
@@ -189,12 +190,18 @@ export function queue(db,now=Date.now,media) {
     },
     async begin(agent,id,lease,report) {
       const job=await uploading(db,agent,id,lease)
-      const {draft}=await row(db,'SELECT draft FROM revisions WHERE workspace=$1 AND id=$2',agent.workspace,job.revision)
-      const valid=await matchesTake(report,{draft},'start').catch(()=>false)
+      let valid=false
+      if (job.assembled) {
+        const {assembly}=await row(db,'SELECT assembly FROM jobs WHERE id=$1',id)
+        valid=agent.render===true && report?.kind==='assembly' &&
+          JSON.stringify(cuts(assembly.clips,false))===JSON.stringify(report.clips) && !!checkReport(report)
+      } else {
+        const {draft}=await row(db,'SELECT draft FROM revisions WHERE workspace=$1 AND id=$2',agent.workspace,job.revision)
+        valid=await matchesTake(report,{draft},'start').catch(()=>false) && report.scenario.sha256===job.revision &&
+          (!job.storage || report.settings?.profile===job.profile) && stepsComplete(report,draft)
+      }
       const output=report?.output
-      requireThat(valid && report.status==='complete' && report.scenario.sha256===job.revision &&
-        (!job.storage || report.settings?.profile===job.profile) &&
-        stepsComplete(report,draft) && Number.isInteger(output?.bytes) &&
+      requireThat(valid && report.status==='complete' && Number.isInteger(output?.bytes) &&
         output.bytes>8 && output.bytes<=maxMovie && typeof output.sha256==='string' && /^[a-f0-9]{64}$/.test(output.sha256) &&
         Number.isFinite(output.seconds) && output.seconds>0,422,'The video or report does not match the job.')
       const bytes=Buffer.from(JSON.stringify(report))
