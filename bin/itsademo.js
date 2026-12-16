@@ -138,6 +138,10 @@ async function main() {
     (typeof spec[key] === 'boolean' ? (spec[key] ? 'on' : 'off') : spec[key])).join(' · ');
   if (command === 'validate') {
     console.log('Valid · ' + spec.name + ' · ' + summary + '\n' + settings);
+    const { existsSync } = await import('node:fs');
+    for (const o of spec.outcomes) {
+      console.log('Outcome ' + o.name + ' · ' + o.at + ' · ' + (existsSync(o.lock) ? 'LOCKED, already happened' : 'not yet run'));
+    }
     if (spec.review) console.log(formatReview(spec.review));
     return;
   }
@@ -146,18 +150,24 @@ async function main() {
   const out = resolve(values.out ?? join('recordings', stem + '-' + new Date().toISOString().replaceAll(':', '-') + '.mp4'));
   if (extname(out).toLowerCase() !== '.mp4') throw new Error('Output must end in .mp4');
   console.log('\n  ItsaDemo!  /  ' + spec.name + '\n  ' + settings + '\n');
-  let evidence;
+  let evidence, outcomes = [];
   const duration = await record(spec, out, {
     ...values,
     onEvidence: file => { evidence = file; },
+    onOutcomes: list => { outcomes = list; },
     onScene: step => console.log('  Scene ' + String(step.index + 1).padStart(2,'0') + '    ' + step.scene),
   });
   console.log('\n  That’s a wrap!  ' + summary + ' · ' + duration.toFixed(1) + 's\n  ' + out + '\n  ' + evidence);
+  for (const o of outcomes) console.log('  Outcome ' + o.name + ': ' + o.state + '. Lock: ' + o.lock);
   if (spec.review) console.log('\n' + formatReview(spec.review, '  '));
 }
 
 main().catch(err => {
   console.error('ItsaDemo!  ' + err.message);
   if (err.evidence) console.error('  Run evidence: ' + err.evidence);
+  for (const o of err.outcomes ?? []) {
+    if (o.state === 'unknown') console.error('  Outcome ' + o.name + ' is UNKNOWN. It may have happened. Check the site before any retry.\n    Lock: ' + o.lock);
+    else if (o.state === 'confirmed') console.error('  Outcome ' + o.name + ' is confirmed. Do not repeat it.');
+  }
   process.exitCode = err instanceof PartialRecording ? 2 : 1;
 });

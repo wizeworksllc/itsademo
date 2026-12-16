@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, extname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import { loadBrand } from './brand.js';
@@ -8,7 +8,7 @@ import { assess, loadReview, sceneShows } from './review.js';
 
 const actions = {
   navigate: ['url', 'startLink', 'startWhen', 'startTimeout'],
-  click: ['target', 'popup'],
+  click: ['target', 'popup', 'outcome'],
   previewSignIn: ['target', 'origin', 'duration', 'callbackPath', 'maskRegion'],
   privateSignIn: ['target', 'origin', 'readyWhen', 'duration', 'callbackPath', 'maskRegion', 'capture'],
   hover: ['target'],
@@ -18,13 +18,13 @@ const actions = {
   wide: ['duration'],
   narrate: ['text', 'say', 'wait', 'duration'],
   caption: ['text', 'duration', 'wait'],
-  select: ['target', 'label', 'showMenu', 'occurrence', 'value'],
-  upload: ['target', 'file'],
+  select: ['target', 'label', 'showMenu', 'occurrence', 'value', 'outcome'],
+  upload: ['target', 'file', 'outcome'],
   type: ['target', 'text', 'delay'],
   fill: ['target', 'text'],
-  press: ['key'],
-  waitFor: ['target', 'state', 'timeout', 'reload'],
-  assert: ['target', 'state', 'timeout', 'reload'],
+  press: ['key', 'outcome'],
+  waitFor: ['target', 'state', 'timeout', 'reload', 'confirms'],
+  assert: ['target', 'state', 'timeout', 'reload', 'confirms'],
   reload: [],
   pause: ['duration'],
   manual: ['message'],
@@ -117,6 +117,9 @@ export async function loadScenario(file, overrides = {}) {
   const base = pathToFileURL(resolve(dirname(file)) + '/');
   let depth = 0;
   const steps = [];
+  // An outcome is a step that changes something outside this run, such as
+  // a post or a reply. A later assert confirms it. A lock stops a repeat.
+  const outcomes = new Map();
   for (const [index, scene] of scenes.entries()) {
     fields(scene, ['name', 'steps', 'shows'], 'scene ' + (index + 1));
     string(scene.name, 'scene name');
@@ -221,6 +224,16 @@ export async function loadScenario(file, overrides = {}) {
         step.file = resolve(dirname(file), step.file);
       }
       if (action === 'manual') string(step.message, where + '.message');
+      if ('outcome' in step) {
+        check(typeof step.outcome === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(step.outcome),
+          where + ': outcome must be a short name such as reply-sent (a-z, 0-9 and -)');
+        check(!outcomes.has(step.outcome), where + ': outcome ' + step.outcome + ' is named twice');
+        outcomes.set(step.outcome, { name: step.outcome, at: where, confirmed: false });
+      }
+      if ('confirms' in step) {
+        check(outcomes.has(step.confirms), where + ': confirms ' + step.confirms + ', but no earlier step has that outcome');
+        outcomes.get(step.confirms).confirmed = true;
+      }
       if ('popup' in step) check(typeof step.popup === 'boolean', where + '.popup must be boolean');
       if (step.popup) depth++;
       if (action === 'return') check(depth-- > 0, where + ': no popup to return from');
@@ -228,6 +241,12 @@ export async function loadScenario(file, overrides = {}) {
     }
   }
   check(steps[0].action === 'navigate', 'Start with a navigate action');
+  for (const outcome of outcomes.values()) {
+    check(outcome.confirmed, outcome.at + ': outcome ' + outcome.name + ' needs a later assert with confirms: ' + outcome.name);
+  }
+  const stem = basename(file, extname(file));
+  const outcomeList = [...outcomes.values()].map(({ name, at }) =>
+    ({ name, at, lock: resolve(dirname(file), stem + '.' + name + '.lock') }));
   if (review) {
     const result = assess(review, scenes, { embedded, zoom, highlights, voice, captions });
     Object.assign(review, result);
@@ -241,5 +260,6 @@ export async function loadScenario(file, overrides = {}) {
     ['fade', 'wipe'].includes(presentation?.transition);
   const source = { file: resolve(file), sha256: createHash('sha256').update(raw).digest('hex') };
   return { name: spec.name, viewport, timeout, voice, captions, embedded, highlights, zoom, brand, review, source,
+    outcomes: outcomeList,
     presentation: compose ? presentation ?? {} : undefined, scenes: scenes.length, steps };
 }

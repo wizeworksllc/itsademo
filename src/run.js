@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-import { copyFile, mkdir, mkdtemp, rm, access } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, access, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -194,6 +194,20 @@ export async function preflight(spec, output, options = {}) {
   if (options.profile && options.browser && options.browser !== 'chrome') throw new Error('--profile requires Chrome');
   await absent(output, 'Output');
   await absent(evidencePath(output), 'Run evidence');
+  for (const outcome of spec.outcomes ?? []) {
+    const lock = await readFile(outcome.lock, 'utf8').catch(err => { if (err.code === 'ENOENT') return null; throw err; });
+    if (lock !== null) {
+      throw new Error('Outcome ' + outcome.name + ' already happened or may have happened. Never repeat it to get a better take.' +
+        '\n  Lock: ' + outcome.lock + '\n  Delete the lock only after you check that it did not happen.');
+    }
+  }
+}
+
+// Each outcome is not-run, unknown (the step started), submitted (the step
+// finished) or confirmed (a later assert passed). A failure turns submitted
+// into unknown: the outside change may exist without proof.
+function outcomeLog(spec) {
+  return (spec.outcomes ?? []).map(o => ({ name: o.name, state: 'not-run', step: null, submittedAt: null, confirmedAt: null, lock: o.lock }));
 }
 
 export async function record(spec, output, options = {}) {
@@ -208,19 +222,22 @@ export async function record(spec, output, options = {}) {
     settings: { brand: spec.brand.name, viewport: spec.viewport, embedded: spec.embedded, zoom: spec.zoom,
       voice: spec.voice || false, captions: spec.captions, highlights: spec.highlights, window: Boolean(options.window),
       profile: Boolean(options.profile), headed: Boolean(options.headed), browser: options.browser ?? 'auto' },
-    review: reviewSummary(spec.review), steps: log, error: null, output: null,
+    review: reviewSummary(spec.review), steps: log, outcomes: outcomeLog(spec), error: null, output: null,
   };
+  const publicOutcomes = () => manifest.outcomes.map(({ lock, ...rest }) => rest);
   const finish = async status => {
     manifest.status = status;
     manifest.finishedAt = new Date().toISOString();
-    const file = await writeEvidence(output, manifest);
+    const file = await writeEvidence(output, { ...manifest, outcomes: publicOutcomes() });
     options.onEvidence?.(file, manifest);
     return file;
   };
   let duration;
   try {
-    duration = await take(spec, output, options, log);
+    duration = await take(spec, output, options, log, manifest.outcomes);
   } catch (err) {
+    for (const outcome of manifest.outcomes) if (outcome.state === 'submitted') outcome.state = 'unknown';
+    err.outcomes = manifest.outcomes;
     const partial = err instanceof PartialRecording;
     if (partial) manifest.output = await describeOutput(err.file, err.duration, spec.review);
     else manifest.error = scrub(err.message);
@@ -229,10 +246,11 @@ export async function record(spec, output, options = {}) {
   }
   manifest.output = await describeOutput(output, duration, spec.review);
   await finish('complete');
+  options.onOutcomes?.(manifest.outcomes);
   return duration;
 }
 
-async function take(spec, output, options, log) {
+async function take(spec, output, options, log, outcomes) {
   const tmp = await mkdtemp(join(dirname(output), '.itsademo-'));
   const draft = join(tmp, 'take.mp4');
   let browser, context, video;
@@ -287,13 +305,28 @@ async function take(spec, output, options, log) {
         }
       }
       const began = Date.now();
+      const outcome = step.outcome && outcomes.find(o => o.name === step.outcome);
       try {
         video.check();
+        if (outcome) {
+          // Claim the lock before acting, so a crash mid-click still blocks a repeat.
+          await writeFile(outcome.lock, JSON.stringify({ outcome: outcome.name, scenario: spec.name,
+            output: output.split(/[\\/]/).pop(), at: new Date().toISOString() }) + '\n', { flag: 'wx' }).catch(err => {
+            if (err.code === 'EEXIST') throw new Error('Outcome ' + outcome.name + ' is already locked. Nothing was done.');
+            throw err;
+          });
+          Object.assign(outcome, { state: 'unknown', step: step.scene + ' / step ' + step.number, submittedAt: new Date().toISOString() });
+        }
         const hidden = (!spec.highlights && step.action === 'highlight') ||
           (!spec.zoom && ['focus', 'wide'].includes(step.action));
         if (hidden) await sleep(step.duration);
         else if (await perform(step, state) === 'app-only') appOnly = true;
         video.check();
+        if (outcome) outcome.state = 'submitted';
+        if (step.confirms && !hidden) {
+          const confirmed = outcomes.find(o => o.name === step.confirms);
+          if (confirmed.state === 'submitted') Object.assign(confirmed, { state: 'confirmed', confirmedAt: new Date().toISOString() });
+        }
         entry.status = hidden ? 'skipped' : appOnly ? 'partial' : 'done';
         entry.ms = Date.now() - began;
       } catch (err) {

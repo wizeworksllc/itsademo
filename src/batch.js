@@ -58,7 +58,7 @@ export async function loadBatch(file, stamp = new Date().toISOString().replaceAl
   check(Array.isArray(data.runs) && data.runs.length && data.runs.length <= 200, 'runs needs 1 to 200 entries');
   const problems = [];
   const runs = [];
-  const outputs = new Set();
+  const outputs = new Set(), locks = new Set();
   for (const [i, entry] of data.runs.entries()) {
     const where = 'run ' + (i + 1);
     try {
@@ -81,6 +81,10 @@ export async function loadBatch(file, stamp = new Date().toISOString().replaceAl
       const spec = await loadScenario(scenario, overrides);
       const options = { window: entry.window, profile: entry.profile, headed: entry.headed, browser: entry.browser };
       await preflight(spec, output, options);
+      for (const outcome of spec.outcomes) {
+        check(!locks.has(outcome.lock.toLowerCase()), where + ': another run also performs outcome ' + outcome.name + '. An outcome runs once.');
+        locks.add(outcome.lock.toLowerCase());
+      }
       runs.push({ index: i + 1, scenario, output, options, spec, live: liveOrigins(spec) });
     } catch (err) {
       problems.push(where + ' (' + (entry?.scenario ?? 'no scenario') + '): ' + err.message.replaceAll('\n', '\n    '));
@@ -124,7 +128,7 @@ export async function runBatch(batch, { live = false, log = console.log } = {}) 
   let stopped = false;
   for (const run of batch.runs) {
     const result = { run: run.index, scenario: run.spec.name, file: relative(batch.out, run.output),
-      status: 'not-run', seconds: null, evidence: null, error: null };
+      status: 'not-run', seconds: null, evidence: null, error: null, outcomes: [] };
     results.push(result);
     if (stopped) continue;
     log('\n  Run ' + run.index + '/' + batch.runs.length + '  ·  ' + run.spec.name);
@@ -133,6 +137,7 @@ export async function runBatch(batch, { live = false, log = console.log } = {}) 
         ...run.options,
         onScene: step => log('    Scene ' + String(step.index + 1).padStart(2, '0') + '  ' + step.scene),
         onEvidence: file => { result.evidence = relative(batch.out, file); },
+        onOutcomes: outcomes => { result.outcomes = outcomes.map(o => ({ name: o.name, state: o.state })); },
       });
       Object.assign(result, { status: 'complete', seconds: Number(seconds.toFixed(3)) });
       log('    Done · ' + seconds.toFixed(1) + 's · ' + result.file);
@@ -140,7 +145,12 @@ export async function runBatch(batch, { live = false, log = console.log } = {}) 
       const partial = err instanceof PartialRecording;
       Object.assign(result, { status: partial ? 'partial' : 'failed', error: err.message });
       log('    ' + (partial ? 'Partial' : 'Failed') + ' · ' + err.message.split('\n')[0]);
-      if (batch.onFailure === 'stop') stopped = true;
+      result.outcomes = (err.outcomes ?? []).map(o => ({ name: o.name, state: o.state }));
+      const unknown = result.outcomes.filter(o => o.state === 'unknown').map(o => o.name);
+      // An outside change that may exist without proof stops the batch,
+      // even with onFailure: continue. A person must check it first.
+      if (unknown.length) log('    Unknown outcome: ' + unknown.join(', ') + '. Check it before any other run. Batch stopped.');
+      if (batch.onFailure === 'stop' || unknown.length) stopped = true;
     }
   }
   const counts = Object.fromEntries(['complete', 'partial', 'failed', 'not-run'].map(state =>

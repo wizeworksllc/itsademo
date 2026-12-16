@@ -127,6 +127,26 @@ It never stores typed text, captions, targets or cookies. URLs in error messages
 
 `supervise` writes evidence too, with `kind: supervised`. It holds the site's origin, the result (`complete`, `discarded` or `failed`) and a list of events with times: `record`, `pause` with its reason, `window` when the captured Chrome window changes, and `waiting`. The controller writes only fixed messages, so no page text reaches the file.
 
+## Outcomes
+
+Some steps change something outside the recording: a post, a reply, a hidden comment. Mark such a step with `outcome`, and prove it with a later `assert` that `confirms` it.
+
+```yaml
+- action: click
+  target: { role: button, name: Send }
+  outcome: reply-sent              # a-z, 0-9 and -
+- action: assert
+  target: { css: 'li:has-text("Sent by")' }
+  reload: 5000
+  timeout: 60000
+  confirms: reply-sent
+```
+
+- Before the click, the recorder writes `<scenario>.reply-sent.lock` next to the scenario. From then on, `record`, `batch` and `validate` refuse that scenario. Never repeat an outside change to get a better take. Delete the lock only after you check that the change did not happen.
+- The evidence lists each outcome as `not-run`, `confirmed` or `unknown`. `unknown` means the step started but nothing proved the result. The change may exist. Check the site before any retry.
+- A batch stops on an `unknown` outcome, even with `onFailure: continue`. A batch cannot run the same outcome twice.
+- Every `outcome` needs a later `confirms`. Allowed on `click`, `press`, `select` and `upload`.
+
 ## Join clips
 
 `join` puts clips in order in one MP4:
