@@ -20,18 +20,20 @@ import { brandService } from './brands.mjs'
 import { prepare } from '../web/local-takes.mjs'
 import { renderImage,recordImage } from './docker-render.mjs'
 import { eligible,verifyCopy } from './site-copy.mjs'
-import { sitePolicies,livePolicy,jobPolicy,microsoftPolicy } from './live-sites.mjs'
+import { sitePolicies,livePolicy,jobPolicy,microsoftPolicy,projectPolicies } from './live-sites.mjs'
 import { controlRelay } from './control-relay.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
+  ['/site-connections','../web/public/site-connections.html'],
+  ['/connections.mjs','connections.mjs'],
   ['/private-channel.mjs','private-channel.mjs'],['/private-panel.mjs','private-panel.mjs'],
   ['/','index.html'],['/app.mjs','app.mjs'],['/access.mjs','access.mjs'],['/style.css','style.css'],
   ['/logo.png','../images/logo-full.png'],['/favicon.png','../images/favicon-128.png'],
   ['/studio','../web/public/studio.html'],['/studio.mjs','studio.mjs'],
   ['/record.mjs','workspace-media.mjs'],['/workspace-cuts.mjs','workspace-cuts.mjs'],
   ['/workspace-cuts.css','workspace-cuts.css'],['/mark.png','../images/logo-mark.png'],
-  ...['base.css','ui.mjs','forma.html','frame-1.png','frame-6.png','frame-11.png','showcase.mp4',
+  ...['base.css','ui.mjs','site-connections.css','site-connections.mjs','forma.html','frame-1.png','frame-6.png','frame-11.png','showcase.mp4',
     'assembly.mjs','mix-plan.mjs','captions.mjs','caption-plan.mjs','cut-plan.mjs','annotation-plan.mjs',
     'camera-plan.mjs','mixer.mjs','annotations.mjs','camera.mjs','evidence.mjs','mask-plan.mjs','brand-kit.mjs',
     'title-card.mjs','join-preview.mjs','sequence.mjs','feedback.mjs','replacement.mjs','replacement-timing.mjs',
@@ -67,7 +69,9 @@ async function read(req,binary,bodyLimit=4096) {
 }
 
 export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
-  dockerRender=false,dockerRecord=false,site,liveSites,publicSites=false,liveMicrosoft=false,authOptions,storage={},database}={}) {
+  dockerRender=false,dockerRecord=false,site,liveSites,publicSites=false,liveMicrosoft=false,
+  projectResources=false,authOptions,storage={},database}={}) {
+  if (projectResources && !publicSites) throw Error('Project connections require public live recording.')
   if (renderToken!==undefined && !/^[a-f0-9]{64}$/.test(renderToken)) throw Error('Expected a 32-byte hex render credential.')
   if (renderToken && dockerRender) throw Error('For an external renderer, select Docker on the worker itself.')
   const image=dockerRender?await renderImage():undefined
@@ -218,10 +222,15 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
           }
           return reply(claimed)
         }
-        const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|begin|part|finish|control)$/.exec(path)
+        const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|begin|part|finish|control|resources)$/.exec(path)
         requireThat(route,404)
         requireThat(agent.workspace,409)
         const [,id,action]=route,lease=req.headers['x-job-lease']
+        if (action==='resources') {
+          requireThat(projectResources,403)
+          await read(req,false)
+          return reply(await jobs.resources(agent,id,lease))
+        }
         if (action==='control') return reply(await controls.publish(agent,id,lease,await read(req,false,1024**2)))
         if (action==='progress') {
           const result=await jobs.progress(agent,id,lease,await read(req,false))
@@ -236,7 +245,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       requireThat(account,401,'Sign in to continue.')
       const writing=path==='/v1/projects/create' || path==='/v1/projects/update'
       const limit=path==='/v1/projects/create'?11_010_000:path==='/v1/brands/save'?9_010_000:
-        writing || path.startsWith('/v1/assembly/')?2_010_000:path.endsWith('/control')?16384:4096
+        writing || path.startsWith('/v1/assembly/')?2_010_000:path.endsWith('/control') || path==='/v1/projects/resources'?16384:4096
       const body=await read(req,false,limit)
       const workspace=req.headers['x-workspace'],project=req.headers['x-project']
       if (path!=='/v1/workspace') requireThat(workspace && project,400,'Choose a workspace and project.')
@@ -275,12 +284,20 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
         recordable:!!revision,custom:selected.custom,draft:scope.draft})
       if (path==='/v1/projects/version') return reply({version:selected.version})
       const copy=site?.workspace===user.workspace && eligible(site.copy,revision)?snapshot:null
-      const live=copy?null:livePolicy(policies,revision,publicSites)
+      const originSite=revision?.plan?.site
+      const editable=projectResources && originSite && !policies.some(p=>p.origins[0]===originSite)
+      const approvedSites=editable?projectPolicies(policies,originSite,scope.resources):policies
+      const live=copy?null:livePolicy(approvedSites,revision,publicSites)
+      const manageResources=!!(live && editable && active.role==='owner')
+      if (path==='/v1/projects/resources') {
+        requireThat(manageResources,403,'Connections are managed by the runner for this site.')
+        return reply(await library.saveResources(scope,body))
+      }
       if (path==='/v1/workspace') {
         const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
         runners.push(...await links.list(user.workspace))
         return reply({account,spaces,projects,active,selected,revision:revision?.id??null,
-          siteCopy:copy?{sha256:copy,captured:site.copy.captured}:null,live,
+          siteCopy:copy?{sha256:copy,captured:site.copy.captured}:null,live,manageResources,
           microsoft:liveMicrosoft?microsoftPolicy(live):null,
           brand:scope.draft.brand?.name,plan:revision?.plan,issue:scope.issue,scenes:scope.draft.scenes.map(s=>s.name),
           runners,jobs:await jobs.list(user.workspace,user.project)})
@@ -358,7 +375,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
         delete env[key]
       const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[],env})
       children.push(child)
-      child.send({origin,token:key,agent,recorder,site,policies,publicSites,liveMicrosoft})
+      child.send({origin,token:key,agent,recorder,site,policies,publicSites,liveMicrosoft,projectResources})
     }
     return {origin,close}
   } catch (error) {await close();throw error}
@@ -371,6 +388,7 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
     database:await databaseConfig(process.env),renderToken:process.env.ITSADEMO_RENDER_TOKEN,
     liveSites:JSON.parse(process.env.ITSADEMO_LIVE_SITES??'{}'),
     publicSites:process.argv.includes('--live-public'),
+    projectResources:process.argv.includes('--project-resources'),
     liveMicrosoft:process.argv.includes('--live-microsoft'),
     dockerRender:process.argv.includes('--docker-render'),dockerRecord:process.argv.includes('--docker-record'),site})
   console.log('ItsaDemo! runner preview   '+app.origin)

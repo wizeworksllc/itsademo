@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Missing data or images? A guide to site connections · ItsaDemo!</title>
+  <link rel="icon" href="/favicon.png">
+  <meta name="description" content="Learn how to check your app in the cloud recorder, choose which sites it can use for data and images, and test your changes before you record.">
+  <link rel="stylesheet" href="/base.css">
+  <link rel="stylesheet" href="/site-connections.css">
+  <script type="module" src="/site-connections.mjs"></script>
+</head>
+<body>
+<header>
+  <a href="/" aria-label="ItsaDemo home"><img class="logo" src="/logo.png" alt="ItsaDemo!"></a>
+  <a href="#questions">Common questions</a>
+</header>
+<main>
+  <section class="intro" aria-labelledby="title">
+    <div>
+      <p class="eyebrow">Cloud recording guide</p>
+      <h1 id="title">Missing data<br>or images<span>?</span></h1>
+      <p>Your app might ask another site for information, like the price of a product. That request is an <strong>API call</strong>. Photos, fonts and other parts of a page can come from separate sites too.</p>
+      <p>The cloud recorder can block these connections. <strong>If your preview looks right, you’re all set.</strong> Otherwise, you can allow the sites your app needs. You won’t need code or API keys.</p>
+      <a class="btn primary" href="#check">How to check your site <span aria-hidden="true">↓</span></a>
+    </div>
+    <aside aria-labelledby="sample-title" hidden id="sample">
+      <h2 id="sample-title">Try it in a sample store</h2>
+      <p>Check <strong>Load prices</strong> to see the price appear. This example won’t change your project.</p>
+      <div class="item">
+        <div class="photo">
+          <svg id="headphones" viewBox="0 0 160 160" aria-label="Red over-ear headphones" role="img">
+            <ellipse cx="81" cy="143" rx="47" ry="4" fill="#dfcbc3"/>
+            <g transform="rotate(12 80 80)">
+              <path d="M27 105V78a53 53 0 0 1 106 0v27" stroke="#6b2928" stroke-width="9" fill="none"/>
+              <path d="M27 85V75a53 53 0 0 1 106 0v10" stroke="#de3933" stroke-width="13" fill="none"/>
+              <path d="M28 55a56 56 0 0 1 82-29" stroke="#ff9681" stroke-width="3" stroke-linecap="round" fill="none"/>
+              <g id="ear" transform="rotate(-13 39 108)">
+                <rect x="15" y="84" width="36" height="49" rx="17" fill="#ad2528"/>
+                <rect x="16" y="84" width="28" height="43" rx="14" fill="#ea4439"/>
+                <path d="M21 101q0-10 9-11" fill="none" stroke="#ff9681" stroke-width="3" stroke-linecap="round"/>
+                <rect x="36" y="78" width="22" height="59" rx="10" fill="#562a2a"/>
+                <rect x="42" y="80" width="16" height="55" rx="8" fill="#2f2627"/>
+              </g>
+              <use href="#ear" transform="translate(160 0) scale(-1 1)"/>
+            </g>
+          </svg>
+          <span id="missing" hidden>No photo</span>
+        </div>
+        <div><h3>Studio headphones</h3><output id="amount" for="price">Price unavailable</output></div>
+      </div>
+      <label><input type="checkbox" id="price"><span>Load prices<small>api.shop.example</small></span></label>
+      <label><input type="checkbox" id="photo" checked><span>Load photos<small>images.shop.example</small></span></label>
+    </aside>
+  </section>
+  <section id="check" class="guide" aria-labelledby="steps-title">
+    <h2 id="steps-title">Check your site before recording</h2>
+    <ol>
+      <li><h3>Open a private preview</h3>
+        <p>Open your project and select <strong>Cloud runner</strong>. Choose <strong>Manage site connections</strong>, then <strong>Check site</strong>. Visit the screen you want to show. Sign in with a demo account if needed.</p>
+        <p>Recording is off, but you’re using the real app. Actions like sending a message or placing an order still count.</p>
+        <p>If you use Microsoft for work or school, select <strong>Sign in before recording</strong> and choose <strong>Microsoft work or school</strong> before opening the preview. For Google sign-in, use a paired computer.</p></li>
+      <li><h3>Look for what’s missing</h3>
+        <p>If everything works, choose <strong>Check start page</strong> to prepare your recording, or <strong>Cancel</strong> to leave. You can ignore blocked sites if you don’t need them.</p>
+        <p>If something’s missing, choose <strong>Stop and review blocked sites</strong>. This closes the private browser and shows the addresses your app tried to reach. You may need to sign in again. If that button never appears, <a href="#missing-help">check for other causes</a>.</p></li>
+      <li><h3>Choose only sites you recognize and need</h3>
+        <p>For a blank list or missing prices, look for <strong>App data (API)</strong>. For missing photos, look for <strong>Pictures</strong>. These labels are clues. A blocked site might just count visitors, so leave it off if you don’t need it.</p>
+        <p>Your app can send data to an allowed site and load content from it. If you’re unsure, leave it unchecked and ask your team.</p>
+        <blockquote>“Which sites does our app use to load the missing prices? Please send just the site addresses, like https://api.shop.example.”</blockquote></li>
+      <li><h3>Save, then check again</h3>
+        <p>Choose <strong>Save</strong>. Open <strong>Manage site connections</strong> and choose <strong>Check site</strong> again. Repeat if another site appears. For example, a list of products might load first and ask for photos next.</p>
+        <p>Once the preview looks right, choose <strong>Check start page</strong>. Make sure the page is ready to show, then select <strong>Start recording</strong>.</p></li>
+    </ol>
+  </section>
+  <section id="questions" class="guide" aria-labelledby="faq-title">
+    <h2 id="faq-title">Common questions</h2>
+    <div>
+      <details><summary>My team gave me an address. Where does it go?</summary>
+        <p>In <strong>Manage site connections</strong>, enter just the site address under <strong>Add a site by address</strong>. For example, use <code>https://api.shop.example</code>. Leave out page names and anything after the site name. Never paste a sign-in link, password or API key. Choose <strong>Add</strong>, then <strong>Save</strong>.</p></details>
+      <details><summary>What does each permission cover?</summary>
+        <p>It covers every page at that exact address for future cloud recordings in this project. Allowing <code>https://api.shop.example</code> leaves <code>https://images.shop.example</code> blocked unless you allow it separately. You can add up to 15 sites. Changing your project to a different website clears the list.</p>
+        <p>To remove a connection, uncheck it and choose <strong>Save</strong>. A recording already in progress keeps its original settings.</p></details>
+      <details><summary>Why can’t I see Manage site connections?</summary>
+        <p>Make sure you’ve selected <strong>Cloud runner</strong> for a project that records your own public website. Only workspace owners can change connections, and some workspaces manage them centrally. Ask the person who runs your workspace for help.</p></details>
+      <details id="missing-help"><summary>What if something is still missing?</summary>
+        <p>Visit the same screen in your usual browser with the same demo account. If it works there and the preview shows no blocked sites, tell your team which screen and item are missing. They can check whether the app needs a different sign-in method or access to a private network.</p>
+        <p>Connections let the page load content. They don’t let the recorder move to a different website for sign-in. For a company-only app, pair a computer that can reach it.</p></details>
+    </div>
+  </section>
+</main>
+<footer><a href="#title">Back to top ↑</a></footer>
+</body>
+</html>

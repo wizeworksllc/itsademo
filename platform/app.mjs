@@ -1,6 +1,7 @@
 import '/ui.mjs'
 import { endpoint } from '/private-channel.mjs'
 import { privatePanel } from '/private-panel.mjs'
+import { connections } from '/connections.mjs'
 import { access,authenticate } from '/access.mjs'
 import { blank,readEditable } from '/model.mjs'
 
@@ -28,6 +29,7 @@ function signIn() {
   workspace=previous=null
   dialog.close()
   $('private-panel').close()
+  $('resource-panel').close()
   $('editor').close()
   $('device-panel').close()
   $('computers').replaceChildren()
@@ -70,6 +72,8 @@ function enable() {
   const live=target==='managed' && workspace?.live
   const managedCustom=!!(live || copied)
   $('private-option').hidden=!live
+  $('connection-links').hidden=!live
+  $('connections').hidden=!live || !workspace.manageResources
   const interactive=live && $('private-start').checked
   $('provider-option').hidden=!interactive || !workspace.microsoft
   const microsoft=interactive && workspace.microsoft && $('private-provider').value==='microsoft'
@@ -93,6 +97,7 @@ function enable() {
   }
   $('record').disabled=busy || !available || !workspace.revision || (workspace.selected.custom && !device && !managedCustom) ||
     workspace.jobs.some(j=>!j.assembled && j.target===target && (!device || j.device===device) && !finished.includes(j.state))
+  $('resource-inspect').disabled=$('record').disabled
 }
 function renderRunners(runners) {
   const managed=runners.find(r=>r.target==='managed')
@@ -410,6 +415,23 @@ $('new-project').onclick=()=>editor('new')
 $('edit').onclick=()=>editor('edit')
 $('cancel-edit').onclick=()=>$('editor').close()
 $('editor').oncancel=e=>{if ($('save').disabled) e.preventDefault()}
+function manage(suggestions=[]) {
+  const opened=workspace
+  if (!opened?.manageResources) return
+  const current=()=>opened.selected.id===workspace?.selected.id && opened.active.id===workspace.active.id &&
+    opened.selected.version===workspace.selected.version && opened.live.id===workspace.live?.id && workspace.manageResources
+  connections(opened.live.origins,suggestions,async origins=>{
+    if (!current()) throw Error('The project changed. Reopen site connections.')
+    await post('projects/resources',{version:opened.selected.version,site:opened.plan.site,origins})
+    await refresh()
+  },()=>{
+    if (!current()) throw Error('The project changed. Reopen site connections.')
+    $('private-start').checked=true
+    enable()
+    form.requestSubmit()
+  })
+}
+$('connections').onclick=()=>manage()
 form.onchange=enable
 form.onsubmit=async event=>{
   event.preventDefault()
@@ -427,17 +449,23 @@ form.onsubmit=async event=>{
     body.storage=$('storage').value
   }
   try {
+    const opened=workspace
     const site=workspace.plan?.site
     const provider=body.live && $('private-start').checked && $('private-provider').value==='microsoft'?workspace.microsoft:null
     if (provider) body.live=provider.id
     const session=body.live && $('private-start').checked?await endpoint():null
     if (session) body.controller=session.publicKey
     const job=await post('jobs',body)
+    let review
     if (session) {
-      try {await privatePanel(post,job,session,site,provider?.signin[0])}
+      try {review=await privatePanel(post,job,session,site,provider?.signin[0],opened.manageResources)}
       catch {error('The private browser disconnected or timed out. Check recent recordings before starting another take.')}
     }
     await refresh()
+    if (review && opened.selected.id===workspace?.selected.id && opened.live.id===workspace.live?.id) {
+      manage(review)
+      return
+    }
     $('takes').scrollIntoView({block:'nearest'})
   } catch (e) {error(e.status && e.status<500?e.message:'Recording request unconfirmed. Check recent recordings before trying again.')}
   finally {busy=false;if (workspace) enable()}

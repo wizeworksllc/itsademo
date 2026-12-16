@@ -7,7 +7,7 @@ import { request } from 'node:http'
 import { blank,step } from '../web/public/model.mjs'
 import { customRevision } from './custom.mjs'
 import { accept } from './runner.mjs'
-import { sitePolicies,livePolicy,livePage,microsoftPolicy,jobPolicy } from './live-sites.mjs'
+import { sitePolicies,livePolicy,livePage,microsoftPolicy,jobPolicy,projectPolicies,resourcePolicy } from './live-sites.mjs'
 import { liveProxy } from './live-proxy.mjs'
 import { liveNetwork } from './live-network.mjs'
 import { endpoint } from './private-channel.mjs'
@@ -232,6 +232,56 @@ test('private windows cannot nest, leave approved origins or survive the start o
     assert.ok(blocked,mode)
     assert.throws(check)
   }
+})
+
+test('project sites are exact, independent of ordering and subordinate to operator settings',()=>{
+  const api='https://api.example',origins=[site,cdn,api]
+  const approved=resourcePolicy(site,[cdn,api])
+  assert.deepEqual(approved,resourcePolicy(site,[api,cdn]))
+  assert.equal(projectPolicies(policies,site,origins),policies)
+  assert.deepEqual(projectPolicies([],api,origins),[])
+  assert.deepEqual(projectPolicies([],site,origins),[approved])
+  assert.throws(()=>acceptLive({...job,live:approved.id,origins}))
+  for (const value of [null,api,[api,api],[site],['http://api.example'],[api+'/secret'],[api+'?token=secret'],
+    ['https://127.0.0.1'],['https://db.internal'],['https://login.microsoftonline.com'],['https://accounts.google.com'],
+    ['https://*.example'],['https://a:b@api.example'],[api+':8443'],Array.from({length:16},(_,i)=>'https://host'+i+'.example')])
+    assert.throws(()=>resourcePolicy(site,value))
+})
+
+test('the sample store can load prices and photos independently on each new preview',async()=>{
+  const price='https://api.shop.example',photo='https://images.shop.example'
+  for (const approved of [[],[price],[photo],[price,photo]]) {
+    const context=new EventEmitter(),page=new EventEmitter()
+    let route
+    context.route=async(_,callback)=>{route=callback}
+    const guard=await livePage(context,page,resourcePolicy('https://shop.example',approved),assert.fail,{blockedResources:0})
+    for (const [origin,type] of [[price,'fetch'],[photo,'image']]) {
+      let loaded
+      await route({request:()=>({url:()=>origin+'/product/1',resourceType:()=>type,isNavigationRequest:()=>false}),
+        continue:async()=>{loaded=true},abort:async()=>{loaded=false}})
+      assert.equal(loaded,approved.includes(origin))
+    }
+    assert.deepEqual(guard.blocked(),[{origin:price,kinds:['API']},{origin:photo,kinds:['image']}]
+      .filter(item=>!approved.includes(item.origin)))
+  }
+})
+
+test('blocked requests suggest only bounded site names and types, without paths or credentials',async()=>{
+  const context=new EventEmitter(),page=new EventEmitter()
+  let route
+  context.route=async(_,handler)=>{route=handler}
+  const guard=await livePage(context,page,policy,assert.fail,{documents:1,blockedResources:0})
+  const deny=(url,type)=>route({request:()=>({url:()=>url,resourceType:()=>type,isNavigationRequest:()=>false}),
+    continue:assert.fail,abort:async()=>{}})
+  await deny('https://api.example/customer/secret?key=private','fetch')
+  await deny('https://api.example/private','xhr')
+  await deny('https://api.example/icon','image')
+  await deny('https://user:secret@secret.example/','fetch')
+  await deny('https://login.microsoftonline.com/private','script')
+  await deny('https://localhost/private','image')
+  assert.deepEqual(guard.blocked(),[{origin:'https://api.example',kinds:['API','image']}])
+  for (let i=0;i<25;i++) await deny('https://img'+i+'.example/photo','image')
+  assert.equal(guard.blocked().length,15)
 })
 
 test('live navigation cannot promote an asset origin to a document or continue after a popup',async()=>{

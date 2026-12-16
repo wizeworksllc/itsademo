@@ -15,7 +15,8 @@ const folder=await mkdtemp('./platform/.local/live-workspace-')
 console.log(folder)
 const isolated=await fixture(),messages=[],errors=[]
 const store=process.argv.includes('--store')
-const interactive=store || process.argv.includes('--private')
+const connections=process.argv.includes('--connections')
+const interactive=store || connections || process.argv.includes('--private')
 let server,browser
 
 async function storeLogin(phone) {
@@ -79,7 +80,7 @@ async function storeLogin(phone) {
 
 async function run() {
   server=await start({database:isolated.config,port:0,folder,renderWorkers:0,dockerRecord:true,
-    publicSites:true,liveMicrosoft:interactive,authOptions:{send:async msg=>messages.push(msg)}})
+    publicSites:true,projectResources:connections,liveMicrosoft:interactive,authOptions:{send:async msg=>messages.push(msg)}})
   const {origin}=server
   browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
   const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:store})
@@ -96,7 +97,8 @@ async function run() {
   const created=await (await post('/v1/projects/create',{draft},headers)).json()
   headers['X-Project']=created.project
   const home=async()=> (await post('/v1/workspace',{},headers)).json()
-  const {revision,live,siteCopy,microsoft}=await home()
+  let {revision,live,siteCopy,microsoft,manageResources}=await home()
+  assert.equal(manageResources,connections)
   assert.equal(!!microsoft,interactive)
   if (interactive) {
     assert.notEqual(microsoft.id,live.id)
@@ -122,10 +124,57 @@ async function run() {
   assert.equal(await phone.isVisible('#storage'),false)
   assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await phone.screenshot({path:folder+'/phone.png',fullPage:true})
-  if (interactive) await phone.check('#private-start')
-  await phone.click('#record')
+  if (connections) {
+    const guide=await context.newPage()
+    await guide.goto(origin+await phone.getAttribute('#connection-links a','href'))
+    await guide.check('#price')
+    assert.equal(await guide.innerText('#amount'),'$89')
+    await guide.uncheck('#photo')
+    assert.ok(await guide.isVisible('#missing') && !await guide.isVisible('#headphones'))
+    await guide.check('#photo')
+    await guide.uncheck('#price')
+    for (const width of [390,1280]) {
+      await guide.setViewportSize({width,height:844})
+      await guide.evaluate(()=>{window.scrollTo(0,0);return document.fonts.ready})
+      assert.ok(await guide.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      await guide.screenshot({path:folder+'/guide-'+width+'.png'})
+    }
+    await guide.close()
+    const site=live.origins[0],address='https://fonts.googleapis.com'
+    const update=origins=>post('/v1/projects/resources',{version:1,origins,site},headers)
+    assert.equal((await update(['https://localhost'])).status(),400)
+    assert.equal((await post('/v1/jobs',{target:'managed',revision,request:randomUUID(),live:live.id,origins:[address]},headers)).status(),400)
+    await phone.click('#connections')
+    await phone.click('#resource-inspect')
+    await phone.click('#private-blocked')
+    await phone.waitForSelector('#resource-panel:visible')
+    await phone.screenshot({path:folder+'/connections.png'})
+    assert.ok(await phone.evaluate(()=>document.querySelector('#resource-panel').scrollWidth<=document.querySelector('#resource-panel').clientWidth))
+    const row=phone.locator('#resource-list label').filter({hasText:address})
+    assert.equal(await row.count(),1,'Expected '+address+' in '+await phone.innerText('#resource-list'))
+    assert.equal(await phone.locator('#resource-list :checked').count(),0)
+    await row.check()
+    await phone.click('#resource-save')
+    await phone.waitForSelector('#resource-panel',{state:'hidden'})
+    const next=await home()
+    assert.equal(next.revision,revision)
+    assert.deepEqual(next.live.origins,[site,address])
+    assert.equal((await update([])).status(),409)
+    assert.equal((await post('/v1/jobs',{target:'managed',revision,request:randomUUID(),live:live.id},headers)).status(),400)
+    live=next.live
+    console.log('Reviewed and allowed',address)
+    await phone.click('#connections')
+    await phone.click('#resource-inspect')
+  } else {
+    if (interactive) await phone.check('#private-start')
+    await phone.click('#record')
+  }
   if (interactive) {
     await phone.waitForSelector('#private-screen:visible')
+    if (connections) {
+      assert.equal(await phone.isVisible('#private-blocked'),false)
+    }
+    // Check the approval flow on the phone layout.
     assert.ok(await phone.evaluate(()=>document.querySelector('#private-panel').scrollWidth<=document.querySelector('#private-panel').clientWidth))
     assert.equal((await home()).jobs[0].state,'preparing')
     if (store) clean=await storeLogin(phone)
@@ -143,6 +192,7 @@ async function run() {
   const review=await open()
   await review.waitForSelector('article[data-state=completed],article[data-state=failed]',{timeout:80000})
   const job=(await home()).jobs[0]
+  if (job.state==='failed') console.log('Stopped at scene',job.scene,'blocked',job.blocked)
   assert.equal(job.state,'completed')
   assert.equal(job.live,live.id)
   assert.equal(job.interactive,interactive)
@@ -170,6 +220,26 @@ async function run() {
   }
   await writeFile(folder+'/report.json',JSON.stringify(report,null,2))
   await review.click('#review .close')
+  if (connections) {
+    assert.equal(report.live.blockedResources,0)
+    await review.click('#connections')
+    await review.fill('#resource-origin','https://api.shop.example/private')
+    await review.click('#resource-add button')
+    assert.equal(await review.isVisible('#resource-error'),true)
+    await review.fill('#resource-origin','https://api.shop.example')
+    await review.click('#resource-add button')
+    await review.click('#resource-save')
+    await review.waitForSelector('#resource-panel',{state:'hidden'})
+    assert.deepEqual((await home()).live.origins,[new URL(draft.url).origin,'https://api.shop.example','https://fonts.googleapis.com'])
+    await review.click('#connections')
+    for (const input of await review.locator('#resource-list input').all()) await input.uncheck()
+    await review.click('#resource-save')
+    await review.waitForSelector('#resource-panel',{state:'hidden'})
+    assert.deepEqual((await home()).live.origins,[new URL(draft.url).origin])
+    assert.deepEqual(errors,[])
+    console.log('Connections, recording, playback, download and removal passed.',report.live)
+    return
+  }
   if (store) {
     // A second take must return to sign-in. Abandon the private panel
     // before approval and check that no part of that take can be retrieved.

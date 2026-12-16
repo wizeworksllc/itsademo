@@ -3,6 +3,7 @@ import { row,transaction } from './database.mjs'
 import { requireThat } from './jobs.mjs'
 import { forma,presentation } from './forma.mjs'
 import { customRevision,projectDraft } from './custom.mjs'
+import { resourcePolicy } from './live-sites.mjs'
 
 // A null draft represents the original, strictly reconstructed runner sample.
 // Studio projects may be incomplete and must never fall back to running Forma.
@@ -53,7 +54,7 @@ export function workspaces(db,origin,brands) {
     }
     const active=workspace?spaces.find(w=>w.id===workspace):spaces[0]
     requireThat(active,404,'Workspace unavailable.')
-    const {rows:projects}=await db.query(`SELECT id,name,example,version,presentation,draft IS NOT NULL AS custom,
+    const {rows:projects}=await db.query(`SELECT id,name,example,version,presentation,resource_origins,draft IS NOT NULL AS custom,
       CASE WHEN id=coalesce($2,first_value(id) OVER (ORDER BY ordinal)) THEN draft END AS body
       FROM projects WHERE workspace=$1 ORDER BY ordinal`,[active.id,project??null])
     const selected=project?projects.find(p=>p.id===project):projects[0]
@@ -64,8 +65,22 @@ export function workspaces(db,origin,brands) {
       catch (error) {issue=error.message}
     } else revision=forma(origin,selected.name,selected.example,selected.presentation)
     const draft=selected.body??revision.draft
-    for (const p of projects) {delete p.body;delete p.presentation}
-    return {spaces,projects,active,selected,revision,draft,issue}
+    const resources=selected.resource_origins
+    for (const p of projects) {delete p.body;delete p.presentation;delete p.resource_origins}
+    return {spaces,projects,active,selected,revision,draft,issue,resources}
+  }
+  async function saveResources({active,selected,revision},{site,version,origins}) {
+    requireThat(active.role==='owner',403)
+    requireThat(revision?.plan && site===revision.plan.site && version===selected.version,409,
+      'The project changed. Reopen site connections to review it.')
+    let policy
+    try {policy=resourcePolicy(site,origins)}
+    catch {requireThat(false,400,'Use up to 15 different public sites starting with https://. Leave out private links and sign-in services.')}
+    const result=await row(db,`UPDATE projects SET resource_origins=$1,version=version+1
+      WHERE workspace=$2 AND id=$3 AND version=$4 AND draft IS NOT NULL RETURNING version`,
+      origins.length?policy.origins:null,active.id,selected.id,version)
+    requireThat(result,409,'The project changed. Reopen site connections to review it.')
+    return result
   }
   async function write(scope,body,edit) {
     const {selected,active}=scope
@@ -92,8 +107,10 @@ export function workspaces(db,origin,brands) {
     const id=edit?selected.id:randomUUID()
     if (edit) {
       requireThat(body.version===selected.version,409,'This project has changed. Reload before saving.')
-      const result=await row(db,`UPDATE projects SET name=$1,example=$2,draft=$3,version=version+1,presentation=$7
-        WHERE id=$4 AND workspace=$5 AND version=$6 RETURNING id`,name,example,json,id,active.id,body.version,style)
+      const site=json?URL.parse(JSON.parse(json).url)?.origin:null
+      const result=await row(db,`UPDATE projects SET name=$1,example=$2,draft=$3,version=version+1,presentation=$7,
+        resource_origins=CASE WHEN resource_origins[1]=$8 THEN resource_origins END
+        WHERE id=$4 AND workspace=$5 AND version=$6 RETURNING id`,name,example,json,id,active.id,body.version,style,site)
       requireThat(result,409,'This project has changed. Reload before saving.')
     } else await db.query('INSERT INTO projects(id,workspace,name,example,draft,presentation) VALUES($1,$2,$3,$4,$5,$6)',[id,active.id,name,example,json,style])
     let recordable=json===null
@@ -102,5 +119,5 @@ export function workspaces(db,origin,brands) {
     }
     return {project:id,version:edit?selected.version+1:1,recordable,custom:!!json}
   }
-  return {create:(user,name)=>transaction(db,client=>insert(client,user,name)),resolve,write}
+  return {create:(user,name)=>transaction(db,client=>insert(client,user,name)),resolve,write,saveResources}
 }

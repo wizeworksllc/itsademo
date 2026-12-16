@@ -13,10 +13,12 @@ const types = {
 const assets = new Map([
   ['/watch','public/player.html'], ['/embed','public/player.html'],
   ['/', 'public/index.html'], ['/studio', 'public/studio.html'], ['/your-ai', 'public/your-ai.html'],
+  ['/site-connections','public/site-connections.html'],
   ['/logo.png', '../images/logo-full.png'], ['/favicon.png', '../images/favicon-128.png'],
   ['/mark.png', '../images/logo-mark.png']
 ])
 for (const file of ['forma.html', 'showcase.mp4', 'base.css', 'site.css', 'studio.css',
+  'site-connections.css','site-connections.mjs',
   'frame-1.png','frame-6.png','frame-11.png','guide.mp4','your-ai.css','your-ai.mjs',
   'review.mjs', 'sample-review.mjs', 'review.css', 'evidence.mjs', 'feedback.mjs',
   'brands.css','brands.mjs','brand-kit.mjs',

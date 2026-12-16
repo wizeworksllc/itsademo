@@ -20,6 +20,8 @@ import { start } from './dev.mjs'
 import { assemblyService } from './assembly-service.mjs'
 import { endpoint } from './private-channel.mjs'
 import { controlRelay } from './control-relay.mjs'
+import { workspaces } from './workspaces.mjs'
+import { resourcePolicy } from './live-sites.mjs'
 
 const origin='http://127.0.0.1:4175'
 const revision=fixtureRevision(origin)
@@ -44,6 +46,41 @@ async function setup(t,media,clock=Date.now) {
   await jobs.publish('a',revision)
   return jobs
 }
+
+test('only owners save connections, only active managed leases read them and changing sites clears them',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  let now=Date.now()
+  const library=workspaces(db,origin),jobs=queue(db,()=>now)
+  const site='https://demo.example',origins=['https://api.example']
+  const draft={...blank(),url:site+'/account'}
+  await db.query('UPDATE projects SET draft=$1 WHERE id=$2',[JSON.stringify(draft),user.project])
+  const scope=()=>library.resolve(user,'a','p')
+  const first=await scope(),body={site,origins,version:1}
+  await assert.rejects(library.saveResources({...first,active:{...first.active,role:'member'}},body),{status:403})
+  await assert.rejects(library.saveResources(first,{...body,site:origins[0]}),{status:409})
+  await library.saveResources(first,body)
+  await assert.rejects(library.saveResources(first,body),{status:409})
+  const next=await scope(),custom=next.revision,policy=resourcePolicy(site,origins)
+  assert.equal(custom.id,first.revision.id)
+  assert.deepEqual(next.resources,policy.origins)
+  assert.equal((await library.resolve(user,'b','q')).resources,null)
+  assert.ok(!JSON.stringify(next.projects).includes(origins[0]))
+  await jobs.publish('a',custom)
+  const {id}=await jobs.submit({...user,version:2},{...request(),revision:custom.id,live:policy.id},custom.plan,{live:policy.id})
+  const runner={...agent,previewPool:true}
+  const {lease}=await jobs.claim(runner)
+  assert.deepEqual(await jobs.resources(runner,id,lease),policy.origins)
+  await assert.rejects(jobs.resources(agent,id,lease),{status:403})
+  await assert.rejects(jobs.resources({...runner,workspace:'b'},id,lease),{status:409})
+  await assert.rejects(jobs.resources(runner,id,randomUUID()),{status:409})
+  now+=leaseMs+1
+  await assert.rejects(jobs.resources(runner,id,lease),{status:409})
+  await library.write(next,{draft:{...draft,url:site+'/settings'},version:2},true)
+  assert.deepEqual((await scope()).resources,policy.origins)
+  await library.write(await scope(),{draft:{...draft,url:'https://other.example/'},version:3},true)
+  assert.equal((await scope()).resources,null)
+})
 
 test('offline Forma accepts only the pinned sample and matching artwork',()=>{
   const logo='data:image/png;base64,'+readFileSync(new URL('../images/logo-full.png',import.meta.url),'base64')

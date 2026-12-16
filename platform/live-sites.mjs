@@ -29,10 +29,24 @@ export function livePolicy(policies,revision,publicSites=false) {
   try {return sitePolicies({[plan.site]:[]})[0]} catch {return null}
 }
 
-// A separate policy ID pins the exact temporary destinations. No origin
-// from a job, redirect or page is ever added to the supervisor's list.
+// A separate policy ID pins the exact temporary destinations.
 const microsoft=['https://login.microsoftonline.com','https://aadcdn.msauth.net',
   'https://aadcdn.msftauth.net','https://logincdn.msauth.net','https://logincdn.msftauth.net']
+
+// Only an owner can save these. Never merge origins from the portable
+// draft, a job submission, a blocked request or a redirect.
+export function resourcePolicy(site,resources) {
+  if (!Array.isArray(resources) || resources.length>15 || resources.some(origin=>
+    typeof origin!=='string' || origin.length>261 || microsoft.includes(origin) ||
+    ['https://accounts.google.com','https://login.live.com'].includes(origin)))
+    throw Error('Invalid resource origin.')
+  return sitePolicies({[site]:[...resources].sort()})[0]
+}
+
+export function projectPolicies(policies,site,origins) {
+  if (!origins || origins[0]!==site || policies.some(p=>p.origins[0]===site)) return policies
+  return [...policies,resourcePolicy(site,origins.slice(1))]
+}
 
 export function microsoftPolicy(base) {
   if (!base || base.origins.some(origin=>microsoft.includes(origin))) return null
@@ -51,6 +65,17 @@ export function jobPolicy(base,enabled,job) {
 export async function livePage(context,page,policy,onBlocked,stats) {
   let stopped=false,popup=null,epoch=0,visited=false
   let signin=policy.signin
+  const denied=new Map()
+  function remember(request) {
+    const url=URL.parse(request.url())
+    if (!url || url.username || url.password || url.origin===policy.origins[0]) return
+    try {resourcePolicy(policy.origins[0],[url.origin])} catch {return}
+    if (denied.size>=15 && !denied.has(url.origin)) return
+    const type=request.resourceType?.()
+    const kind=['xhr','fetch'].includes(type)?'API':['script','stylesheet','image','font','media'].includes(type)?type:'other'
+    if (!denied.has(url.origin)) denied.set(url.origin,new Set())
+    denied.get(url.origin).add(kind)
+  }
   const stop=()=>{
     if (stopped) return
     stopped=true
@@ -97,7 +122,10 @@ export async function livePage(context,page,policy,onBlocked,stats) {
     if (!allowed(request.url(),doc) ||
         (doc && signin && new URL(request.url()).origin===signin[0] && !main(request))) {
       if (doc && main(request)) stop()
-      else stats.blockedResources++
+      else {
+        stats.blockedResources++
+        if (!doc && !signin?.includes(URL.parse(request.url())?.origin)) remember(request)
+      }
       return route.abort().catch(()=>{})
     }
     await route.continue().catch(()=>{})
@@ -112,6 +140,7 @@ export async function livePage(context,page,policy,onBlocked,stats) {
     if (stopped || !stats.documents) throw Error('Live page could not be verified.')
   }
   check.current=()=>({tab:popup??page,epoch,visited})
+  check.blocked=()=>[...denied].map(([origin,kinds])=>({origin,kinds:[...kinds]}))
   check.finishSignIn=()=>{
     if (popup || (signin && !visited)) throw Error('Finish private sign-in first.')
     signin=null

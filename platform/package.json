@@ -17,6 +17,7 @@
     "render-worker": "node render-worker.mjs",
     "test": "node --test jobs.test.mjs accounts.test.mjs render-io.test.mjs site-copy.test.mjs live.test.mjs",
     "test:live": "cd .. && node platform/live-check.mjs",
+    "test:connections": "cd .. && node platform/live-check.mjs --connections",
     "test:private": "cd .. && node platform/private-check.mjs && node platform/private-check.mjs --redirect && node platform/private-check.mjs --popup && node platform/private-check.mjs --client-route",
     "test:live:private": "cd .. && node platform/live-check.mjs --private",
     "test:live:store": "cd .. && node platform/live-check.mjs --store",

@@ -3,17 +3,19 @@ import { decode } from './private-channel.mjs'
 const $=name=>document.getElementById('private-'+name)
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 
-export async function privatePanel(post,job,session,site,provider) {
+export async function privatePanel(post,job,session,site,provider,manageResources=false) {
   const panel=$('panel'),canvas=$('screen'),text=$('text'),hint=$('hint'),view=$('view')
   const path='jobs/'+job.id+'/'
   const events=new AbortController(),queue=[]
   const on=(el,type,handler)=>el.addEventListener(type,handler,{signal:events.signal})
   let channel,after=0,ready=null,waiting=0,starting=false,complete=false,epoch
+  let blocked=[],review
   const hide=()=>{
     canvas.hidden=true
     canvas.width=0
     text.value=''
     $('location').hidden=$('popup').hidden=true
+    $('blocked').hidden=true
     $('controls').hidden=$('check').hidden=$('back').hidden=$('resume').hidden=true
     view.classList.remove('zoomed')
     $('zoom').textContent='Zoom in'
@@ -25,6 +27,7 @@ export async function privatePanel(post,job,session,site,provider) {
   hint.textContent='Opening a fresh cloud browser…'
   panel.showModal()
   on($('cancel'),'click',()=>panel.close())
+  on($('blocked'),'click',()=>{review=blocked;panel.close()})
   on(window,'pagehide',()=>{hide();panel.close()})
   const send=action=>{
     if (!after || waiting || starting || queue.length>=32) return
@@ -93,6 +96,9 @@ export async function privatePanel(post,job,session,site,provider) {
         $('location').hidden=!provider
         $('location').textContent=(frame.popup?'Sign-in window · ':'Current site · ')+frame.origin
         $('popup').hidden=!frame.popup
+        blocked=frame.blocked??[]
+        $('blocked').hidden=!manageResources || !blocked.length || !!frame.ready
+        $('blocked').textContent='Stop and review blocked sites ('+blocked.length+')'
         text.parentElement.hidden=!!provider && !atProvider
         $('time').textContent=Math.floor(frame.seconds/60)+':'+String(frame.seconds%60).padStart(2,'0')
         if (waiting===0 || (waiting>0 && frame.ack>=waiting)) {
@@ -103,11 +109,12 @@ export async function privatePanel(post,job,session,site,provider) {
           $('controls').hidden=!!ready
           $('check').hidden=!!ready || !canCheck
           $('back').hidden=$('resume').hidden=!ready
-          $('title').textContent=ready?'Review the first screen':'Private sign-in'
+          $('title').textContent=ready?'Review the first screen':manageResources && !provider?'Private preview':'Private sign-in'
           hint.textContent=ready?'Check for personal details. Your workspace can review the video and report.':
             frame.notice || (atProvider?'Verify the Microsoft address before sending text. Complete sign-in to return to the app.':
               frame.popup?'Finish in the sign-in window. Close it when the app confirms you’re signed in.':
               provider?'Choose Microsoft in the app. Once you return, check the start page.':
+              manageResources?'Check for missing content. If you need to sign in, tap a field and send text. Choose Check start page when ready.':
               'Tap a field, then send text. After signing in, check the start page to preview the first screen.')
         }
       }
@@ -121,4 +128,5 @@ export async function privatePanel(post,job,session,site,provider) {
     panel.close()
     if (!complete) await post(path+'cancel').catch(()=>{})
   }
+  return review
 }

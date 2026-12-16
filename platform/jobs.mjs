@@ -174,6 +174,15 @@ export function queue(db,now=Date.now,media) {
         return {protocol:2,kind:'record',...job,lease,leaseMs,project:job.storage || job.snapshot || job.live?'studio':'forma',draft:revision.draft}
       })
     },
+    async resources(agent,id,lease) {
+      requireThat(agent.previewPool && !agent.render,403)
+      const project=await row(db,`SELECT p.resource_origins FROM projects p JOIN jobs j
+        ON j.project_id=p.id AND j.workspace=p.workspace
+        WHERE j.workspace=$1 AND j.id=$2 AND j.runner=$3 AND j.lease=$4 AND j.expires>$5
+          AND j.live IS NOT NULL AND j.state='preparing'`,agent.workspace,id,agent.id,lease??'',now())
+      requireThat(project,409)
+      return project.resource_origins
+    },
     async controlRunner(agent,id,lease) {
       const job=await owner(db,agent,id,lease,false)
       requireThat(job.interactive && job.state==='preparing' && agent.previewPool,409)

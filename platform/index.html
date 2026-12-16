@@ -69,6 +69,10 @@
         <b id="site"></b>
         <small id="plan"></small>
         <small id="dependencies" hidden></small>
+        <div id="connection-links" hidden>
+          <button type="button" id="connections" hidden>Manage site connections</button>
+          <a href="/site-connections" target="_blank" rel="noopener">Missing data or images?</a>
+        </div>
         <label for="session-mode">Browser</label>
         <select id="session-mode">
           <option value="fresh">Fresh browser</option>
@@ -101,6 +105,27 @@
     <div id="list" aria-live="polite"></div>
   </section>
 </main>
+<dialog id="resource-panel" aria-labelledby="resource-title">
+  <h2 id="resource-title">Site connections</h2>
+  <p id="resource-site"></p>
+  <p>Allow only sites you trust. Your app can load content from them and send them data. The video stays on your original site.</p>
+  <div id="resource-list"></div>
+  <form id="resource-add">
+    <label for="resource-origin">Add a site by address</label>
+    <div class="private-tools">
+      <input id="resource-origin" type="url" placeholder="https://images.example.com" maxlength="262" autocomplete="off" required>
+      <button class="btn secondary">Add</button>
+    </div>
+  </form>
+  <small id="resource-hint">Check the site in a private browser to find blocked services. No recording starts until you approve it.</small>
+  <a href="/site-connections" target="_blank" rel="noopener">Which sites should I allow?</a>
+  <p id="resource-error" role="alert" hidden></p>
+  <div class="private-tools">
+    <button class="btn secondary" id="resource-cancel">Cancel</button>
+    <button class="btn secondary" id="resource-inspect">Check site</button>
+    <button class="btn primary" id="resource-save" disabled>Save</button>
+  </div>
+</dialog>
 <dialog id="private-panel" aria-labelledby="private-title">
   <div class="private-tools">
     <h2 id="private-title">Private sign-in</h2>
@@ -111,6 +136,7 @@
   <p id="private-location" hidden></p>
   <div id="private-view"><canvas id="private-screen" hidden aria-label="Live cloud browser"></canvas></div>
   <p role="status" id="private-hint"></p>
+  <button id="private-blocked" hidden></button>
   <div id="private-controls" hidden>
     <div class="private-tools">
       <input id="private-text" type="password" autocomplete="off" maxlength="1024" aria-label="Text for the selected field" placeholder="Type here">

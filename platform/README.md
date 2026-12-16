@@ -110,6 +110,25 @@ node platform/dev.mjs --docker-render --docker-record --live-public
 
 The pilot supports up to 10 scenes and 100 compiled steps with voice off. Each job starts with a clean browser and has two minutes for recording and rendering. During capture, popups, downloads and leaving the starting origin stop the job. Background requests to other origins are denied unless configured below. A page may render incompletely when a dependency is blocked.
 
+#### Project site connections
+
+The public [site connections guide](../web/public/site-connections.html) is available at [the local website](http://127.0.0.1:4174/site-connections) and [the workspace](http://127.0.0.1:4175/site-connections). Serve `/site-connections`, `/site-connections.css` and `/site-connections.mjs` on both hosts with the shared fonts, logo, favicon and `base.css`.
+
+For the local preview, apply [migration 011](migrations/011_project_resources.sql) and rebuild the recorder. The preview runs migrations on startup. Enable the same options on the API and managed supervisor. Microsoft sign-in is independent and optional.
+
+```sh
+npm run build:record --prefix platform
+node platform/dev.mjs --docker-render --docker-record --live-public --project-resources --live-microsoft
+```
+
+Project connections default to off. With `--project-resources` and `--live-public`, a workspace owner can open **Manage site connections** on an eligible custom project. **Check site** starts a private session with capture off. **Stop and review blocked sites** cancels the take and presents up to 15 distinct eligible addresses with request types. Suggestions are unchecked. Only origins and request categories travel in the encrypted preview. No request paths, parameters or headers are included in the suggestions. A check uses a real cloud browser and can change the target app.
+
+The workspace reports `manageResources` and `live.origins`. Owners save the complete list of up to 15 additional public HTTPS origins via `POST /v1/projects/resources` with ${site, version, origins}` and the current project and workspace headers. Saving increments the project version. The list stays with that project across page changes on the same origin. Changing the starting origin clears it. Drafts, copies and imports carry no approvals.
+
+The supervisor reads the list via `POST /v1/runner/{id}/resources` using the active preparing lease and checks the policy hash before starting a browser. An outdated queued request fails closed. An active browser retains its original policy. Approval covers requests to an entire origin, including writes, but does not authorize navigating there. Operator settings for the starting site take precedence, even with an empty list. Disabling the flag ignores saved permissions without deleting them.
+
+Run `npm run test:connections --prefix platform` with the local infrastructure running. It uses HTTPBin and the Google Fonts stylesheet in a disposable project, checks a phone-sized preview, rejects stale approvals, records and downloads a take, then checks manual entry and removal. The local unit suite separately tests API and image requests with independent permissions.
+
 #### Private sign-in
 
 1. Set the project URL to the exact protected page where the video should begin. Start the first scene with an `assert` step for something unique to that screen, such as the catalog heading. Use a trusted site and a disposable demo account. Review the script and the allowed destinations before starting.
@@ -145,9 +164,9 @@ For Google, use a [paired computer and dedicated Chrome profile](#record-a-custo
 
 #### Runner configuration for deployment
 
-The API and trusted recorder supervisor must use the same destination policy. Live access defaults to off. Use `--docker-record` and a freshly built image. Apply migrations through [010](migrations/010_private_control.sql) and rebuild `itsademo-record:sandbox-v3` before switching workers. Avoid mixed versions. A live job pins its exact script revision and origin policy and fails if either no longer matches.
+The API and trusted recorder supervisor must use the same destination policy. Live access defaults to off. Use `--docker-record` and a freshly built image. Apply migrations through [011](migrations/011_project_resources.sql) and rebuild `itsademo-record:sandbox-v3` before switching workers. Avoid mixed versions. A live job pins its exact script revision and origin policy and fails if either no longer matches.
 
-`ITSADEMO_LIVE_SITES` is a JSON map of exact starting origins to their required asset and API origins. Without `--live-public`, only the listed starting origins are eligible. With that flag, other eligible sites can contact their own starting origin only. A configured offline copy takes precedence for its matching revision. Example for PowerShell with an explicit allowlist only
+`ITSADEMO_LIVE_SITES` is a JSON map of exact starting origins to their required asset and API origins. Without `--live-public`, only the listed starting origins are eligible. With that flag, other eligible sites can contact their own starting origin plus any enabled [project site connections](#project-site-connections). A configured offline copy takes precedence for its matching revision. Example for PowerShell with an explicit allowlist only
 
 ```powershell
 $env:ITSADEMO_LIVE_SITES = '{"https://httpbin.org":[],"https://app.example":["https://api.example","https://cdn.example"]}'

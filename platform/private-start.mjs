@@ -59,7 +59,7 @@ export async function privateStart(page,request,exchange,guard) {
     if (!jpeg || guard.current().epoch!==epoch) continue
     checkSite(jpeg.length<570000)
     const home=tab===page && origin===site && (page.url()!==site+'/' || !documentOK)
-    const screen=await channel.seal({jpeg:encode(jpeg),ready,ack,origin,epoch,popup:tab!==page,home,
+    const screen=await channel.seal({jpeg:encode(jpeg),ready,ack,origin,epoch,popup:tab!==page,home,blocked:guard.blocked(),
       notice:notice || (home && !documentOK?'The site returned an error. Open the site home to sign in.':''),
       seconds:Math.ceil((end-Date.now())/1000)})
     const {inputs}=await exchange({key:session.publicKey,screen})
