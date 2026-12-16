@@ -1,11 +1,12 @@
 import '/ui.mjs'
+import { access,authenticate } from '/access.mjs'
 
 const $=id=>document.getElementById(id)
 const form=$('recording'),dialog=$('review'),player=document.querySelector('video')
 const status={queued:'Queued',preparing:'Starting',recording:'Recording',rendering:'Rendering',uploading:'Checking video',
   completed:'Ready',failed:'Failed',interrupted:'Interrupted',cancelling:'Stopping',cancelled:'Cancelled'}
 const finished=['completed','failed','interrupted','cancelled']
-let workspace,busy=false,refreshId=0,previous,signup=false,signedIn=false
+let workspace,busy=false,refreshId=0,previous,signedIn=false
 let space=sessionStorage.getItem('space'),project=sessionStorage.getItem('project')
 const changes=new BroadcastChannel('itsademo-platform')
 changes.onmessage=()=>location.reload()
@@ -27,45 +28,6 @@ function signIn() {
   $('dashboard').hidden=$('account').hidden=true
   $('access').hidden=$('visitor').hidden=false
   $('password').value=''
-}
-async function authenticate(path,body={}) {
-  const res=await fetch('/api/auth/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-  if (!res.ok) {
-    const message=(await res.json().catch(()=>null))?.message
-    throw Error(res.status===429?'Too many attempts. Please wait a minute.':message || 'Unable to sign in. Check your details.')
-  }
-}
-$('toggle').onclick=()=>{
-  signup=!signup
-  $('access-title').textContent=signup?'Create your account':'Welcome back'
-  $('intro').textContent=signup?'Start with a private workspace on this computer.':'Sign in to your ItsaDemo! workspace.'
-  $('prompt').textContent=signup?'Already a member?':'New to ItsaDemo?'
-  $('toggle').textContent=signup?'Sign in':'Create account'
-  $('enter').textContent=signup?'Create account':'Sign in'
-  $('minimum').hidden=$('name-row').hidden=!signup
-  $('person').required=signup
-  $('password').autocomplete=signup?'new-password':'current-password'
-  $('password').minLength=signup?12:1
-  $('login-error').hidden=true
-}
-$('login').onsubmit=async event=>{
-  event.preventDefault()
-  $('enter').disabled=$('toggle').disabled=true
-  $('login-error').hidden=true
-  try {
-    const payload={email:$('email').value.trim(),password:$('password').value}
-    if (signup) {
-      payload.name=$('person').value.trim()
-      if (!payload.name) throw Error('Enter your name.')
-    }
-    await authenticate(signup?'sign-up/email':'sign-in/email',payload)
-    $('login').reset()
-    changes.postMessage('session')
-    await refresh()
-  } catch (e) {
-    $('login-error').hidden=false
-    $('login-error').textContent=e.message
-  } finally {$('enter').disabled=$('toggle').disabled=false}
 }
 $('logout').onclick=async()=>{
   try {
@@ -261,5 +223,10 @@ form.onsubmit=async event=>{
   } catch {error('Recording request unconfirmed. Check recent recordings before trying again.')}
   finally {busy=false;enable()}
 }
-await refresh()
+const accountLink=await access(async()=>{
+  changes.postMessage('session')
+  await refresh()
+})
+if (accountLink) signIn()
+else await refresh()
 setInterval(()=>{if (signedIn) refresh()},1600)

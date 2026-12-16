@@ -6,7 +6,7 @@ Studio will run in a browser. Someone using the managed service on a phone shoul
 
 Use the repository's recording dependencies and Node 24. Install the separate platform dependencies with `npm ci --prefix platform --ignore-scripts`. From the repository root run `node platform/dev.mjs`. Open [the platform preview](http://127.0.0.1:4175/). The [existing Studio](http://127.0.0.1:4174/studio) runs separately and keeps its own browser library.
 
-1. Select **Create account**. Use a test email and a unique password of at least 12 characters. In your personal workspace, choose **Edit project** to change the walkthrough title and the name entered in Forma. Choose **Cloud runner** and start the recording.
+1. Select **Create account**. Use a test email and a unique password of at least 12 characters. By default, open the latest `verify-*.txt` for your address in `platform/.local/mail/`. Paste its link into your browser, choose **Verify email**, then sign in. In your personal workspace, choose **Edit project** to change the walkthrough title and the name entered in Forma. Choose **Cloud runner** and start the recording.
 2. Close the tab once the job appears. Leave the server running. Sign in with the same account in another browser on this computer. Select the same workspace and project if needed.
 3. Choose **Review** when the job is ready. Play the MP4, then download the video and report.
 4. Select **Studio PC** to run the same revision on the paired device simulation. Try cancelling during recording. A new attempt requires a new **Start recording** action.
@@ -17,7 +17,22 @@ Use **New project** to create independent Forma walkthroughs. The plus beside **
 
 ### Accounts and data
 
-[Better Auth](https://better-auth.com/docs/basic-usage) handles local email and password registration, sign-in, session cookies and sign-out. [The auth module](auth.mjs) runs migrations at startup and stores accounts and sessions in `platform/.local/accounts.sqlite`. The signing secret comes from `BETTER_AUTH_SECRET` or a randomly generated `platform/.local/auth.key`. Keep the key private. Store it consistently across restarts. This local configuration sends no mail and offers no password recovery, email verification or external login providers.
+[Better Auth](https://better-auth.com/docs/basic-usage) handles registration, verification, recovery, sign-in, session cookies and sign-out. [The auth module](auth.mjs) runs migrations at startup and stores accounts, rate limits and sessions in `platform/.local/accounts.sqlite`. The signing secret comes from `BETTER_AUTH_SECRET` or a randomly generated `platform/.local/auth.key`. Keep it private and consistent across restarts.
+
+Unverified users, including accounts from the earlier preview, must confirm their address. Signing in with the correct password lets them request a fresh link. Verification links expire in an hour. Choose **Forgot password?** to request a single-use link valid for 15 minutes. Saving a new password ends existing sessions. Sign in again to return to the same projects.
+
+### Provider settings for local development
+
+The [mail adapter](mail.mjs) writes one file per address and message type under `platform/.local/mail/` by default. Anyone with access to those files can use the links. Use test identities only, keep the directory private, and never serve it over HTTP. Local mail simulates delivery. Start with a fresh database and signing key for a hosted installation.
+
+Configure these optional pairs in the server process environment and restart `node platform/dev.mjs`. Partial pairs stop startup. Keep secrets out of source control.
+
+| Feature | Variables | Setup |
+| --- | --- | --- |
+| [Google sign-in](https://better-auth.com/docs/authentication/google) | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` | Register a Web application with the exact redirect URI `http://127.0.0.1:4175/api/auth/callback/google`. The button appears when configured. |
+| [Resend](https://resend.com/docs/api-reference/emails/send-email) | `RESEND_API_KEY` and `ITSADEMO_MAIL_FROM` | Use an authorized sender. This switches verification and reset messages to real delivery. Disable link tracking so fragments survive. Open preview links on the computer running the server. |
+
+The Google flow requests sign-in only. The server chooses the callback and discards provider tokens when storing the account. Email links carry their token in the fragment. The browser clears it from the address bar and submits it on confirmation. Clients receive only the two availability flags at `/auth-settings`. Runner processes do not inherit these provider settings or the signing secret.
 
 [Workspaces](workspaces.mjs) stores membership and versioned projects in `preview.sqlite` alongside the queue. Keep both databases together for a consistent installation. The first authenticated visit provisions a personal workspace. Only owners exist in this version. Anonymous recordings from older previews remain unassigned in the original database and are inaccessible through user accounts. Studio backups on port 4174 do not include platform accounts or jobs.
 
@@ -35,7 +50,7 @@ The API owns the job lifecycle. The browser can disappear at any time after subm
 
 ### Protocol version 1
 
-The preview uses POST and JSON except for binary media. Better Auth handles `/api/auth/sign-up/email`, `/api/auth/sign-in/email` and `/api/auth/sign-out`. Browser API calls use the session cookie and `X-Itsademo: preview`. The first `/v1/workspace` request can omit the workspace and project. Subsequent scoped calls send `X-Workspace` and `X-Project`. The server checks the user's membership and the selected project's owner workspace on each request. Each child receives an independent runner credential through process IPC. Its active workspace comes from the claimed job. Runner credentials and leases never appear in browser responses.
+Better Auth handles sign-up, sign-in, verification, recovery and sign-out under `/api/auth/`. The only GET callback is `/api/auth/callback/google` when configured. Browser calls to `/v1/` use POST, the session cookie and `X-Itsademo: preview`. The first `/v1/workspace` request can omit the workspace and project. Subsequent scoped calls send `X-Workspace` and `X-Project`. The server checks the user's membership and the selected project's owner workspace on each request. Each child receives an independent runner credential through process IPC. Its active workspace comes from the claimed job. Runner credentials and leases never appear in browser responses.
 
 | API path | Meaning |
 | --- | --- |
@@ -67,6 +82,6 @@ The API checks report shape, expected script and step identities, successful ste
 
 ## Checks
 
-Run `npm test --prefix platform` for account isolation, session revocation, workspace and project access, request replay, competing claims, restart, heartbeat expiry, cancellation and invalid uploads. Run `node platform/check.mjs` to create temporary accounts, edit and record the sample through both runners, reopen browser sessions at phone, desktop and tablet sizes, cancel a live job and verify private downloads. The browser test uses headless Chrome. Its screenshots and temporary data stay under `platform/.local/`.
+Run `npm test --prefix platform` for verification, recovery, Google redirect and cancellation, account isolation, session revocation, workspace and project access, request replay, competing claims, restart, heartbeat expiry, cancellation and invalid uploads. Run `node platform/check.mjs` to verify temporary accounts through local mail, edit and record the sample through both runners, reopen browser sessions at phone, desktop and tablet sizes, cancel a live job, verify private downloads and recover an account. The browser test uses headless Chrome. Its screenshots and temporary data stay under `platform/.local/`. Both checks run without live provider credentials.
 
 See the [hosted platform plan](../docs/PLATFORM.md) for migration, identity, device pairing and managed execution.

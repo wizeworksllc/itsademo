@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir,mkdtemp,readFile } from 'node:fs/promises'
+import { mkdir,mkdtemp,readFile,readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { start } from './dev.mjs'
@@ -18,16 +18,43 @@ try {
   const post=async(page,path,body={},scope)=>page.request.post(origin+'/v1/'+path,{headers:{
     origin,'X-Itsademo':'preview',...(scope?{'X-Workspace':scope.active.id,'X-Project':scope.selected.id}:{})},data:body})
   browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
+  async function mailLink(kind,to) {
+    const directory=join(folder,'mail')
+    for (const file of await readdir(directory)) {
+      if (!file.startsWith(kind+'-')) continue
+      const message=await readFile(join(directory,file),'utf8')
+      if (!message.startsWith('To: '+to+'\n')) continue
+      const link=message.split('\n')[3]
+      assert.ok(link.startsWith(origin+'/#'+kind+'='))
+      return link
+    }
+    throw Error('Expected preview mail')
+  }
+  async function confirm(page,to) {
+    await page.goto(await mailLink('verify',to))
+    await page.getByRole('button',{name:'Verify email',exact:true}).click()
+    await page.waitForSelector('#login-info:visible')
+    assert.match(await page.textContent('#login-info'),/Email confirmed/)
+    assert.equal(page.url(),origin+'/')
+  }
   async function open(width,signup=false) {
     const page=await browser.newPage({viewport:{width,height:width<500?844:940}})
     page.setDefaultTimeout(12000)
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
     await page.goto(origin)
     await page.waitForSelector('#access:visible')
+    assert.equal(await page.isVisible('#google'),false)
     await page.screenshot({path:join(folder,'sign-in-'+width+'.png')})
     if (signup) {
       await page.click('#toggle')
       await page.fill('#person','Taylor')
+      await page.fill('#email',email)
+      await page.fill('#password',password)
+      await page.click('#enter')
+      await page.waitForSelector('#login-info:visible')
+      assert.match(await page.textContent('#login-info'),/platform\/.local\/mail/)
+      assert.equal((await post(page,'workspace')).status(),401)
+      await confirm(page,email)
     }
     await page.fill('#email',email)
     await page.fill('#password',password)
@@ -82,9 +109,13 @@ try {
   }
   await verify(desktop)
   const visitor=await browser.newPage()
+  const visitorPassword=randomUUID()
   const signup=await visitor.request.post(origin+'/api/auth/sign-up/email',{headers:{origin},
-    data:{name:'Second user',email:'second@example.com',password:randomUUID()}})
+    data:{name:'Second user',email:'second@example.com',password:visitorPassword}})
   assert.equal(signup.status(),200)
+  await confirm(visitor,'second@example.com')
+  assert.ok((await visitor.request.post(origin+'/api/auth/sign-in/email',{headers:{origin},
+    data:{email:'second@example.com',password:visitorPassword}})).ok())
   const other=await (await post(visitor,'workspace')).json()
   const recorded=await (await post(desktop,'workspace')).json()
   for (const scope of [other,recorded]) for (const action of ['movie','report','cancel','status'])
@@ -122,6 +153,25 @@ try {
   await tablet.click('#logout')
   await tablet.waitForSelector('#access:visible')
   assert.equal((await post(tablet,'workspace')).status(),401)
+  await tablet.click('#forgot')
+  await tablet.fill('#email',email)
+  await tablet.click('#enter')
+  await tablet.waitForSelector('#login-info:visible')
+  const resetURL=await mailLink('reset',email)
+  await tablet.goto(resetURL)
+  await tablet.getByLabel('New password',{exact:true}).waitFor()
+  assert.equal(tablet.url(),origin+'/')
+  const replacement=randomUUID()
+  await tablet.fill('#password',replacement)
+  await tablet.click('#enter')
+  await tablet.waitForSelector('#login-info:visible')
+  assert.match(await tablet.textContent('#login-info'),/Password saved/)
+  await tablet.fill('#email',email)
+  await tablet.fill('#password',replacement)
+  await tablet.click('#enter')
+  await tablet.waitForSelector('#dashboard:visible')
+  assert.equal(await tablet.locator('article').count(),3)
+  console.log('Local mailbox verification and password recovery passed')
   assert.ok(!JSON.stringify(after).includes('lease'))
   assert.deepEqual(errors,[])
   console.log('Active cancellation, explicit new take, device targeting, tablet recovery and matching script hashes passed')

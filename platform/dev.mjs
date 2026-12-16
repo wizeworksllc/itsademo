@@ -8,11 +8,12 @@ import { fileURLToPath } from 'node:url'
 import { loadScenario } from '../src/scenario.js'
 import { queue,fixtureRevision,requireThat,maxMovie } from './jobs.mjs'
 import { accounts } from './auth.mjs'
+import { providers } from './mail.mjs'
 import { workspaces } from './workspaces.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
-  ['/','index.html'],['/app.mjs','app.mjs'],['/style.css','style.css'],
+  ['/','index.html'],['/app.mjs','app.mjs'],['/access.mjs','access.mjs'],['/style.css','style.css'],
   ['/logo.png','../images/logo-full.png'],['/favicon.png','../images/favicon-128.png'],
   ...['base.css','ui.mjs','forma.html','frame-1.png'].map(name=>['/'+name,'../web/public/'+name])
 ])
@@ -49,7 +50,7 @@ async function read(req,binary) {
   return {report:JSON.parse(bytes.subarray(4,4+size)),movie:bytes.subarray(4+size)}
 }
 
-export async function start({port=4175,folder=local,workers=true}={}) {
+export async function start({port=4175,folder=local,workers=true,authOptions}={}) {
   await mkdir(folder,{recursive:true})
   const jobs=queue(join(folder,'preview.sqlite'))
   const credentials=new Map(agents.map(agent=>[token(),{...agent,lastSeen:0}]))
@@ -77,13 +78,22 @@ export async function start({port=4175,folder=local,workers=true}={}) {
         const file=assets.get(path)
         return reply(await readFile(new URL(file,import.meta.url)),200,types[file.split('.').at(-1)])
       }
-      requireThat(req.method==='POST',405)
+      if (req.method==='GET' && path==='/auth-settings') return reply(identity.settings)
+      if (req.method==='GET' && path.split('?')[0]==='/auth-error') {
+        res.writeHead(303,{Location:'/#google-error','Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+        return res.end()
+      }
+      const callback=req.method==='GET' && identity.settings.google && path.split('?')[0]==='/api/auth/callback/google'
+      requireThat(callback || req.method==='POST',405)
       if (path.startsWith('/api/auth/')) {
-        requireThat(req.headers.origin===origin && req.headers['content-type']==='application/json',403)
-        requireThat(['/api/auth/sign-up/email','/api/auth/sign-in/email','/api/auth/sign-out'].includes(path),404)
-        requireThat(Number(req.headers['content-length'])<=16384,413)
+        if (!callback) {
+          requireThat(req.headers.origin===origin && req.headers['content-type']==='application/json',403)
+          requireThat(identity.paths.has(path.slice('/api/auth/'.length)),404)
+          requireThat(Number(req.headers['content-length'])<=16384,413)
+        }
         req.headers['x-itsademo-peer']=req.socket.remoteAddress
         res.setHeader('Cache-Control','no-store')
+        res.setHeader('Referrer-Policy','no-referrer')
         return await identity.handle(req,res)
       }
       const auth=req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
@@ -157,10 +167,13 @@ export async function start({port=4175,folder=local,workers=true}={}) {
     await once(server,'listening')
     origin='http://127.0.0.1:'+server.address().port
     await validate(fixtureRevision(origin))
-    identity=await accounts(origin,folder)
+    identity=await accounts(origin,folder,authOptions)
     library=workspaces(join(folder,'preview.sqlite'),origin)
     if (workers) for (const [key,agent] of credentials) {
-      const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[]})
+      const env={...process.env}
+      for (const key of ['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','RESEND_API_KEY','ITSADEMO_MAIL_FROM','BETTER_AUTH_SECRET'])
+        delete env[key]
+      const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[],env})
       children.push(child)
       child.send({origin,token:key,agent})
     }
@@ -169,7 +182,7 @@ export async function start({port=4175,folder=local,workers=true}={}) {
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {
-  const app=await start()
+  const app=await start({authOptions:providers(process.env)})
   console.log('ItsaDemo! runner preview   '+app.origin)
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,app.close)
 }

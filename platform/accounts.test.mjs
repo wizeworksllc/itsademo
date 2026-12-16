@@ -6,10 +6,13 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { start } from './dev.mjs'
 import { queue,fixtureRevision } from './jobs.mjs'
+import { providers } from './mail.mjs'
 
 test('Better Auth sessions, project revisions and workspace isolation survive restart',async t=>{
   const folder=await mkdtemp(join(tmpdir(),'itsademo-accounts-'))
-  let server=await start({folder,port:0,workers:false})
+  const messages=[]
+  const authOptions={send:async message=>messages.push(message)}
+  let server=await start({folder,port:0,workers:false,authOptions})
   const {origin}=server
   t.after(async()=>{
     await server.close()
@@ -23,7 +26,14 @@ test('Better Auth sessions, project revisions and workspace isolation survive re
   }
   const password=randomUUID()
   async function signup(name) {
-    const res=await request('/api/auth/sign-up/email','',{},{name,email:name+'@example.com',password})
+    const email=name+'@example.com'
+    const created=await request('/api/auth/sign-up/email','',{},{name,email,password})
+    assert.equal(created.status,200)
+    assert.equal(created.headers.get('set-cookie'),null)
+    assert.equal(messages.at(-1).to,email)
+    const token=messages.at(-1).text.match(/#verify=(\S+)/)[1]
+    assert.equal((await request('/api/auth/verify-email','',{},{token})).status,200)
+    const res=await request('/api/auth/sign-in/email','',{},{email,password})
     assert.equal(res.status,200)
     const cookie=res.headers.get('set-cookie')
     assert.match(cookie,/HttpOnly/i)
@@ -72,7 +82,7 @@ test('Better Auth sessions, project revisions and workspace isolation survive re
   assert.equal((await request('/v1/jobs',one,other,task)).status,409)
   assert.equal((await request('/v1/workspace',one,a,{},'https://foreign.invalid')).status,403)
   await server.close()
-  server=await start({folder,port:Number(new URL(origin).port),workers:false})
+  server=await start({folder,port:Number(new URL(origin).port),workers:false,authOptions})
   const again=await home(one)
   assert.equal(again.jobs[0].id,id)
   assert.equal(again.jobs[0].state,'queued')
@@ -84,6 +94,77 @@ test('Better Auth sessions, project revisions and workspace isolation survive re
   assert.equal((await request('/v1/workspace',two)).status,200)
   const wrong=await request('/api/auth/sign-in/email','',{},{email:'first@example.com',password:randomUUID()})
   assert.equal(wrong.status,401)
+})
+
+test('email confirmation, recovery, session revocation and Google redirect',async t=>{
+  const folder=await mkdtemp(join(tmpdir(),'itsademo-recovery-'))
+  const messages=[]
+  assert.throws(()=>providers({RESEND_API_KEY:'partial'}))
+  assert.throws(()=>providers({GOOGLE_CLIENT_ID:'partial'}))
+  const google={clientId:'example.apps.googleusercontent.com',clientSecret:randomUUID()}
+  const server=await start({folder,port:0,workers:false,authOptions:{google,send:async m=>messages.push(m)}})
+  const {origin}=server
+  t.after(async()=>{
+    await server.close()
+    await rm(folder,{recursive:true,force:true,maxRetries:3})
+  })
+  const auth=(path,data={})=>fetch(origin+'/api/auth/'+path,{method:'POST',
+    headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(data)})
+  assert.deepEqual(await (await fetch(origin+'/auth-settings')).json(),{google:true,localMail:false})
+  const redirect=await auth('sign-in/social',{provider:'other',callbackURL:'https://foreign.invalid',scopes:['extra']})
+  assert.equal(redirect.status,200)
+  const url=new URL((await redirect.json()).url)
+  assert.equal(url.origin,'https://accounts.google.com')
+  assert.equal(url.searchParams.get('redirect_uri'),origin+'/api/auth/callback/google')
+  assert.ok(url.searchParams.get('code_challenge'))
+  assert.ok(!url.href.includes(google.clientSecret) && !url.href.includes('extra'))
+  const state=url.searchParams.get('state')
+  assert.ok(state)
+  const denial=await fetch(origin+'/api/auth/callback/google?error=access_denied&state='+encodeURIComponent(state),
+    {redirect:'manual',headers:{cookie:redirect.headers.get('set-cookie').split(';')[0]}})
+  assert.equal(new URL(denial.headers.get('location')).pathname,'/auth-error')
+  const email='owner@example.com',password=randomUUID()
+  await auth('sign-up/email',{name:'Owner',email,password})
+  const blocked=await auth('sign-in/email',{email,password})
+  assert.equal((await blocked.json()).code,'EMAIL_NOT_VERIFIED')
+  assert.equal((await auth('send-verification-email',{email})).status,200)
+  assert.equal(messages.length,2)
+  const token=messages.at(-1).text.match(/#verify=(\S+)/)[1]
+  assert.equal((await auth('verify-email',{token:'invalid'})).ok,false)
+  assert.equal((await auth('verify-email',{token})).status,200)
+  const loggedIn=await auth('sign-in/email',{email,password})
+  const cookie=loggedIn.headers.get('set-cookie').split(';')[0]
+  const home=()=>fetch(origin+'/v1/workspace',{method:'POST',headers:{origin,cookie,
+    'X-Itsademo':'preview','Content-Type':'application/json'},body:'{}'})
+  assert.equal((await home()).status,200)
+  const unknown=await auth('request-password-reset',{email:'unknown@example.com'})
+  assert.equal(messages.length,2)
+  const recovery=await auth('request-password-reset',{email})
+  assert.deepEqual(await recovery.json(),await unknown.json())
+  const reset=messages.at(-1).text.match(/#reset=(\S+)/)[1]
+  const change={token:reset,newPassword:randomUUID()}
+  assert.ok(!(await auth('reset-password',{token:reset,newPassword:'short'})).ok)
+  assert.ok((await auth('reset-password',change)).ok)
+  assert.equal((await home()).status,401)
+  assert.ok(!(await auth('reset-password',change)).ok)
+  assert.ok((await auth('sign-in/email',{email,password:change.newPassword})).ok)
+})
+
+test('configured mail sends only the intended recipient and message to Resend',async t=>{
+  const key=randomUUID(),from='preview@example.com'
+  const {send}=providers({RESEND_API_KEY:key,ITSADEMO_MAIL_FROM:from})
+  const fetchMock=t.mock.method(globalThis,'fetch',async()=>Response.json({id:'test'}))
+  const message={to:'owner@example.com',subject:'Confirm email',text:'Local test'}
+  await send(message)
+  assert.equal(fetchMock.mock.callCount(),1)
+  const [endpoint,init]=fetchMock.mock.calls[0].arguments
+  assert.equal(endpoint,'https://api.resend.com/emails')
+  assert.equal(init.method,'POST')
+  assert.equal(init.redirect,'error')
+  assert.equal(init.headers.Authorization,'Bearer '+key)
+  assert.deepEqual(JSON.parse(init.body),{...message,from,to:[message.to]})
+  fetchMock.mock.mockImplementation(async()=>new Response(null,{status:403}))
+  await assert.rejects(send(message),/Mail delivery failed/)
 })
 
 test('shared preview agents skip legacy anonymous jobs and route the claimed workspace',()=>{

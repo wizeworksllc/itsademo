@@ -68,7 +68,14 @@ video{display:block;width:100%;max-height:62dvh;aspect-ratio:16/9;background:#11
 :is(#login,#details) input,nav select{display:block;width:100%;border:1px solid #d5d5db;padding:10px 12px;border-radius:8px;background:white;height:44px;margin:6px 0;font-weight:400;font-size:16px}
 #enter{width:100%;margin:18px 0}
 #login>div{font-size:14px;text-align:center}
-#toggle,#logout,#edit{color:var(--pressed);font-size:14px;font-weight:600}
+#toggle,#logout,#edit,#forgot,#resend{color:var(--pressed);font-size:14px;font-weight:600}
+#forgot{display:block;margin-left:auto;padding:6px 0}
+#resend{display:block;margin:14px auto 0}
+#login #login-info,#login #login-error{margin:16px 0 0;overflow-wrap:anywhere}
+#login #login-info{background:var(--fog);padding:14px;border-radius:10px;color:var(--ink)}
+#google{width:100%}
+#social div{display:flex;align-items:center;gap:10px;font-size:13px;margin:16px 0;color:var(--muted)}
+#social div:before,#social div:after{content:'';flex:1;border-top:1px solid var(--line)}
 #login-error,#edit-error{color:var(--pressed)}
 aside{background:#eeedf7;display:flex;flex-direction:column;justify-content:center}
 aside p{font-size:15px;max-width:36ch}

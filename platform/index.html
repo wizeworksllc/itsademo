@@ -13,13 +13,20 @@
   <form id="login">
     <h1 id="access-title">Welcome back</h1>
     <p id="intro">Sign in to your ItsaDemo! workspace.</p>
+    <section id="social" hidden>
+      <button type="button" class="btn secondary" id="google">Continue with Google</button>
+      <div>or</div>
+    </section>
     <label id="name-row" hidden>Your name<input id="person" autocomplete="name" maxlength="60"></label>
-    <label>Email<input id="email" type="email" autocomplete="email" required maxlength="254"></label>
-    <label>Password<input id="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+    <label id="email-row">Email<input id="email" type="email" autocomplete="email" required maxlength="254"></label>
+    <label id="password-row"><span id="password-label">Password</span><input id="password" type="password" autocomplete="current-password" required maxlength="128"></label>
     <small id="minimum" hidden>Use at least 12 characters.</small>
+    <button type="button" id="forgot">Forgot password?</button>
+    <p id="login-info" role="status" hidden></p>
     <p id="login-error" role="alert" hidden></p>
     <button id="enter" class="btn primary">Sign in</button>
-    <div><span id="prompt">New to ItsaDemo?</span> <button type="button" id="toggle">Create account</button></div>
+    <div><span id="prompt">New to ItsaDemo?</span> <button type="button" id="toggle">Create account</button>
+      <button type="button" id="resend" hidden>Resend verification email</button></div>
   </form>
   <aside>
     <div class="sample"><img src="/frame-1.png" alt="The Forma project gallery"><span><i data-icon="record"></i>Forma walkthrough</span></div>
