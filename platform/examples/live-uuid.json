@@ -1,0 +1,30 @@
+{
+  "name": "Generate a UUID",
+  "url": "https://httpbin.org/",
+  "embedded": false,
+  "zoom": true,
+  "voice": false,
+  "captions": false,
+  "highlights": true,
+  "scenes": [
+    {
+      "name": "Open the UUID endpoint",
+      "line": "",
+      "steps": [
+        { "action": "click", "value": "Dynamic data", "by": "text" },
+        { "action": "click", "value": "/uuid", "by": "text" }
+      ]
+    },
+    {
+      "name": "Read the API response",
+      "line": "",
+      "steps": [
+        { "action": "click", "value": "Try it out", "by": "button" },
+        { "action": "click", "value": "Execute", "by": "button" },
+        { "action": "assert", "value": ".live-responses-table", "by": "css" },
+        { "action": "highlight", "value": ".live-responses-table", "by": "css" },
+        { "action": "pause", "duration": 1400 }
+      ]
+    }
+  ]
+}

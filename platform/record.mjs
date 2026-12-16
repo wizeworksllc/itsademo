@@ -10,6 +10,8 @@ import { forma } from './forma.mjs'
 import { customRevision } from './custom.mjs'
 import { eligible,verifyCopy,checkSite,replaySite } from './site-copy.mjs'
 import { result } from './render-io.mjs'
+import { sitePolicies,livePolicy,livePage } from './live-sites.mjs'
+import { liveProxy } from './live-proxy.mjs'
 
 // Reconstruct the pinned script, including its original port, entirely on
 // container loopback. There is no input for a URL, selector, step or profile.
@@ -54,43 +56,62 @@ async function sampleServer(port) {
   return server
 }
 
+function liveFiles(request) {
+  const {draft,revision,kit,live}=request
+  const plan=customRevision(draft)
+  const [origin,...resources]=live.origins
+  const policy=livePolicy(sitePolicies({[origin]:resources}),plan)
+  checkSite(policy && policy.id===live.id && revision===plan.id && !request.copy)
+  return scriptFiles(plan.draft,plan.script,kit)
+}
+
 async function main() {
   const chunks=[]
   let size=0
-  for await (const chunk of process.stdin) {
+  for await (const chunk of process.stdin.iterator({destroyOnReturn:false})) {
     size+=chunk.length
     if (size>21_000_000) throw Error('Recording request too large.')
     chunks.push(chunk)
+    if (chunk.at(-1)===10) break
   }
   const request=JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  const copy=request.copy
-  const files=copy?siteFiles(request):sampleFiles(request)
+  const {copy,live}=request
+  const files=live?liveFiles(request):copy?siteFiles(request):sampleFiles(request)
   for (const [path,data] of files) {
     await mkdir(dirname(path),{recursive:true})
     await writeFile(path,data,{flag:'wx',mode:0o600})
   }
-  const server=copy?null:await sampleServer(request.port)
+  const server=copy || live?null:await sampleServer(request.port)
+  const proxy=live?await liveProxy(live.origins,process.stdin,process.stdout):null
+  const stats={documents:0,apiResponses:0,blockedResources:0}
   let report,blocked=false
+  const stop=()=>{
+    blocked=true
+    process.stderr.write('!')
+  }
   try {
     const timing=await recordScript('start',(_file,manifest)=>{
       const {name,sha256}=manifest.scenario
       report={...manifest,scenario:{name,sha256}}
     },step=>process.stderr.write(String(step.index)),{
-      launchBrowser:()=>chromium.launch({headless:true,chromiumSandbox:true}),
-      restrictPage:copy?(context,page)=>replaySite(context,page,copy,()=>{
-        blocked=true
-        process.stderr.write('!')
-      }):undefined
+      launchBrowser:()=>chromium.launch({headless:true,chromiumSandbox:true,
+        ...(proxy?{proxy:{server:proxy.server},args:['--disable-quic']}: {})}),
+      restrictPage:live?(context,page)=>livePage(context,page,live,stop,stats):
+        copy?(context,page)=>replaySite(context,page,copy,stop):undefined
     })
     report.sceneTiming=timing
     if (copy) report.siteCopy={sha256:request.snapshot,captured:copy.captured}
-  } finally {server?.close()}
+    if (live) report.live={policy:live.id,...stats}
+  } finally {
+    server?.close()
+    await proxy?.close()
+  }
   checkSite(!blocked)
   await pipeline(result(report,'.'),process.stdout)
 }
 
 if (process.argv[2]==='--stdio') {
-  // Stdout contains only framed evidence and video. Stderr carries scene numbers.
+  // Stdout is reserved for live traffic followed by framed evidence and video.
   console.log=()=>{}
   setTimeout(()=>process.exit(1),120000).unref()
   try {await main()} catch {process.exitCode=1}

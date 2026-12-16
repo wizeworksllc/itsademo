@@ -2,7 +2,7 @@
 
 Studio will run in a browser. Someone using the managed service on a phone should be able to create a walkthrough, start a recording, leave and come back to the result with no desktop setup. The local preview can send Forma and approved Studio projects to a paired CLI. Independent CLI use stays available.
 
-**Cloud recording is still in development.** The local Cloud runner exercises Forma and approved offline copies. Live custom sites currently use the paired CLI. Hosted launch requires [live signed-in and signed-out recording](../docs/PLATFORM.md#cloud-recording-launch-requirements) directly from Studio.
+**Cloud recording is still in development.** The local Cloud runner can [record live public sites](#live-public-recording) in a fresh, signed-out browser. Use the paired CLI for private sites and authenticated workflows. Hosted launch requires [live signed-in and signed-out recording](../docs/PLATFORM.md#cloud-recording-launch-requirements) directly from Studio.
 
 ## Try the local preview
 
@@ -95,6 +95,36 @@ Leave space on the host for its private staging directory as well. The worker do
 
 The API and supervising workers share a trusted development machine. The external worker currently accepts loopback HTTP only. Azure hosting still needs independent identities, authenticated service networking and cleanup after host loss.
 
+### Live public recording
+
+From the repository root, start the [local infrastructure](#try-the-local-preview) and stop any previous preview on port 4175. The commands below enable public HTTPS projects on the loopback development server. The recorder runs on the Docker host, independently of the author's tab. No paired device or preloaded page copy is required.
+
+```sh
+npm run build:docker --prefix platform
+npm run dev:docker --prefix platform -- --live-public
+```
+
+1. Open **New project** and create a Studio walkthrough using the final public HTTPS URL. To try a read-only example, choose **Import a Studio project file** and select [live-uuid.json](examples/live-uuid.json). It opens HTTPBin's interactive API docs and requests a fresh UUID.
+2. Review the actions in Studio, then choose **Done**. Keep credentials and private links out of drafts. Live clicks and form submissions can change real data.
+3. Select **Cloud runner** and check the site, revision and any extra destinations. Choose **Record live site**. Close the tab and reopen the project to review or download the private video. The report includes the destination policy hash, successful document and API response counts and the number of subresource requests blocked by the page guard.
+
+The pilot supports up to 10 scenes and 100 compiled steps with voice off. The two-minute container lifetime still applies. Each job starts with a clean browser. Popups, downloads and leaving the starting origin stop the recording. Background requests to other origins are denied unless configured below. A page may render incompletely when a dependency is blocked. Private sign-in and interactive control are pending.
+
+#### Runner configuration for deployment
+
+The API and trusted recorder supervisor must use the same destination policy. Live access defaults to off. Use `--docker-record` and a freshly built image. Apply [migration 009](migrations/009_live_recordings.sql) before switching workers. Avoid mixed versions. A live job pins its exact script revision and origin policy and fails if either no longer matches.
+
+`ITSADEMO_LIVE_SITES` is a JSON map of exact starting origins to their required asset and API origins. Without `--live-public`, only the listed starting origins are eligible. With that flag, other eligible sites can contact their own starting origin only. A configured offline copy takes precedence for its matching revision. Example for PowerShell with an explicit allowlist only
+
+```powershell
+$env:ITSADEMO_LIVE_SITES = '{"https://httpbin.org":[],"https://app.example":["https://api.example","https://cdn.example"]}'
+npm run dev:docker --prefix platform
+```
+
+The Chromium container keeps `--network=none` and uses a [loopback proxy](live-proxy.mjs). The [host relay](live-network.mjs) accepts an index into the approved list and connects to port 443 only. It checks every returned IPv4 address against the special-range exclusions, then pins one address for that origin for the take. Chromium handles TLS, site cookies and certificate verification. The relay limits each take to 32 concurrent connections, 256 total and 96 MiB of framed traffic per direction. The supervisor retains workspace tokens, job leases and storage access.
+
+Keep this preview behind local development access. Before enabling public traffic in a hosted environment, use a separate egress boundary that denies private, infrastructure and deployment-specific addresses, enforce workspace quotas and verify tenant isolation. The supervisor needs a supported isolated container runtime. Never mount the engine socket in a recording container. The [network tests](live.test.mjs) use synthetic addresses. `npm run test:live --prefix platform` is an explicit external test using HTTPBin's public demo API, including closed-tab recovery, cancellation and redirect denial.
+
 ### Offline Forma recordings
 
 `npm run dev:docker --prefix platform` enables both `--docker-record` and `--docker-render`. To isolate just the browser, run `npm run build:record --prefix platform` followed by `npm run dev --prefix platform -- --docker-record`. Rebuild the [recorder image](Record.Dockerfile) and restart the preview when the sample or recorder changes. The API resolves `itsademo-record:sandbox-v1` to an image ID at startup. If Docker recording fails, the job stops without opening a host browser.
@@ -140,7 +170,7 @@ Only approve trusted projects and websites. Typed values, selectors and full lin
 
 Document navigation is limited to the approved origin. Redirects, popups and cross-origin frames can stop a take. Device capture blocks service workers following the [Playwright routing guidance](https://playwright.dev/docs/api/class-browsercontext#browser-context-route). Sites can still load external assets and make API calls. This restriction does not isolate network traffic.
 
-**Development use only.** The preview binds to `127.0.0.1`. Both recording paths run locally. The managed simulation accepts Forma and an explicitly approved offline page copy when configured. Each paired device serves one workspace.
+**Development use only.** The preview binds to `127.0.0.1`. The local managed runner supports Forma, optional offline copies and opt-in live HTTPS recording. Each paired device serves one workspace.
 
 ## Development database
 
@@ -239,7 +269,7 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/render/{id}/source` or `progress` | Fetch an assigned original by `take` or renew the lease and check for cancellation |
 | `/v1/render/{id}/details` or `preview` | Return metadata or stream a temporary MP4 to the waiting author |
 | `/v1/render/{id}/begin`, `part` or `finish` | Upload an export using the recording block protocol. The report must match the pinned chapters, captions and mix |
-| `/v1/jobs` | Submit `revision`, a client-generated `request` UUID, `target` of `managed` or `device` and the selected `device` ID for device jobs. Managed custom projects must supply the approved `snapshot` digest from `/v1/workspace` |
+| `/v1/jobs` | Submit `revision`, a client-generated `request` UUID, `target` of `managed` or `device` and the selected `device` ID for device jobs. Managed custom projects must supply the current `live` policy ID or offline `snapshot` digest from `/v1/workspace` |
 | `/v1/jobs/{id}/status` or `cancel` | Read a job or request cancellation |
 | `/v1/jobs/{id}/movie` or `report` | Retrieve a completed MP4 or JSON report in the current workspace |
 | `/v1/media/{workspace}/{project}/{id}/movie` or `download` | Session-authenticated GET or HEAD. GET accepts one byte range and returns 206 for a valid range or 416 for an invalid one. The download variant sets an attachment filename. |

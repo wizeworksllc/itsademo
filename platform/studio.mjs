@@ -100,9 +100,9 @@ function flush() {
   return pending
 }
 function output(recordable,custom) {
-  $('.output dd:last-child').textContent=recordable?(custom?'Paired device or CLI':'Workspace or CLI'):'Draft'
+  $('.output dd:last-child').textContent=recordable?'Workspace or CLI':'Draft'
   $('.output .hint').textContent=(!recordable?'Check the starting URL and finish your steps to record. ':
-    custom?'Choose Done to request a recording on a paired computer. ':'Return to the workspace to record Forma. ')+
+    custom?'Choose Done to review available recording options for this site. ':'Return to the workspace to record Forma. ')+
     'Edits save to this workspace. Keep passwords and private links out of your draft.'
 }
 async function checkVersion() {

@@ -18,7 +18,7 @@ Windows capture shows [scripted popups](examples/popup-test.yaml) over the opene
 
 An author must be able to record a live public website or web app from a phone, tablet or desktop with no CLI installation or paired computer. Both signed-out and signed-in workflows must pass the [cloud recording acceptance tests](docs/PLATFORM.md#cloud-recording-launch-requirements). Forma and offline copies are test aids.
 
-Build live public navigation and backend requests first, then private sign-in and recording in the same managed browser session. Both are required for launch. Keep the CLI available for public sites, internal networks, localhost and trusted desktop sessions.
+The local [live recording pilot](platform/README.md#live-public-recording) supports signed-out public pages and backend requests. Next add private sign-in and recording in the same managed browser session. Both paths need cloud verification for launch. Keep the CLI available for public sites, internal networks, localhost and trusted desktop sessions.
 
 ## App review workflows
 

@@ -4,6 +4,7 @@ import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { inputs,receive } from './render-io.mjs'
 import { sandboxPath } from './browser-sandbox.mjs'
+import { liveNetwork } from './live-network.mjs'
 
 const exec=promisify(execFile)
 const digest=/^sha256:[a-f0-9]{64}$/
@@ -38,7 +39,7 @@ async function create(image,role) {
   const id=stdout.trim()
   if (!/^[a-f0-9]{64}$/.test(id)) throw Error('Docker did not return a container ID.')
   const run=role==='record'
-    ? (dir,request,signal,onScene)=>runContainer(id,dir,'record',signal,[Buffer.from(JSON.stringify(request))],onScene)
+    ? (dir,request,signal,onScene,policy)=>runContainer(id,dir,'record',signal,[Buffer.from(JSON.stringify(request)+'\n')],onScene,policy)
     : (dir,kind,signal)=>runContainer(id,dir,kind,signal,inputs(dir,kind))
   return {id,run,remove:()=>removeContainer(id)}
 }
@@ -51,7 +52,7 @@ async function removeContainer(id) {
   }
 }
 
-async function runContainer(id,dir,kind,signal,source,onScene) {
+async function runContainer(id,dir,kind,signal,source,onScene,policy) {
   let child,completed=false,blocked=false,transfers=[]
   try {
     signal.throwIfAborted()
@@ -62,10 +63,12 @@ async function runContainer(id,dir,kind,signal,source,onScene) {
       if (kind==='record' && chunk.includes(33)) blocked=true
       if (onScene) for (const byte of chunk) if (next<10 && byte===48+next) onScene(next++)
     })
+    const response=policy?liveNetwork(child.stdout,child.stdin,policy,signal):child.stdout
+    if (policy) child.stdin.on('error',()=>child.stdout.destroy())
     transfers=[
       once(child,'close',{signal}),
-      pipeline(source,child.stdin,{signal}),
-      receive(child.stdout,dir,kind)
+      pipeline(source,child.stdin,{signal,end:!policy}),
+      receive(response,dir,kind)
     ]
     const [[code],,report]=await Promise.all(transfers)
     signal.throwIfAborted()

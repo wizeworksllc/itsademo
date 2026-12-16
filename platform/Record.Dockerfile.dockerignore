@@ -37,6 +37,9 @@
 !web/record-script.mjs
 !platform/record.mjs
 !platform/site-copy.mjs
+!platform/live-sites.mjs
+!platform/live-pipe.mjs
+!platform/live-proxy.mjs
 !platform/custom.mjs
 !platform/forma.mjs
 !platform/render-io.mjs

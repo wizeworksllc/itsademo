@@ -63,19 +63,25 @@ const selectedDevice=()=>form.querySelector('input[name=target]:checked')?.datas
 function enable() {
   const target=form.elements.target.value,device=selectedDevice()
   const copied=target==='managed' && workspace?.siteCopy
+  const live=target==='managed' && workspace?.live
+  const managedCustom=!!(live || copied)
+  $('record-label').textContent=live?'Record live site':workspace?.selected.custom?'Request recording':'Start recording'
   if (workspace?.plan) $('plan').textContent=workspace.plan.steps+' steps · Revision '+workspace.revision.slice(0,12)+
     (!copied && workspace.plan.inputs?' · Includes clicks or inputs that may change live data.':'')
-  for (const control of $('permissions').querySelectorAll('label,select')) control.hidden=!!copied
+  for (const control of $('permissions').querySelectorAll('label,select')) control.hidden=managedCustom
+  $('dependencies').hidden=!live || live.origins.length<2
+  $('dependencies').textContent=live?'Also connects to '+live.origins.slice(1).join(', '):''
   const available=workspace?.runners.some(r=>r.target===target && (!device || r.id===device) && r.online)
   $('destination').textContent=device?(available?'Keep the CLI running. The MP4 and report will be saved in this workspace.':
     'Start itsademo device run on this computer to record.'):'You can close this tab after recording starts.'
   if (workspace?.plan && (!device || available)) {
-    $('destination').textContent=copied?'Runs offline in a fresh browser. The MP4 and report will be saved in this workspace.':
+    $('destination').textContent=live?'Runs signed out on the live site. The MP4 and report will be saved in this workspace.':
+      copied?'Runs offline in a fresh browser. The MP4 and report will be saved in this workspace.':
       !device?'Choose a computer for this recording.':
       'Approve this take in the CLI within two minutes. '+($('storage').value==='local'?
         'Only job status returns to the workspace.':'Anyone with workspace access can review the recording.')
   }
-  $('record').disabled=busy || !available || !workspace.revision || (workspace.selected.custom && !device && !copied) ||
+  $('record').disabled=busy || !available || !workspace.revision || (workspace.selected.custom && !device && !managedCustom) ||
     workspace.jobs.some(j=>!j.assembled && j.target===target && (!device || j.device===device) && !finished.includes(j.state))
 }
 function renderRunners(runners) {
@@ -172,7 +178,9 @@ function row(job) {
   if (job.storage) title.append(el('small',job.id.slice(0,8)+' · '+(job.profile?'Site profile':'Fresh browser')+
     ' · '+(job.storage==='local'?'Device only':'Workspace')))
   if (job.snapshot) title.append(el('small','Offline copy · '+job.snapshot.slice(0,12)))
-  if (job.blocked) title.append(el('small','The page requested something outside the approved copy. Check the included files or use a paired computer.'))
+  if (job.live) title.append(el('small','Live site · Signed out'))
+  if (job.blocked) title.append(el('small',job.live?'The site left the approved page origin, opened another window or started a download.':
+    'The page requested something outside the approved copy. Check the included files or use a paired computer.'))
   const state=el('span',job.state==='recording' && job.scene!==null?'Scene '+(job.scene+1)+' of '+workspace.scenes.length:status[job.state])
   if (job.state==='uploading' && job.percent<100) state.textContent='Uploading '+(job.percent??0)+'%'
   if (job.assembled && job.state==='queued') state.textContent='Waiting for renderer'
@@ -236,16 +244,17 @@ function showProjects(next) {
   $('identity').title=next.account.email
   $('project').textContent=next.selected.name
   const custom=next.selected.custom
-  const setup=custom && !next.siteCopy && (!next.plan || !next.runners.some(r=>r.target==='device'))
+  const cloud=!custom || !!next.siteCopy || !!next.live
+  const setup=!cloud && (!next.plan || !next.runners.some(r=>r.target==='device'))
   $('kind').textContent=custom?'Studio project':'Forma sample'
   $('edit').hidden=$('cover').hidden=custom
-  $('cloud').hidden=custom && !next.siteCopy
-  $('cloud-detail').textContent=next.siteCopy?'Offline copy · '+new Date(next.siteCopy.captured).toLocaleDateString():'Managed browser simulation'
+  $('cloud').hidden=!cloud
+  $('cloud-detail').textContent=next.live?'Live site · Fresh browser':
+    next.siteCopy?'Offline copy · '+new Date(next.siteCopy.captured).toLocaleDateString():'Forma test · Local simulation'
   $('outline').hidden=!custom
   $('custom').hidden=!setup
   form.hidden=setup
   $('permissions').hidden=!custom
-  $('record-label').textContent=custom?'Request recording':'Start recording'
   if (setup) {
     $('custom-title').textContent=next.issue?'Finish your draft':'Record on a computer'
     $('custom-help').textContent=next.issue?next.issue+' Open Studio to continue.':
@@ -253,10 +262,10 @@ function showProjects(next) {
     $('pair-custom').hidden=!!next.issue
   }
   if (!workspace || workspace.selected.id!==next.selected.id || workspace.revision!==next.revision ||
-      workspace.siteCopy?.sha256!==next.siteCopy?.sha256) {
+      workspace.siteCopy?.sha256!==next.siteCopy?.sha256 || workspace.live?.id!==next.live?.id) {
     $('session-mode').value='fresh'
     $('storage').value='local'
-    for (const radio of form.querySelectorAll('[name=target]')) radio.checked=(!custom || !!next.siteCopy) && radio.value==='managed'
+    for (const radio of form.querySelectorAll('[name=target]')) radio.checked=cloud && radio.value==='managed'
   }
   if (next.plan) {
     $('site').textContent=next.plan.site
@@ -398,6 +407,7 @@ form.onsubmit=async event=>{
   const body={revision:workspace.revision,request:crypto.randomUUID(),target}
   if (target==='device') body.device=selectedDevice()
   if (target==='managed' && workspace.siteCopy) body.snapshot=workspace.siteCopy.sha256
+  if (target==='managed' && workspace.live) body.live=workspace.live.id
   if (workspace.plan && target==='device') {
     body.profile=$('session-mode').value==='profile'
     body.storage=$('storage').value

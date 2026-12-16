@@ -24,17 +24,22 @@ async function addresses(host) {
   return (await lookup(host,{family:4,all:true})).map(entry=>entry.address)
 }
 
+export async function publicAddress(hostname,resolve=addresses) {
+  const answers=await resolve(hostname+'.')
+  checkSite(answers.length && answers.every(ip=>isIPv4(ip) && !denied.check(ip)))
+  return answers[0]
+}
+
 export async function capture(revision,urls,resolve=addresses,read=download) {
   checkSite(/^[a-f0-9]{64}$/.test(revision))
   const pages=publicPages(urls)
   const hostname=pages[0].hostname
-  const answers=await resolve(hostname+'.')
-  checkSite(answers.length && answers.every(ip=>isIPv4(ip) && !denied.check(ip)))
+  const address=await publicAddress(hostname,resolve)
   const files=[],signal=AbortSignal.timeout(30000)
   let remaining=maxSiteBytes
   for (const page of pages) {
     // Pin the vetted address across all GETs and verify TLS against the name.
-    const response=await read({hostname:answers[0],servername:hostname,port:443,agent:false,
+    const response=await read({hostname:address,servername:hostname,port:443,agent:false,
       rejectUnauthorized:true,path:page.pathname,headers:{Host:hostname,'Accept-Encoding':'identity'},signal})
     try {
       const h=response.headers

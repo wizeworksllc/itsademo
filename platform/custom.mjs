@@ -29,9 +29,13 @@ export function customRevision(input) {
   return {id,project:'studio',draft,script,plan}
 }
 
-export function recordingOptions(plan,target,profile,storage,snapshot=null,approved=null) {
-  if (snapshot!==null) return !!plan && typeof snapshot==='string' && snapshot===approved &&
-    /^[a-f0-9]{64}$/.test(snapshot) && target==='managed' && (profile===undefined || profile===false) && storage===null
+export function recordingOptions(plan,{target,profile,storage=null,snapshot=null,live=null},approved={}) {
+  if (live!==null || snapshot!==null) {
+    const id=live??snapshot
+    return !!plan && (snapshot===null || live===null) && typeof id==='string' &&
+      id===(live!==null?approved.live:approved.snapshot) && /^[a-f0-9]{64}$/.test(id) &&
+      target==='managed' && (profile===undefined || profile===false) && storage===null
+  }
   if (!plan) return (profile===undefined || profile===false) && storage===null
   return target==='device' && typeof profile==='boolean' && (!profile || plan.site.startsWith('https://')) &&
     ['workspace','local'].includes(storage)

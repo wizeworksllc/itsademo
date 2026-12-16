@@ -1,0 +1,164 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { EventEmitter,once } from 'node:events'
+import { PassThrough,Readable } from 'node:stream'
+import { randomUUID } from 'node:crypto'
+import { request } from 'node:http'
+import { blank,step } from '../web/public/model.mjs'
+import { customRevision } from './custom.mjs'
+import { accept } from './runner.mjs'
+import { sitePolicies,livePolicy,livePage } from './live-sites.mjs'
+import { liveProxy } from './live-proxy.mjs'
+import { liveNetwork } from './live-network.mjs'
+import { OPEN,CLOSE,END,DATA,frames } from './live-pipe.mjs'
+
+const site='https://app.example',cdn='https://assets.example'
+const policies=sitePolicies({[site]:[cdn]})
+const [policy]=policies
+const draft=blank()
+draft.url=site+'/dashboard'
+draft.scenes[0].steps=[step('assert','Projects','heading')]
+const revision=customRevision(draft)
+const job={protocol:2,kind:'record',id:randomUUID(),workspace:randomUUID(),target:'managed',device:null,
+  project:'studio',revision:revision.id,draft:revision.draft,live:policy.id,storage:null,profile:false}
+const acceptLive=(input,allowed=policies)=>accept(input,'http://127.0.0.1:4175',{target:'managed',previewPool:true},null,allowed)
+
+test('public mode derives exactly the starting origin and rejects local or literal addresses',()=>{
+  const single=livePolicy([],revision,true)
+  assert.deepEqual(single.origins,[site])
+  assert.equal(livePolicy([],revision),null)
+  assert.deepEqual(livePolicy(policies,revision,true),policy)
+  const agent={target:'managed',previewPool:true}
+  assert.deepEqual(accept({...job,live:single.id},'',agent,null,[],true),job.draft)
+  assert.throws(()=>accept(job,'',agent,null,[],true))
+  for (const url of ['https://127.0.0.1/','http://localhost/','https://[::1]/','https://169.254.169.254/',
+    'https://example.local/','https://intranet/'])
+    assert.equal(livePolicy([],customRevision({...draft,url}),true),null)
+})
+
+test('live approval binds an exact site, its dependencies, a fresh session and the reviewed revision',()=>{
+  for (const origin of ['http://app.example','https://*.example','https://user@app.example',site+'/',site+'/app',
+    site+':444','https://localhost','https://127.1','https://[::1]','https://test.internal']) {
+    assert.throws(()=>sitePolicies({[origin]:[]}))
+    assert.throws(()=>sitePolicies({[site]:[origin]}))
+  }
+  assert.deepEqual(acceptLive(job),revision.draft)
+  for (const change of [{live:null},{snapshot:policy.id},{profile:true},{storage:'local'},{storage:'workspace'},
+    {revision:'a'.repeat(64)},{target:'device'},{draft:{...job.draft,url:cdn}}])
+    assert.throws(()=>acceptLive({...job,...change}))
+  for (const allowed of [[],sitePolicies({[site]:[]}),sitePolicies({[site]:[cdn,'https://more.example']})])
+    assert.throws(()=>acceptLive(job,allowed))
+  assert.equal(livePolicy(policies,customRevision({...draft,url:cdn})),null)
+})
+
+function frame(type,id=0,data=[]) {
+  const header=Buffer.alloc(7)
+  header[0]=type
+  header.writeUInt16BE(id,1)
+  header.writeUInt32BE(data.length,3)
+  return Buffer.concat([header,Buffer.from(data)])
+}
+const collect=async iterable=>Buffer.concat(await Array.fromAsync(iterable))
+
+test('arbitrarily split relay messages end before the unmodified movie and evidence stream',async()=>{
+  const body=Buffer.from([0,255,3,0,8,9])
+  const stream=Buffer.concat([frame(OPEN,1,[0]),frame(DATA,1,[0,1,2]),frame(CLOSE,1),frame(END),body])
+  for (const chunks of [[stream],Array.from(stream,byte=>Buffer.from([byte]))]) {
+    const packets=await Array.fromAsync(frames(chunks))
+    assert.deepEqual(packets.slice(0,4).map(p=>p.type),[OPEN,DATA,CLOSE,END])
+    assert.deepEqual(Buffer.concat(packets.slice(4)),body)
+  }
+  for (const bad of [frame(OPEN,1),frame(OPEN,0,[1]),frame(OPEN,257,[1]),frame(DATA,1,Buffer.alloc(65537)),
+    frame(15,1),frame(END,1),frame(CLOSE,1),Buffer.alloc(3)])
+    await assert.rejects(Array.fromAsync(frames([bad])))
+})
+
+test('host refuses unknown destinations and nonpublic DNS answers before connecting',async()=>{
+  let calls=0
+  const dial=()=>{calls++;throw Error('Unexpected connection')}
+  const run=(input,resolve)=>collect(liveNetwork(Readable.from(input),new PassThrough(),policy,
+    AbortSignal.timeout(2000),resolve,dial))
+  await assert.rejects(run([frame(OPEN,1,[2])],()=>assert.fail('Unexpected DNS')))
+  for (const ip of ['10.10.0.1','127.0.0.1','169.254.169.254','168.63.129.16','::1','100.64.0.2']) {
+    await run([frame(OPEN,1,[0]),frame(END)],async()=>['93.184.216.34',ip])
+  }
+  assert.equal(calls,0)
+})
+
+test('host pins one public result per origin for the entire take and closes sockets on cancellation',async()=>{
+  let resolutions=0
+  const input=new PassThrough(),output=new PassThrough(),controller=new AbortController(),sockets=[]
+  const resolve=async host=>{
+    assert.equal(host,'app.example.')
+    resolutions++
+    return ['93.184.216.34']
+  }
+  const opened=Promise.withResolvers()
+  const relay=collect(liveNetwork(input,output,policy,controller.signal,resolve,({host,port,signal})=>{
+    assert.equal(host,'93.184.216.34')
+    assert.equal(port,443)
+    assert.equal(signal,controller.signal)
+    const socket=new PassThrough()
+    socket.setTimeout=()=>{}
+    sockets.push(socket)
+    if (sockets.length===2) opened.resolve()
+    return socket
+  }))
+  input.write(frame(OPEN,1,[0]))
+  input.write(frame(OPEN,2,[0]))
+  await opened.promise
+  controller.abort()
+  input.end(frame(END))
+  await assert.rejects(relay,{name:'AbortError'})
+  assert.equal(resolutions,1)
+  assert.ok(sockets.every(socket=>socket.destroyed))
+})
+
+test('container proxy refuses unapproved tunnels and plain HTTP without forwarding a byte',async()=>{
+  const input=new PassThrough(),output=new PassThrough()
+  const proxy=await liveProxy(policy.origins,input,output)
+  try {
+    for (const [method,path] of [['CONNECT','other.example:443'],['CONNECT','app.example:80'],
+      ['CONNECT','127.0.0.1:443'],['GET','http://app.example/']]) {
+      const req=request(proxy.server,{method,path,agent:false})
+      const response=once(req,method==='CONNECT'?'connect':'response')
+      req.end()
+      const [res,socket]=await response
+      socket?.destroy()
+      res.resume()
+      assert.equal(res.statusCode,403)
+    }
+    assert.equal(output.readableLength,0)
+  } finally {
+    input.end(frame(END))
+    await proxy.close()
+  }
+})
+
+test('live navigation cannot promote an asset origin to a document or continue after a popup',async()=>{
+  for (const destination of [cdn,'http://app.example/','https://other.example/','file:///','popup','download']) {
+    const context=new EventEmitter(),page=new EventEmitter()
+    let blocked=false,route
+    context.route=async(_,handler)=>{route=handler}
+    context.close=async()=>{}
+    page.mainFrame=()=>page
+    const verify=await livePage(context,page,policy,()=>{blocked=true},{documents:1,blockedResources:0})
+    const run=async url=>{
+      let action
+      await route({request:()=>({url:()=>url,isNavigationRequest:()=>false}),
+        continue:async()=>{action='allowed'},abort:async()=>{action='denied'}})
+      return action
+    }
+    assert.equal(await run(cdn+'/main.js'),'allowed')
+    assert.equal(await run('https://other.example/'),'denied')
+    verify()
+    if (destination==='popup') context.emit('page')
+    else if (destination==='download') page.emit('download')
+    else {
+      page.url=()=>destination
+      page.emit('framenavigated',page)
+    }
+    assert.equal(blocked,true)
+    assert.throws(verify)
+  }
+})
