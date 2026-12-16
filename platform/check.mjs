@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
 import { mkdir,mkdtemp,readFile,readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
@@ -9,7 +10,10 @@ import { sha } from './jobs.mjs'
 await mkdir('./platform/.local',{recursive:true})
 const folder=await mkdtemp('./platform/.local/browser-')
 console.log(folder)
-const server=await start({port:0,folder})
+// Never use a developer's Azure configuration for automated tests.
+const storage=process.argv.includes('--azurite')?
+  {ITSADEMO_MEDIA_BACKEND:'azurite',ITSADEMO_MEDIA_CONTAINER:'qa-'+randomUUID()}:{}
+const server=await start({port:0,folder,storage})
 const {origin}=server
 const errors=[]
 let browser
@@ -186,6 +190,27 @@ try {
   await tablet.waitForSelector('#dashboard:visible')
   await checkStorage(tablet)
   assert.equal(await tablet.locator('article').count(),3)
+  const db=new DatabaseSync(join(folder,'preview.sqlite'),{readOnly:true})
+  try {
+    assert.equal(db.prepare('SELECT count(*) AS n FROM jobs WHERE movie IS NOT NULL OR report IS NOT NULL').get().n,0)
+    assert.equal(db.prepare('SELECT count(*) AS n FROM recording_files').get().n,2)
+    assert.equal(db.prepare("SELECT count(*) AS n FROM jobs WHERE state='completed' AND media_id IS NOT NULL").get().n,2)
+  } finally {db.close()}
+  if (storage.ITSADEMO_MEDIA_BACKEND==='azurite') {
+    const {BlobServiceClient}=await import('@azure/storage-blob')
+    const client=BlobServiceClient.fromConnectionString('UseDevelopmentStorage=true')
+      .getContainerClient(storage.ITSADEMO_MEDIA_CONTAINER)
+    const blobs=await Array.fromAsync(client.listBlobsFlat())
+    assert.equal(blobs.length,4)
+    for (const blob of blobs) {
+      assert.ok(blob.name.startsWith('workspaces/'+ws.active.id+'/recordings/'))
+      assert.equal(blob.properties.contentType,blob.name.endsWith('.mp4')?'video/mp4':'application/json')
+      const anonymous=await fetch(client.getBlobClient(blob.name).url)
+      assert.ok([401,403,404].includes(anonymous.status))
+    }
+    assert.ok(!JSON.stringify(after).includes('devstoreaccount1'))
+    console.log('Azurite stored both private pairs, anonymous reads denied and SQLite contains no media bytes')
+  }
   console.log('Local mailbox verification and password recovery passed')
   assert.ok(!JSON.stringify(after).includes('lease'))
   assert.deepEqual(errors,[])

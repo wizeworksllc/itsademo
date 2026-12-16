@@ -17,7 +17,7 @@ export function accept(job,origin,agent) {
 export async function listen({origin,token,agent},shutdown) {
   async function call(path,body={},lease) {
     const binary=Buffer.isBuffer(body)
-    const response=await fetch(origin+'/v1/runner/'+path,{method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+    const response=await fetch(origin+'/v1/runner/'+path,{method:'POST',redirect:'error',signal:AbortSignal.timeout(binary?90000:5000),
       headers:{Authorization:'Bearer '+token,'Content-Type':binary?'application/octet-stream':'application/json',
         ...(lease?{'X-Job-Lease':lease}:{})},body:binary?body:JSON.stringify(body)})
     if (!response.ok) throw Error('Runner request failed ('+response.status+').')
@@ -44,10 +44,11 @@ export async function listen({origin,token,agent},shutdown) {
       const draft=accept(job,origin,agent)
       await beat()
       signal.throwIfAborted()
-      heartbeat=setInterval(()=>{
+      function renew() {
         if (pending) return
         pending=beat().catch(()=>controller.abort()).finally(()=>{pending=null})
-      },650)
+      }
+      heartbeat=setInterval(renew,650)
       const {report,movie}=await runScriptedTake(draft,signal,update)
       clearInterval(heartbeat)
       await pending
@@ -57,6 +58,8 @@ export async function listen({origin,token,agent},shutdown) {
       signal.throwIfAborted()
       const index=Buffer.from(JSON.stringify(report)),prefix=Buffer.alloc(4)
       prefix.writeUInt32BE(index.length)
+      // Storage I/O can exceed a lease, even after rendering is complete.
+      heartbeat=setInterval(renew,2500)
       await call(path+'finish',Buffer.concat([prefix,index,movie]),job.lease)
     } catch {
       clearInterval(heartbeat)

@@ -10,6 +10,7 @@ import { queue,fixtureRevision,requireThat,maxMovie } from './jobs.mjs'
 import { accounts } from './auth.mjs'
 import { providers } from './mail.mjs'
 import { workspaces } from './workspaces.mjs'
+import { mediaStore } from './media.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
@@ -54,12 +55,13 @@ async function read(req,binary,bodyLimit=4096) {
   return {report:JSON.parse(bytes.subarray(4,4+size)),movie:bytes.subarray(4+size)}
 }
 
-export async function start({port=4175,folder=local,workers=true,authOptions}={}) {
+export async function start({port=4175,folder=local,workers=true,authOptions,storage={}}={}) {
   await mkdir(folder,{recursive:true})
-  const jobs=queue(join(folder,'preview.sqlite'))
+  const media=await mediaStore(folder,storage)
+  const jobs=queue(join(folder,'preview.sqlite'),Date.now,media)
   const credentials=new Map(agents.map(agent=>[token(),{...agent,lastSeen:0}]))
   const children=[]
-  let origin,identity,library
+  let origin,identity,library,cleanupTimer,cleaning
   async function validate(revision) {
     const temp=await mkdtemp(join(folder,'validate-'))
     try {
@@ -161,20 +163,30 @@ export async function start({port=4175,folder=local,workers=true,authOptions}={}
       requireThat(jobs.inProject(user.workspace,user.project,id),404,'Recording unavailable.')
       if (action==='cancel') return reply(jobs.cancel(user,id))
       if (action==='status') return reply(jobs.get(user.workspace,id))
-      return reply(jobs.artifact(user.workspace,id,action),200,action==='movie'?'video/mp4':'application/json')
+      return reply(await jobs.artifact(user.workspace,id,action),200,action==='movie'?'video/mp4':'application/json')
     } catch (error) {
       const status=error.status || (error instanceof SyntaxError?400:500)
       if (!res.destroyed && !res.headersSent) reply({error:error.status?error.message:'Unable to process this request.'},status)
     }
   })
   async function close() {
+    clearInterval(cleanupTimer)
     for (const child of children) if (child.connected) child.disconnect()
     await new Promise(resolve=>server.close(resolve))
+    await cleaning
     identity?.close()
     library?.close()
     jobs.close()
   }
   try {
+    await jobs.cleanup()
+    // A lease held by a previous process may still be valid at startup.
+    cleanupTimer=setInterval(()=>{
+      if (cleaning) return
+      cleaning=jobs.cleanup().catch(()=>console.error('Recording cleanup failed. Will retry.'))
+        .finally(()=>{cleaning=null})
+    },60000)
+    cleanupTimer.unref()
     server.listen(port,'127.0.0.1')
     await once(server,'listening')
     origin='http://127.0.0.1:'+server.address().port
@@ -183,6 +195,8 @@ export async function start({port=4175,folder=local,workers=true,authOptions}={}
     library=workspaces(join(folder,'preview.sqlite'),origin)
     if (workers) for (const [key,agent] of credentials) {
       const env={...process.env}
+      for (const key of Object.keys(env))
+        if (/^(AZURE_|ITSADEMO_MEDIA_|IDENTITY_|MSI_)/i.test(key)) delete env[key]
       for (const key of ['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','RESEND_API_KEY','ITSADEMO_MAIL_FROM','BETTER_AUTH_SECRET'])
         delete env[key]
       const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[],env})
@@ -194,7 +208,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions}={}
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {
-  const app=await start({authOptions:providers(process.env)})
+  const app=await start({authOptions:providers(process.env),storage:process.env})
   console.log('ItsaDemo! runner preview   '+app.origin)
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,app.close)
 }

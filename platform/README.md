@@ -48,6 +48,39 @@ The Google flow requests sign-in only. The server chooses the callback and disca
 
 [Workspaces](workspaces.mjs) stores membership and versioned projects in `preview.sqlite` alongside the queue. Keep both databases together for a consistent installation. The first authenticated visit provisions a personal workspace. Only owners exist in this version. Anonymous recordings from older previews remain unassigned in the original database and are inaccessible through user accounts. Studio backups on port 4174 do not include platform accounts or jobs.
 
+## Private recording storage
+
+The [storage adapter](media.mjs) saves each completed MP4 and JSON report as a private pair. The API checks the signed-in workspace and project before serving either file. Only the API talks to storage. The runner sends bytes to the API under its job lease. Browser and runner responses exclude storage URLs and credentials.
+
+| `ITSADEMO_MEDIA_BACKEND` | Location |
+| --- | --- |
+| `local` (default) | Files under `platform/.local/media/`, outside the HTTP asset list |
+| `azurite` | Local [Azurite emulator](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azurite) on loopback port 10000. The adapter creates the test container if missing. |
+| `azure` | Existing private container in Azure Blob Storage. A missing container, denied access or a public container stops startup. |
+
+### Azure deployment settings
+
+For the future hosted API, create a dedicated storage account for the environment, [disable anonymous access](https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-prevent) at the account level, require HTTPS and provision a private container. Assign the API's managed identity [Storage Blob Data Contributor](https://learn.microsoft.com/en-us/azure/storage/blobs/assign-azure-role-data-access) at the container scope. Keep runner compute separate from the API identity. The local forked runners only simulate that separation.
+
+Set `ITSADEMO_MEDIA_BACKEND=azure` and `AZURE_STORAGE_ACCOUNT` to the account name. `ITSADEMO_MEDIA_CONTAINER` defaults to `itsademo-private`. For a user-assigned managed identity, set `AZURE_CLIENT_ID` to its client ID. Otherwise the API uses its system-assigned identity. Azure mode uses the public Azure service endpoint over HTTPS and accepts no account keys or connection strings. The preview server still binds to loopback. This setting alone does not deploy Studio.
+
+### Integrity and retention
+
+Object names use the workspace ID, job ID and a new random upload ID. Each write requires a new object. SQLite stores sizes, SHA-256 checksums and the storage location. One conditional update publishes the pair only after both writes finish with a valid lease. Interrupted or superseded writes are cleaned up immediately when possible and retried on startup and every minute after the job releases its lease. Reads check both size and checksum before returning bytes.
+
+Completed recordings remain until separately removed. Back up the media directory or container together with the databases. Deleting SQLite alone leaves files behind. Legacy recordings stored inside SQLite remain readable in place. Changing backends does not move existing files. Restore the original storage settings to access recordings from that backend. Never point a shared development setup at production media.
+
+### Test with Azurite
+
+From the repository root, run the following in a separate terminal. The test emulator is temporary and loses its data when stopped. The version check flag lets the installed SDK exercise supported Blob operations against this emulator.
+
+```sh
+npm install --prefix platform/.local/azurite --ignore-scripts --no-fund azurite@3.38.0
+node platform/.local/azurite/node_modules/azurite/dist/src/blob/main.js --blobHost 127.0.0.1 --blobPort 10000 --disableTelemetry --inMemoryPersistence --silent --skipApiVersionCheck
+```
+
+Run `npm run test:azurite --prefix platform` in another terminal. The test uses a unique container, checks two real recordings and denies anonymous access. Stop the emulator after testing. This verifies local Blob operations only. A staging smoke test must verify managed identity, role scope and network policy in Azure.
+
 ## Implemented boundaries
 
 | Component | Responsibility |
@@ -58,7 +91,7 @@ The Google flow requests sign-in only. The server chooses the callback and disca
 | [Runner](runner.mjs) | Poll outbound over HTTP, check the exact permitted draft and hash, report progress, stop on cancellation and submit the result |
 | [Recording adapter](../web/local-takes.mjs) | Run the existing recording worker in temporary storage. Keep preview jobs out of the Studio library |
 
-The API owns the job lifecycle. The browser can disappear at any time after submission. The API and agents must stay available to finish an active job. Preview state lives in `platform/.local/preview.sqlite`. The last 40 jobs are displayed. Results stay on disk until the developer removes that preview database with the server stopped. The 16 MiB movie limit and 256 KiB report limit keep this fixture small enough for a single atomic SQLite write.
+The API owns the job lifecycle. The browser can disappear at any time after submission. The API and agents must stay available to finish an active job. Preview state lives in `platform/.local/preview.sqlite`. The last 40 jobs are displayed. The API currently buffers each transfer, limiting movies to 16 MiB and reports to 256 KiB. Large recordings still need resumable block uploads and range playback.
 
 ### Protocol version 1
 

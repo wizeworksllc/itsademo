@@ -15,7 +15,7 @@ export function requireThat(condition,code=400,message='Invalid request.') {
 
 // The API resolves membership and principal at the HTTP boundary. All reads
 // and writes are scoped again here, including claims and media retrieval.
-export function queue(path,now=Date.now) {
+export function queue(path,now=Date.now,media) {
   const db=new DatabaseSync(path)
   db.exec(`PRAGMA journal_mode=WAL;
     PRAGMA busy_timeout=3000;
@@ -31,10 +31,25 @@ export function queue(path,now=Date.now) {
       FOREIGN KEY(workspace,revision) REFERENCES revisions(workspace,id),
       UNIQUE(workspace,author,request)
     );
+    CREATE TABLE IF NOT EXISTS recording_files (
+      id TEXT PRIMARY KEY, workspace TEXT NOT NULL, job TEXT NOT NULL REFERENCES jobs(id),
+      backend TEXT NOT NULL, movie_bytes INTEGER NOT NULL, report_bytes INTEGER NOT NULL,
+      report_sha TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS pending ON jobs(workspace,target,state,created);
     CREATE UNIQUE INDEX IF NOT EXISTS running ON jobs(workspace,runner) WHERE lease IS NOT NULL;`)
   if (!db.prepare('PRAGMA table_info(jobs)').all().some(c=>c.name==='project_id'))
     db.exec('ALTER TABLE jobs ADD COLUMN project_id TEXT')
+  if (!db.prepare('PRAGMA table_info(jobs)').all().some(c=>c.name==='media_id'))
+    db.exec('ALTER TABLE jobs ADD COLUMN media_id TEXT')
+  async function discard(ref) {
+    // Only the losing attempt's names are eligible. Leave its row for
+    // another cleanup pass if either delete fails.
+    const results=await Promise.allSettled(['movie','report'].map(async kind=>media.remove(ref,kind)))
+    if (results.every(result=>result.status==='fulfilled'))
+      db.prepare('DELETE FROM recording_files WHERE id=?').run(ref.id)
+    else return false
+    return true
+  }
   function expire() {
     // Execution may already have changed an external system. Never requeue.
     db.prepare("UPDATE jobs SET state='interrupted',updated=?,lease=NULL,expires=NULL WHERE expires<=?").run(now(),now())
@@ -54,6 +69,14 @@ export function queue(path,now=Date.now) {
   }
   return {
     close:()=>db.close(),
+    async cleanup() {
+      expire()
+      const stale=db.prepare(`SELECT f.id,f.workspace,f.job FROM recording_files f JOIN jobs j ON j.id=f.job
+        WHERE f.backend=? AND j.media_id IS NOT f.id AND j.lease IS NULL`).all(media.id)
+      let failed=0
+      for (const ref of stale) if (!await discard(ref)) failed++
+      if (failed) console.warn('Incomplete recording uploads pending cleanup:',failed)
+    },
     publish(workspace,revision) {
       db.prepare('INSERT OR IGNORE INTO revisions VALUES(?,?,?,?)')
         .run(workspace,revision.id,revision.project,JSON.stringify(revision.draft))
@@ -137,18 +160,49 @@ export function queue(path,now=Date.now) {
         movie.length>8 && movie.length<=maxMovie && movie.toString('ascii',4,8)==='ftyp' &&
         report.output?.bytes===movie.length && report.output.sha256===sha(movie) &&
         Number.isFinite(report.output.seconds) && report.output.seconds>0,422,'The video or report does not match the job.')
-      // A cancellation or expired lease during asynchronous checks wins.
-      const change=db.prepare(`UPDATE jobs SET state='completed',updated=?,report=?,movie=?,seconds=?,checksum=?,lease=NULL,expires=NULL
-        WHERE workspace=? AND id=? AND runner=? AND lease=? AND expires>? AND state='uploading'`)
-        .run(now(),JSON.stringify(report),movie,report.output.seconds,report.output.sha256,agent.workspace,id,agent.id,lease,now())
-      requireThat(change.changes,409,'The recording stopped before upload completed.')
+      const bytes=Buffer.from(JSON.stringify(report))
+      requireThat(bytes.length<=256*1024,413)
+      const ref={id:randomUUID(),workspace:agent.workspace,job:id}
+      requireThat(owner(agent,id,lease).state==='uploading',409)
+      db.prepare(`INSERT INTO recording_files(id,workspace,job,backend,movie_bytes,report_bytes,report_sha)
+        VALUES(?,?,?,?,?,?,?)`).run(ref.id,ref.workspace,id,media.id,movie.length,bytes.length,sha(bytes))
+      try {
+        await media.put(ref,'movie',movie)
+        requireThat(owner(agent,id,lease).state==='uploading',409)
+        await media.put(ref,'report',bytes)
+        // Only one lease can publish this exact pair. No storage I/O inside
+        // a database transaction, and no partial pair visible to readers.
+        const change=db.prepare(`UPDATE jobs SET state='completed',updated=?,media_id=?,seconds=?,checksum=?,lease=NULL,expires=NULL
+          WHERE workspace=? AND id=? AND runner=? AND lease=? AND expires>? AND state='uploading'`)
+          .run(now(),ref.id,report.output.seconds,report.output.sha256,ref.workspace,id,agent.id,lease,now())
+        requireThat(change.changes,409,'The recording stopped before upload completed.')
+      } catch (error) {
+        await discard(ref)
+        if (error.status===409) throw error
+        requireThat(false,503,'Could not save the recording.')
+      }
       return get(agent.workspace,id)
     },
-    artifact(workspace,id,type) {
+    async artifact(workspace,id,type) {
       requireThat(['movie','report'].includes(type))
-      const row=db.prepare("SELECT "+type+" AS data FROM jobs WHERE workspace=? AND id=? AND state='completed'").get(workspace,id)
+      const row=db.prepare(`SELECT j.media_id,j.checksum,f.* FROM jobs j LEFT JOIN recording_files f
+        ON f.id=j.media_id AND f.workspace=j.workspace AND f.job=j.id
+        WHERE j.workspace=? AND j.id=? AND j.state='completed'`).get(workspace,id)
       requireThat(row,404,'File unavailable.')
-      return Buffer.from(row.data)
+      if (!row.media_id) {
+        // Existing preview recordings remain readable in place.
+        const old=db.prepare('SELECT '+type+' AS data FROM jobs WHERE workspace=? AND id=?').get(workspace,id)
+        requireThat(old?.data,404,'File unavailable.')
+        return Buffer.from(old.data)
+      }
+      requireThat(row.backend===media.id,503,'This recording uses a different storage location.')
+      const length=type==='movie'?row.movie_bytes:row.report_bytes
+      const expected=type==='movie'?row.checksum:row.report_sha
+      let bytes
+      try {bytes=await media.get(row,type,length)}
+      catch {requireThat(false,503,'Could not retrieve the recording file.')}
+      requireThat(bytes.length===length && sha(bytes)===expected,503,'Recording file failed verification.')
+      return bytes
     }
   }
 }

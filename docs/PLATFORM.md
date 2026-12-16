@@ -6,7 +6,7 @@ The website, Studio and review player belong on the web. A managed recording mus
 
 The assistant stays with the author. The hosted MCP service can guide and compile drafts. It has no authority to run a draft, publish a video or retrieve a browser session. A future authenticated integration needs explicit workspace grants and an author-reviewed action plan. The recording platform itself needs no model calls.
 
-The [platform preview](../platform/README.md) implements Better Auth, owner workspaces, persistent Studio drafts and the Forma job protocol locally. No public endpoint, external login provider, cloud account or pricing plan has been configured.
+The [platform preview](../platform/README.md) implements Better Auth, owner workspaces, persistent Studio drafts and the Forma job protocol locally. Azure Blob Storage is the selected hosted media store. No public endpoint, external login provider, cloud account or pricing plan has been configured.
 
 ## Service layout
 
@@ -61,7 +61,7 @@ Recording a web application from a phone means controlling a browser running els
 
 1. **Job protocol preview, implemented locally.** Exercise both destinations, browser reconnection, cancellation, evidence and failure handling on the built-in sample.
 2. **Accounts and projects, implemented locally.** Better Auth requires verified email and supports password recovery and optional Google sign-in. See [provider setup](../platform/README.md#provider-settings-for-local-development) for local mail, Resend and the Google callback. Owner workspaces and versioned Studio drafts persist across restarts. Recording pins an immutable Forma scenario revision. Live provider validation, invitations and team permissions remain open.
-3. **Private media and device pairing.** Move media out of the preview database. Verify resumable transfers, expiration, revocation and device-only storage. Pair an actual CLI without opening an inbound desktop port.
+3. **Private media and device pairing, in progress.** New MP4s and reports use [private object storage](../platform/README.md#private-recording-storage) with a local filesystem default and an Azure Blob adapter tested against Azurite. The API keeps the access checks, checksums and metadata. Verify managed identity against Azure before launching. Add resumable block uploads, range playback, retention, revocation and device-only storage. Pair an actual CLI without opening an inbound desktop port.
 4. **Managed runner pilot.** Run the same sample in an isolated cloud environment. Verify disposal, network restrictions, cancellation and artifact cleanup. Then test approved external targets and supervised authentication. Deployment remains a separate decision.
 5. **Hosted Studio integration, in progress.** [Workspace editing](../platform/README.md#edit-a-workspace-project) now supports autosave, explicit unbranded project imports, conflict copies and CLI export. Next connect brand assets, private media, review and assembly, then support approved custom jobs on isolated workers. Test a real phone on a separate network, including screen lock, network loss, account switching and a completed download with the desktop off.
 6. **Scheduling and distribution.** Add opt-in recurring jobs for eligible workflows after defining approval expiry, quota enforcement, failure notifications and rules for external writes. Keep publication a separate permission.
