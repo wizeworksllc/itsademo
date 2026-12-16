@@ -23,9 +23,9 @@
 
 These are proposals, not existing commands or committed product requirements.
 
-1. **Exercise native controller transitions on screen.** Shipped December 15, 2026: the window choice is a pure rule inside the controller, tested through `Supervised.exe --choose` (widget, popup, other apps, minimized, return to the earlier target). Still open: an on-screen fixture for focus loss, minimization and closure, and proof that a privacy pause never resumes by itself.
+1. **Exercise native controller transitions.** Shipped December 15, 2026: the window choice and the pause rules are pure code inside the controller, tested through `Supervised.exe --choose` and `--session`. A smoke run on example.com recorded, paused when Chrome closed and wrote the events. Still open: an automated on-screen run, which would take focus from the person using this shared machine.
 2. **Select channels by stable identity.** Shipped December 15, 2026: `select` accepts `value`. The RocketEase review scenarios use channel IDs.
-3. **Extend run evidence to external outcomes.** Shipped December 15, 2026: `outcome` and `confirms`, with locks, `confirmed`/`unknown`/`not-run` states and a batch stop on `unknown`. Still open: a receipt reference such as the public post link, which evidence cannot keep today because it cuts URLs to their origin.
+3. **Extend run evidence to external outcomes.** Shipped December 15, 2026: `outcome` and `confirms`, with locks, `confirmed`/`unknown`/`not-run` states and a batch stop on `unknown`. `receipt: link` keeps a public link in full and an app link only as origin and SHA-256.
 4. **Separate reusable capture from pilot edits.** The offline review script currently knows filenames, mask rectangles and checklist indices. Stable chapter identifiers, a validated edit plan and a preflight for missing sources would reduce manual errors. Keep immutable original footage.
 5. **Make repeatable recordings easier to review.** Consider locally generated contact sheets with masks, accessible captions and a report of changed scenes. Keep unreviewed previews private. Evaluate batch recording first on read-only local fixtures.
 

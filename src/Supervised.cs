@@ -61,6 +61,75 @@ static class Choice {
     }
 }
 
+// What one 40 ms tick sees. Filled from Windows by the form, or from text by tests.
+struct Facts {
+    public bool ChromeExited, ActiveOurs, ActiveIsPanel, ActiveNone, TargetOurs;
+    public int TargetWidth, TargetHeight; public double Minutes;
+}
+
+// The pause rules, kept free of Windows calls. Only Toggle starts recording:
+// no tick ever sets Recording to true, so a pause never resumes by itself.
+// Results: idle, frame, pause, stop (Chrome closed, keep the panel), close
+// (Chrome closed with nothing recorded), record, waiting.
+class Session {
+    public bool Recording, StartedInChrome, HasFrames, Locked, Closed, Interrupted;
+    public string Why="";
+    public string Hold(string why, bool interrupted) {
+        Why=why; Interrupted=interrupted;
+        if(!Recording) return "idle";
+        Recording=false; return "pause";
+    }
+    public string Tick(Facts f) {
+        if(Closed) return "idle";
+        if(f.ChromeExited) {
+            Hold(HasFrames?"Chrome closed. Save or discard your take.":"Close the other dedicated Chrome window and retry.",false);
+            Recording=false; Locked=true; Closed=true;
+            return HasFrames?"stop":"close";
+        }
+        if(!Recording) return "idle";
+        if(f.ActiveOurs) StartedInChrome=true;
+        else if(StartedInChrome && !f.ActiveIsPanel && !f.ActiveNone)
+            return Hold("Chrome lost focus. Return to a safe screen and click Record to resume.",true);
+        if(f.Minutes>=10) { Locked=true; return Hold("Time limit reached. Save or discard this take.",true); }
+        if(!f.TargetOurs) return Hold("Focus Chrome, then click Record to continue.",true);
+        if(f.TargetWidth<320 || f.TargetHeight<220 || f.TargetWidth>8192 || f.TargetHeight>8192)
+            return Hold("Restore Chrome, then click Record to continue.",true);
+        return "frame";
+    }
+    public string Toggle(bool targetOurs) {
+        if(Locked || Closed) return "idle";
+        if(Recording) return Hold("Capture stopped. You can resume or save.",false);
+        if(!targetOurs) { Why="Click inside the dedicated Chrome window, then click Record."; Interrupted=false; return "waiting"; }
+        Recording=true; StartedInChrome=false; return "record";
+    }
+    // Test mode: one command per line, one result per line.
+    //   toggle target=ok|gone        tick active=chrome|panel|none|other target=ok|gone size=WxH minutes=N exited
+    //   frame                        (a frame was written)
+    public static int Run(TextReader input) {
+        var s=new Session(); string line;
+        while((line=input.ReadLine())!=null) {
+            var f=line.Trim().Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
+            if(f.Length==0) continue;
+            var a=new Dictionary<string,string>();
+            for(int i=1;i<f.Length;i++) { var kv=f[i].Split('='); a[kv[0]]=kv.Length>1?kv[1]:"1"; }
+            string result;
+            if(f[0]=="toggle") result=s.Toggle(Get(a,"target","ok")=="ok");
+            else if(f[0]=="frame") { s.HasFrames=true; result="ok"; }
+            else if(f[0]=="tick") {
+                var size=Get(a,"size","1920x1080").Split('x'); var active=Get(a,"active","chrome");
+                result=s.Tick(new Facts{ChromeExited=a.ContainsKey("exited"),ActiveOurs=active=="chrome",
+                    ActiveIsPanel=active=="panel",ActiveNone=active=="none",TargetOurs=Get(a,"target","ok")=="ok",
+                    TargetWidth=int.Parse(size[0]),TargetHeight=int.Parse(size[1]),Minutes=double.Parse(Get(a,"minutes","0"),System.Globalization.CultureInfo.InvariantCulture)});
+            }
+            else throw new Exception("Unknown command: "+f[0]);
+            Console.Out.WriteLine(result+(s.Recording?" recording":" paused")+(result=="pause"||result=="waiting"||result=="stop"||result=="close"?" | "+s.Why:""));
+        }
+        Console.Out.Flush();
+        return 0;
+    }
+    static string Get(Dictionary<string,string> a,string key,string fallback) { string v; return a.TryGetValue(key,out v)?v:fallback; }
+}
+
 // This controller only receives a process ID for a newly launched dedicated
 // Chrome. It never reads browser data or uses desktop-wide capture.
 class Supervised : Form {
@@ -85,9 +154,9 @@ class Supervised : Form {
     readonly Label status = new Label { Left=14, Top=9, Width=290, Height=25 };
     readonly Label hint = new Label { Left=14, Top=36, Width=290, Height=32 };
     readonly Stopwatch duration = new Stopwatch();
-    bool recording, saved;
+    readonly Session session=new Session();
+    bool saved;
     IntPtr target;
-    bool startedInChrome;
     protected override bool ShowWithoutActivation { get { return true; } }
 
     readonly List<long> history=new List<long>();
@@ -122,25 +191,27 @@ class Supervised : Form {
         if(target!=IntPtr.Zero) { history.Remove(target.ToInt64()); history.Add(target.ToInt64()); }
         target=next;
         Rect r;
-        if(recording && next!=IntPtr.Zero && GetWindowRect(next,out r))
+        if(session.Recording && next!=IntPtr.Zero && GetWindowRect(next,out r))
             Console.Error.WriteLine("Window changed: "+(r.Right-r.Left)+"x"+(r.Bottom-r.Top));
     }
     void Signal(int n) { pipe.Write(n); pipe.Flush(); }
-    void Pause(string why, bool interrupted=false) {
-        if(recording) {
-            recording=false; duration.Stop(); Signal(0);
-            Console.Error.WriteLine("Capture paused at "+duration.Elapsed.ToString(@"mm\:ss")+". "+why);
+    // Show the session's pause. Only a real pause ends the clip segment.
+    void ShowPause(string result, bool wasRecording=false) {
+        if(result=="pause" || wasRecording) {
+            duration.Stop(); Signal(0);
+            Console.Error.WriteLine("Capture paused at "+duration.Elapsed.ToString(@"mm\:ss")+". "+session.Why);
         }
         status.Text="PAUSED   /   "+duration.Elapsed.ToString(@"mm\:ss")+" recorded";
-        BackColor=interrupted ? Color.FromArgb(255,226,163) : Color.White;
-        status.ForeColor=interrupted ? Color.FromArgb(116,49,0) : Color.FromArgb(20,88,68);
-        hint.Text=why; toggle.Text="Record";
+        BackColor=session.Interrupted ? Color.FromArgb(255,226,163) : Color.White;
+        status.ForeColor=session.Interrupted ? Color.FromArgb(116,49,0) : Color.FromArgb(20,88,68);
+        hint.Text=session.Why; toggle.Text="Record";
+        if(session.Locked) toggle.Enabled=false;
     }
+    void Pause(string why, bool interrupted=false) { ShowPause(session.Hold(why,interrupted)); }
     void Frame() {
         Rect r;
-        if(!Ours(target) || !GetWindowRect(target,out r)) { Pause("Focus Chrome, then click Record to continue.",true); return; }
+        if(!GetWindowRect(target,out r)) { Pause("Focus Chrome, then click Record to continue.",true); return; }
         int w=r.Right-r.Left,h=r.Bottom-r.Top;
-        if(w<320 || h<220 || w>8192 || h>8192) { Pause("Restore Chrome, then click Record to continue.",true); return; }
         using(var bmp=new Bitmap(w,h,PixelFormat.Format24bppRgb))
         using(var g=Graphics.FromImage(bmp))
         using(var mem=new MemoryStream())
@@ -167,28 +238,30 @@ class Supervised : Form {
                 canvas.Save(mem,jpeg,options);
             }
             pipe.Write((int)mem.Length);pipe.Write(mem.GetBuffer(),0,(int)mem.Length);pipe.Flush();
-            save.Enabled=true;
+            session.HasFrames=true; save.Enabled=true;
         }
     }
     void Tick(object sender,EventArgs args) {
-        if(chrome.HasExited) {
-            Pause(save.Enabled?"Chrome closed. Save or discard your take.":"Close the other dedicated Chrome window and retry.");
-            poll.Stop();toggle.Enabled=false;
-            if(!save.Enabled) Close();
+        var f=new Facts{ChromeExited=chrome.HasExited,Minutes=duration.Elapsed.TotalMinutes};
+        if(!f.ChromeExited && session.Recording) {
+            IntPtr active=GetForegroundWindow();
+            f.ActiveOurs=Ours(active); f.ActiveIsPanel=active==Handle; f.ActiveNone=active==IntPtr.Zero;
+            Use(BrowserWindow());
+            Rect r=new Rect();
+            f.TargetOurs=Ours(target) && GetWindowRect(target,out r);
+            if(f.TargetOurs) { f.TargetWidth=r.Right-r.Left; f.TargetHeight=r.Bottom-r.Top; }
+        }
+        bool was=session.Recording;
+        var result=session.Tick(f);
+        if(result=="frame") {
+            status.Text="RECORDING   /   "+duration.Elapsed.ToString(@"mm\:ss");
+            Frame();
             return;
         }
-        IntPtr active=GetForegroundWindow();
-        if(!recording) return;
-        if(Ours(active)) startedInChrome=true;
-        else if(startedInChrome && active!=Handle && active!=IntPtr.Zero) {
-            Pause("Chrome lost focus. Return to a safe screen and click Record to resume.",true);return;
-        }
-        Use(BrowserWindow());
-        if(duration.Elapsed.TotalMinutes>=10) {
-            Pause("Time limit reached. Save or discard this take.",true);toggle.Enabled=false;return;
-        }
-        status.Text="RECORDING   /   "+duration.Elapsed.ToString(@"mm\:ss");
-        Frame();
+        if(result=="idle") return;
+        ShowPause(result, was && !session.Recording);
+        if(result=="stop" || result=="close") { poll.Stop(); toggle.Enabled=false; }
+        if(result=="close") Close();
     }
     Supervised(Process browser) {
         chrome=browser;
@@ -202,12 +275,13 @@ class Supervised : Form {
         Controls.AddRange(new Control[]{toggle,save,discard,status,hint});
         Pause("Sign in privately. Record only safe screens.");
         toggle.Click+=delegate {
-            if(recording) { Pause("Capture stopped. You can resume or save.");return; }
+            if(session.Recording) { ShowPause(session.Toggle(true));return; }
             target=IntPtr.Zero;
             target=BrowserWindow();
-            startedInChrome=false;
-            if(!Ours(target)) {Console.Error.WriteLine("Waiting for Chrome focus.");Pause("Click inside the dedicated Chrome window, then click Record.");return;}
-            recording=true;duration.Start();toggle.Text="Pause";
+            var result=session.Toggle(Ours(target));
+            if(result=="waiting") {Console.Error.WriteLine("Waiting for Chrome focus.");ShowPause(result);return;}
+            if(result!="record") return;
+            duration.Start();toggle.Text="Pause";
             BackColor=Color.FromArgb(255,241,242);
             status.ForeColor=Color.Firebrick;hint.Text="Pause before entering any private information.";
             Console.Error.WriteLine("Recording started.");Tick(null,null);
@@ -237,6 +311,7 @@ class Supervised : Form {
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         try {
             if(args.Length==1 && args[0]=="--choose") return Choice.Run(Console.In);
+            if(args.Length==1 && args[0]=="--session") return Session.Run(Console.In);
             using(var p=Process.GetProcessById(int.Parse(args[0])))
             using(var app=new Supervised(p)) Application.Run(app);
             return 0;

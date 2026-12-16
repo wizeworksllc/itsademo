@@ -1,4 +1,5 @@
 import { chromium } from 'playwright';
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, rm, access, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -203,6 +204,23 @@ export async function preflight(spec, output, options = {}) {
   }
 }
 
+// The link on the confirmed element: the element itself, its nearest link,
+// or the first link inside it. A link to another site, such as a public
+// post, is kept without its query. A link inside the app being recorded
+// can carry account IDs, so only its origin and SHA-256 are kept.
+export async function readReceipt(target, appOrigins) {
+  const href = await target.evaluate(el => (el.closest('a[href]') ?? el.querySelector('a[href]'))?.href ?? null);
+  if (!href) throw new Error('receipt: link found no link on the confirmed element');
+  const url = new URL(href);
+  if (!['https:', 'http:'].includes(url.protocol)) throw new Error('receipt: link must be an HTTP(S) link');
+  if (appOrigins.includes(url.origin)) return { origin: url.origin, sha256: createHash('sha256').update(url.href).digest('hex') };
+  url.search = '';
+  url.hash = '';
+  url.username = '';
+  url.password = '';
+  return { url: url.href };
+}
+
 // Each outcome is not-run, unknown (the step started), submitted (the step
 // finished) or confirmed (a later assert passed). A failure turns submitted
 // into unknown: the outside change may exist without proof.
@@ -325,6 +343,10 @@ async function take(spec, output, options, log, outcomes) {
         if (outcome) outcome.state = 'submitted';
         if (step.confirms && !hidden) {
           const confirmed = outcomes.find(o => o.name === step.confirms);
+          if (step.receipt) {
+            const origins = [...new Set(spec.steps.filter(s => s.action === 'navigate').map(s => new URL(s.url).origin))];
+            confirmed.receipt = await readReceipt(locate(state.pages.at(-1), step.target), origins);
+          }
           if (confirmed.state === 'submitted') Object.assign(confirmed, { state: 'confirmed', confirmedAt: new Date().toISOString() });
         }
         entry.status = hidden ? 'skipped' : appOnly ? 'partial' : 'done';

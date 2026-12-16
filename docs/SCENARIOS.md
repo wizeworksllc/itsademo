@@ -146,6 +146,7 @@ Some steps change something outside the recording: a post, a reply, a hidden com
 - The evidence lists each outcome as `not-run`, `confirmed` or `unknown`. `unknown` means the step started but nothing proved the result. The change may exist. Check the site before any retry.
 - A batch stops on an `unknown` outcome, even with `onFailure: continue`. A batch cannot run the same outcome twice.
 - Every `outcome` needs a later `confirms`. Allowed on `click`, `press`, `select` and `upload`.
+- Add `receipt: link` to the confirming step to keep the link on the confirmed element (the element, its nearest link, or the first link inside it). A link to another site, such as the public post, is kept without its query. A link inside the recorded app can carry account IDs, so the evidence keeps only its origin and SHA-256. No link fails the step, and the outcome stays `unknown`.
 
 ## Join clips
 

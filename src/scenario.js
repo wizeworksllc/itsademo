@@ -23,8 +23,8 @@ const actions = {
   type: ['target', 'text', 'delay'],
   fill: ['target', 'text'],
   press: ['key', 'outcome'],
-  waitFor: ['target', 'state', 'timeout', 'reload', 'confirms'],
-  assert: ['target', 'state', 'timeout', 'reload', 'confirms'],
+  waitFor: ['target', 'state', 'timeout', 'reload', 'confirms', 'receipt'],
+  assert: ['target', 'state', 'timeout', 'reload', 'confirms', 'receipt'],
   reload: [],
   pause: ['duration'],
   manual: ['message'],
@@ -233,6 +233,11 @@ export async function loadScenario(file, overrides = {}) {
       if ('confirms' in step) {
         check(outcomes.has(step.confirms), where + ': confirms ' + step.confirms + ', but no earlier step has that outcome');
         outcomes.get(step.confirms).confirmed = true;
+      }
+      if ('receipt' in step) {
+        check('confirms' in step, where + ': receipt requires confirms');
+        check(step.receipt === 'link', where + ': receipt must be link');
+        check((step.state ?? 'visible') === 'visible', where + ': a receipt needs a visible target');
       }
       if ('popup' in step) check(typeof step.popup === 'boolean', where + '.popup must be boolean');
       if (step.popup) depth++;

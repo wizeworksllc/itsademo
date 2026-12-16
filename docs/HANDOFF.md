@@ -20,6 +20,7 @@ This is a local Git repository (branch `main`, no remote). `recordings/` is igno
   - The supervised window choice is a pure rule, tested in the compiled controller.
   - Every scenario in `review/scenarios/` has a `review` block and passes its profile. `review/check-batch.yaml` (read only) recorded 5 of them on the live app with `--live`: all complete. `google-login.yaml` needs a signed-out browser.
 - **December 15, outcomes.** Steps can declare `outcome` and `confirms`. The CLI locks each outside change and reports `confirmed`, `unknown` or `not-run`. New live scripts should use this, not hand-written locks. `review/check-batch.yaml` now also records `google-login.yaml` in a fresh signed-out browser: complete.
+- **December 15, receipts and panel rules.** `receipt: link` stores the public link of a confirmed outcome. The supervised panel's pause rules are a tested `Session` class; tests prove no pause resumes by itself.
 - **December 15, live work.** The TikTok for Business prototype clip (Accounts API form) was recorded and submitted by the user. Threads replies work after RocketEase commit `6a3291f`. See [the ledger](ROCKETEASE.md#threads).
 
 - **December 14, later.** The project is now a local Git repository (branch `main`, no remote). Added [review profiles](SCENARIOS.md#review-profiles) for Google, Meta, TikTok and LinkedIn, [run evidence](SCENARIOS.md#run-evidence) for every `record`, and the [`batch` command](SCENARIOS.md#batches). 50 tests pass. The example batch was recorded end to end.
@@ -39,7 +40,7 @@ This is a local Git repository (branch `main`, no remote). `recordings/` is igno
 | 1 · Google | Recheck the YouTube report for a period including the actual upload. Verify today’s channel ordering first. | The report identifies the correct channel and shows populated data. Otherwise keep the partial status. |
 | 2 · Google resources | Establish which Business Profile location, quota and populated GA4 property are available. The user controls live authorization. | Film the real decision, picker and report for each available integration. Film the missing web-client consent. |
 | 3 · Remaining review evidence | Follow the [provider ledger](ROCKETEASE.md). Keep TikTok phone shots deferred until the user resumes them. | Each claimed action has real footage, a chapter and verified delivery where applicable. |
-| 4 · Product engineering | A receipt reference (public link) in evidence. An on-screen fixture for the supervised controller (focus loss, minimize, close, no automatic resume). | See [suggested work](DECISIONS.md#suggested-next-engineering-work). |
+| 4 · Product engineering | Move the live review scripts in `recordings/review/` to `outcome`, `confirms`, `receipt` and `reload`. Then items 4 and 5 of [suggested work](DECISIONS.md#suggested-next-engineering-work). | Each new live take uses CLI locks, not hand-written ones. |
 
 The user prefers the recorder to do the work, see actual results and avoid repeated permissions questions. Sign-in and consent are supervised. Existing authorization covered specific test posts, new public test comments and associated replies. Those actions have already happened. Do not repeat them to obtain better footage. No authorization was established for ad spend, DMs, unrelated conversations, revocations, new account changes or external review submissions.
 

@@ -158,7 +158,10 @@ async function main() {
     onScene: step => console.log('  Scene ' + String(step.index + 1).padStart(2,'0') + '    ' + step.scene),
   });
   console.log('\n  That’s a wrap!  ' + summary + ' · ' + duration.toFixed(1) + 's\n  ' + out + '\n  ' + evidence);
-  for (const o of outcomes) console.log('  Outcome ' + o.name + ': ' + o.state + '. Lock: ' + o.lock);
+  for (const o of outcomes) {
+    console.log('  Outcome ' + o.name + ': ' + o.state + '. Lock: ' + o.lock);
+    if (o.receipt) console.log('    Receipt: ' + (o.receipt.url ?? o.receipt.origin + ' (link kept as SHA-256 ' + o.receipt.sha256.slice(0, 12) + '…)'));
+  }
   if (spec.review) console.log('\n' + formatReview(spec.review, '  '));
 }
 

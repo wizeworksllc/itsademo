@@ -26,7 +26,7 @@ The recorder has no ability to recognize passwords in this mode. It covers fixed
 
 ## Automatic pauses and recovery
 
-A window is eligible when it belongs to the launched Chrome process, is a visible, non-minimized Chrome window and measures 320 × 220 through 8192 × 8192. The controller picks, in order: the focused eligible window, so a consent popup is followed; the current target, so a tooltip never moves it; the most recent earlier target that still exists, so a closed popup returns to the main window; then the largest eligible window. A large account chooser or popup can still be recorded. `test/window-choice.test.js` runs this rule in the compiled controller.
+A window is eligible when it belongs to the launched Chrome process, is a visible, non-minimized Chrome window and measures 320 × 220 through 8192 × 8192. The controller picks, in order: the focused eligible window, so a consent popup is followed; the current target, so a tooltip never moves it; the most recent earlier target that still exists, so a closed popup returns to the main window; then the largest eligible window. A large account chooser or popup can still be recorded. `test/window-choice.test.js` runs this rule in the compiled controller. The same file drives the panel's pause rules (`Supervised.exe --session`) through focus loss, a tiny or minimized window, a closed window, the 10-minute limit and Chrome closing. It proves that only **Record** starts capture: no pause ever resumes by itself.
 
 Each take writes a `.run.json` file next to the MP4, also when it is discarded or fails. It lists when recording started and paused, why it paused, and each window change. See [run evidence](SCENARIOS.md#run-evidence).
 

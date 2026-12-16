@@ -97,3 +97,39 @@ test('a batch cannot run the same outcome twice', async t => {
   await writeFile(join(dir, 'batch.yaml'), 'name: Twice\nruns:\n  - { scenario: reply.json, out: a.mp4 }\n  - { scenario: reply.json, out: b.mp4 }\n');
   await assert.rejects(cli('validate', join(dir, 'batch.yaml')), /run 2 .*another run also performs outcome reply-sent/s);
 });
+
+test('a receipt keeps a public link in full and an app link only as a fingerprint', async t => {
+  const dir = await workspace(t);
+  const { createServer } = await import('node:http');
+  const html = `<!doctype html><button onclick="this.disabled=true;setTimeout(()=>{out.hidden=false},200)">Send</button>
+    <div id="out" hidden><p class="public"><a href="https://social.example/@wizeworks/post/123?utm=x#top">View post</a></p>
+    <p class="app"><a href="/app/ws-42/posts/77">Open receipt</a></p><p class="plain">Sent</p></div>`;
+  const server = createServer((req, res) => res.writeHead(200, { 'Content-Type': 'text/html' }).end(html));
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const write = (name, css) => writeFile(join(dir, name + '.json'), JSON.stringify({ name, timeout: 1500, steps: [
+    { action: 'navigate', url: origin + '/' },
+    { action: 'click', target: { role: 'button', name: 'Send' }, outcome: 'sent' },
+    { action: 'assert', target: { css }, confirms: 'sent', receipt: 'link' },
+  ] }));
+  await write('public', '.public');
+  const { stdout } = await cli('record', join(dir, 'public.json'), '-o', join(dir, 'public.mp4'));
+  assert.match(stdout, /Receipt: https:\/\/social\.example\/@wizeworks\/post\/123\n/);
+  const pub = JSON.parse(await readFile(join(dir, 'public.run.json'), 'utf8')).outcomes[0];
+  assert.deepEqual([pub.state, pub.receipt], ['confirmed', { url: 'https://social.example/@wizeworks/post/123' }]);
+  await write('app', '.app a');
+  await cli('record', join(dir, 'app.json'), '-o', join(dir, 'app.mp4'));
+  const appText = await readFile(join(dir, 'app.run.json'), 'utf8');
+  const app = JSON.parse(appText).outcomes[0];
+  assert.equal(app.receipt.origin, origin);
+  assert.match(app.receipt.sha256, /^[0-9a-f]{64}$/);
+  assert.doesNotMatch(appText, /ws-42/, 'the app link itself is never stored');
+  // No link on the element: the outcome stays unknown.
+  await write('plain', '.plain');
+  await assert.rejects(cli('record', join(dir, 'plain.json'), '-o', join(dir, 'plain.mp4')), err =>
+    /receipt: link found no link/.test(err.stderr) && /Outcome sent is UNKNOWN/.test(err.stderr));
+  await writeFile(join(dir, 'bad.json'), JSON.stringify({ name: 'Bad', steps: [{ action: 'navigate', url: 'a.html' },
+    { action: 'assert', target: { text: 'x' }, receipt: 'link' }] }));
+  await assert.rejects(loadScenario(join(dir, 'bad.json')), /receipt requires confirms/);
+});

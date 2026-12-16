@@ -49,3 +49,50 @@ test('controller lines become supervised evidence events without private text', 
   assert.deepEqual(controllerEvent('Odd https://app.example.test/app/123/secret?x=1', 2), { at: 2, event: 'note', text: 'Odd https://app.example.test' });
   assert.equal(controllerEvent('   ', 2), null);
 });
+
+test('the supervised panel pauses safely and never resumes by itself', { skip: !windows && 'Windows only' }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'itsademo session '));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const exe = await compileController(dir);
+  const run = lines => new Promise((resolve, reject) => {
+    const child = spawn(exe, ['--session'], { windowsHide: true });
+    let out = '', err = '';
+    child.stdout.on('data', d => { out += d; });
+    child.stderr.on('data', d => { err += d; });
+    child.on('close', code => code === 0 ? resolve(out.trim().split(/\r?\n/)) : reject(new Error(err)));
+    child.stdin.end(lines.join('\n') + '\n');
+  });
+  const ticks = await run([
+    'toggle target=gone',                    // 1 no Chrome window yet
+    'toggle',                                // 2 start
+    'tick active=other',                     // 3 Chrome never had focus yet: keep recording
+    'tick', 'frame',                         // 4 Chrome focused
+    'tick active=panel', 'tick active=none', // 6, 7 the panel or no window: keep recording
+    'tick active=other',                     // 8 focus left Chrome: privacy pause
+    'tick', 'tick', 'tick',                  // 9-11 Chrome is back: still paused
+    'toggle',                                // 12 only the operator resumes
+    'tick size=200x100',                     // 13 minimized or tiny: pause
+    'tick',                                  // 14 still paused
+    'toggle', 'tick target=gone',            // 15, 16 window gone: pause
+    'toggle', 'toggle',                      // 17, 18 operator stops
+    'toggle', 'tick minutes=10',             // 19, 20 time limit locks the take
+    'toggle', 'tick',                        // 21, 22 no way to resume
+    'tick exited',                           // 23 Chrome closed with frames: keep the panel to save
+  ]);
+  const results = ticks.map(line => line.split(' | ')[0]);
+  assert.deepEqual(results, [
+    'waiting paused', 'record recording', 'frame recording', 'frame recording', 'ok recording',
+    'frame recording', 'frame recording', 'pause paused', 'idle paused', 'idle paused', 'idle paused',
+    'record recording', 'pause paused', 'idle paused', 'record recording', 'pause paused',
+    'record recording', 'pause paused', 'record recording', 'pause paused', 'idle paused', 'idle paused',
+    'stop paused',
+  ]);
+  assert.match(ticks[7], /Chrome lost focus/);
+  assert.match(ticks[12], /Restore Chrome/);
+  assert.match(ticks[15], /Focus Chrome/);
+  assert.match(ticks[19], /Time limit reached/);
+  assert.match(ticks[22], /Save or discard/);
+  // Chrome closed before any frame: the panel closes itself.
+  assert.deepEqual((await run(['toggle', 'tick exited', 'toggle'])).map(l => l.split(' | ')[0]),
+    ['record recording', 'close paused', 'idle paused']);
+});

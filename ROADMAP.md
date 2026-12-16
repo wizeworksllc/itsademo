@@ -20,7 +20,7 @@ The [RocketEase pilot](review/README.md) exercised Chrome window capture, duplic
 
 - Use a dedicated demo workspace and check which account names, posts and metrics are safe to share in submission recordings.
 - Test authorization and return with a dedicated test account and explicit permission to connect it. Verify whether each review requires the child window's own address bar.
-- Run evidence, batch recording and submission profiles for Google, Meta, TikTok and LinkedIn shipped on December 14, 2026. See [review profiles](docs/SCENARIOS.md#review-profiles). December 15 added `reload` waits, `select` by value, the `join` command, evidence for supervised takes, a tested window-choice rule and review blocks on every RocketEase scenario. Outcome locks and states followed. Next: a receipt reference for each confirmed outcome.
+- Run evidence, batch recording and submission profiles for Google, Meta, TikTok and LinkedIn shipped on December 14, 2026. See [review profiles](docs/SCENARIOS.md#review-profiles). December 15 added `reload` waits, `select` by value, the `join` command, evidence for supervised takes, a tested window-choice rule and review blocks on every RocketEase scenario. Outcome locks and states followed. Receipt links and tested panel pause rules followed. Next: move the live review scripts onto these features.
 
 ## Later — live broadcasting
 
