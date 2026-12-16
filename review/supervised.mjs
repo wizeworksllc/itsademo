@@ -5,7 +5,7 @@ import { supervise } from '../src/supervise.js';
 // Start paused in the workspace used for the pilot. Only the operator
 // chooses the provider and decides whether to authorize anything.
 export async function startReview(network) {
-  if (!['linkedin', 'tiktok', 'google', 'threads'].includes(network)) throw Error('Choose linkedin, tiktok, google or threads.');
+  if (!['linkedin', 'tiktok', 'google', 'threads', 'meta'].includes(network)) throw Error('Choose linkedin, tiktok, google, threads or meta.');
   // All three passes start from the same workspace. Google has no draft
   // until a channel is connected, so use the existing WizeLens post URL.
   const seed = ['google', 'threads'].includes(network) ? 'meta' : network;
