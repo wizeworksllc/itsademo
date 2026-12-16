@@ -1,4 +1,6 @@
-import { setupEditor } from './editor.mjs'
+import { setupEditor,download } from './editor.mjs'
+import { setupBrands } from './brands.mjs'
+import { useWorkspaceBrands,loadKit,bundle } from './brand-kit.mjs'
 import { readEditable } from './model.mjs'
 import { icon } from './ui.mjs'
 
@@ -23,11 +25,11 @@ window.addEventListener('pageshow',event=>{if (event.persisted) location.reload(
 window.addEventListener('beforeunload',event=>{
   if (!closed && dirty()) {event.preventDefault();event.returnValue=true}
 })
-async function request(action,body={}) {
-  const response=await fetch('/v1/projects/'+action,{method:'POST',headers:{
+async function request(action,body={},group='projects') {
+  const response=await fetch('/v1/'+group+'/'+action,{method:'POST',headers:{
     'Content-Type':'application/json','X-Itsademo':'preview','X-Workspace':space,'X-Project':project
-  },body:JSON.stringify(body),signal:AbortSignal.timeout(15000)})
-  if (response.status===401 || response.status===404) leave()
+  },body:JSON.stringify(body),signal:AbortSignal.timeout(group==='brands'?60000:15000)})
+  if (response.status===401 || (group==='projects' && response.status===404)) leave()
   const data=await response.json()
   if (!response.ok) throw Object.assign(Error(data.error),{status:response.status})
   return data
@@ -78,7 +80,7 @@ function flush() {
     try {
       while (!closed && current!==saved) {
         const snapshot=current
-        const draft=readEditable(JSON.parse(snapshot))
+        const draft=JSON.parse(snapshot)
         const url=URL.parse(draft.url)
         if (url?.username || url?.password) throw Error('Remove credentials from the starting URL.')
         const result=await request('update',{draft,version})
@@ -118,7 +120,7 @@ async function mount() {
   if (!space || !project) return leave()
   document.body.classList.add('workspace-editor')
   $('main').inert=true
-  for (const el of document.querySelectorAll('#brand-link,.review-link,.attached,#assemble,#versions,.learn'))
+  for (const el of document.querySelectorAll('.review-link,#assemble,#versions,.learn'))
     el.hidden=true
   $('#library').innerHTML=icon('back')+'<span>Workspace</span>'
   save.textContent='Save now'
@@ -159,7 +161,45 @@ async function mount() {
       $('main').inert=false
     }
   }
-  const editor=setupEditor({persist,checkpoint:flush,portable:readEditable})
+  const brandRequest=(action,body)=>request(action,body,'brands')
+  useWorkspaceBrands(id=>brandRequest('open',{id}))
+  async function portable({brand,...fields}) {
+    const project=readEditable(fields)
+    return brand?{format:'itsademo.project.v2',project,brand:await loadKit(brand)}:project
+  }
+  const editor=setupEditor({persist,checkpoint:flush,portable,bundle})
+  const library={}
+  function showBrand() {
+    $('#attached-name').textContent=data.draft.brand?.name || 'Choose brand'
+    $('#detach').hidden=!data.draft.brand
+  }
+  const openBrands=setupBrands({library,active:()=>data.draft,download,
+    async publish(selected,kit) {
+      const previous=library.brands.some(ref=>ref.id===selected)?selected:null
+      const next=await brandRequest(kit?'save':'remove',{version:library.version,previous,kit})
+      Object.assign(library,next)
+    },
+    apply(brand,defaults) {
+      Object.assign(data.draft,defaults,{brand})
+      for (const [key,value] of Object.entries(defaults)) $('#switch-'+key).checked=value
+      showBrand()
+      editor.mode(true)
+      flush()
+    }
+  })
+  $('#brand-link').onclick=$('#attached-name').onclick=async event=>{
+    event.preventDefault()
+    try {
+      Object.assign(library,await brandRequest('library'))
+      if (!closed) openBrands()
+    } catch (error) {status.textContent=error.message}
+  }
+  $('#detach').onclick=()=>{
+    delete data.draft.brand
+    showBrand()
+    editor.update()
+  }
+  showBrand()
   editor.openDraft(data.draft)
   output(data.recordable,data.custom)
   $('main').inert=false

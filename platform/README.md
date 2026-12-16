@@ -40,7 +40,16 @@ Choose **Open Studio** for the selected project, or **New project** → **Blank 
 
 Each save checks the version you opened. If another tab saved first, choose **Save as new project** to keep both drafts or **Reload saved version** to discard your changes. If a save fails, leave the tab open, reconnect and select **Save now**. **Save project file** downloads an independent copy. Unsaved edits live in memory and can be lost on close or sign-out. Keep secrets out of scene text, action inputs and URLs. These fields are project content.
 
-To bring in an existing unbranded project, choose **Save project file** in local Studio. In the platform choose **New project** → **Import a Studio project file** and select that JSON. This creates a new copy. Drafts are limited to 2 MB. Local recordings, assemblies and brand artwork stay in the original library.
+To bring in an existing project, choose **Save project file** in local Studio. In the platform choose **New project** → **Import a Studio project file** and select that JSON. This creates a new copy including the attached brand. The draft limit is 2 MB and the import limit including artwork is 11 MB. Recordings and timelines stay in the original library.
+
+### Use workspace brands
+
+1. In **Open Studio** choose **Brands** or **Choose brand**. Start from the template, select **New brand** or import a Studio brand JSON. Choose a PNG logo and optional mark, up to 3 MiB and 16 megapixels each. Preview the opening, frame and closing layouts.
+2. **Save brand** adds or updates the workspace library entry. **Apply to project** also attaches this version to the draft and sets the embedded frame, zoom, highlight and caption switches. Voice stays as set. Wait for **Saved in workspace** before leaving Studio.
+3. A project keeps its chosen version until you apply another or select **Remove from project**. Removing a library entry leaves saved snapshots available to existing projects and exports. To use an updated kit on existing cards and transitions, apply it to the project and choose **Use current project brand** in Assemble. Footage already rendered keeps its original branding.
+4. **Export script** downloads a ZIP for a branded project. Extract it with the brand folder beside `demo.json`. **Save project file** includes the artwork for Studio import. Both files can contain private project details and logos.
+
+The library belongs to one workspace. Each change checks a version to prevent competing edits from overwriting each other. If another browser saved first, export your unsaved brand, reopen Brands and import your copy. PostgreSQL holds the library, snapshot hashes and metadata. The verified kit JSON including PNGs lives in the private media store. Workspace Studio keeps artwork in memory while editing. An imported project keeps its own snapshot until you explicitly save the brand to the library.
 
 ### Review and assemble workspace recordings
 
@@ -49,7 +58,7 @@ To bring in an existing unbranded project, choose **Save project file** in local
 3. Wait for **Saved in workspace** before closing the tab. Each project has one autosaved assembly with its own version. Editing it leaves the script and recordings unchanged. If a save fails, choose **Retry**. If another tab saved first, **Reload saved assembly** discards the unsaved timeline edits after confirmation.
 4. Choose **Create video**. Once the job appears you can close the tab. Keep the preview server running. You can cancel an active export on the dashboard. Completed assemblies have chapter navigation, an MP4 and a report. Review them with the other project videos. Only original workspace recordings can be used as sources.
 
-The preview supports up to 24 clips including cards, one hour of video and a 1 GiB output file. It uses the built-in brand and the recordings' audio. Device-only takes stay on the paired computer. Use standalone Studio for local media imports, additional audio tracks, custom artwork, named cuts, backups and sharing.
+The preview supports up to 24 clips including cards, one hour of video and a 1 GiB output file. It uses the selected project brand or the built-in template and the recordings' audio. Device-only takes stay on the paired computer. Use standalone Studio for local media imports, additional audio tracks, named cuts, backups and sharing.
 
 The [assembly service](assembly-service.mjs) looks up recordings in the selected project and stages private files in a temporary directory. A child process runs the shared renderer. Previews stream back to the requesting browser. Exports pin the saved plan, renew a job lease and publish through the same verified storage path as recordings. The local server allows two renders and two metadata probes at a time. Allow temporary disk space for the source files and output. Production still needs isolated workers, storage quotas and cleanup after abrupt shutdown.
 
@@ -136,6 +145,7 @@ With the Compose services running, use `npm run test:azurite --prefix platform`.
 | [Loopback API](dev.mjs) | Verify sessions and workspace membership, validate revisions with the CLI, separate author and runner requests, start the managed simulation and authenticate CLI connections |
 | [Queue](jobs.mjs) | Store immutable revisions, deduplicate submissions, grant exclusive leases and atomically accept verified results |
 | [Workspace Studio](workspace-cuts.mjs) | Review project videos, open the shared timeline and save edits independently of the script |
+| [Brand library](brands.mjs) | Check artwork, store immutable private kits and manage versioned workspace library entries |
 | [Assembly service](assembly-service.mjs) | Resolve private sources, check plan versions, manage previews and publish completed exports through the queue |
 | [Runner](runner.mjs) | Poll outbound over HTTP, check the exact permitted draft and hash, report progress, stop on cancellation and submit the result |
 | [Recording adapter](../web/local-takes.mjs) | Run the existing recording worker in temporary storage. Keep preview jobs out of the Studio library |
@@ -152,6 +162,8 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/workspaces/create` | Create an owner workspace and starter project |
 | `/v1/projects/open` or `version` | Read the editable draft and version or check its version alone |
 | `/v1/projects/create` or `update` | Save a Studio `draft` or the Forma fields `name` and `example`. Updates require the current `version`. Stale writes return 409 |
+| `/v1/brands/library` or `open` | Read listed brands and the library version or load a specific snapshot by `id` |
+| `/v1/brands/save` or `remove` | Submit `version` and `previous` (the selected ID or null for a new entry). Save also requires `kit`. Removal unlists the entry |
 | `/v1/assembly/library` or `info` | Read the project timeline, eligible recordings and finished exports, or verify a recording by `take` and `checksum` |
 | `/v1/assembly/save` | Save a `plan` against its current `version`. Use zero on first save. Stale writes return 409 |
 | `/v1/assembly/preview` or `create` | Preview a plan as an MP4, or start an export with the saved `version` and a unique `request` UUID |
@@ -168,7 +180,7 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/runner/{id}/part` | Send one binary block with `X-Upload-Id`, `X-Block-Index` and `X-Block-SHA256`. An exact duplicate returns the current position |
 | `/v1/runner/{id}/finish` | Send `{id,report}` with the upload ID and original report for verification and publication |
 
-An accepted claim includes `protocol`, `kind`, job `id`, `workspace`, `project`, `revision`, `draft`, `target`, `device`, `lease` and `leaseMs`. Progress and all three transfer requests also require the lease in `X-Job-Lease`. The revision is the SHA-256 of the precise CLI script bytes, including indentation and final newline. The runner independently reconstructs the sample or compiles the Studio editor fields before opening a browser. Custom jobs require `target=device`, a boolean `profile` and `storage` of `local` or `workspace`. Changing either choice requires a new request.
+An accepted claim includes `protocol`, `kind`, job `id`, `workspace`, `project`, `revision`, `draft`, `target`, `device`, `lease` and `leaseMs`. Branded claims include `kit`. The selected runner receives the artwork and verifies its hash against `draft.brand.id` before capture. Progress and all three transfer requests also require the lease in `X-Job-Lease`. The revision is the SHA-256 of the precise CLI script bytes, including indentation and final newline. The runner independently reconstructs the sample or compiles the Studio editor fields before opening a browser. Custom jobs require `target=device`, a boolean `profile` and `storage` of `local` or `workspace`. Changing either choice requires a new request.
 
 ```text
 queued → preparing → recording → rendering → uploading → completed
@@ -196,6 +208,8 @@ Run `node platform/custom-check.mjs` for a disposable custom project, cancel and
 The browser checks exercise the CLI with a temporary in-memory credential store. Run `node platform/device-check.mjs` for the optional OS integration check. It creates a disposable credential for a random loopback origin, launches separate CLI processes, revokes during capture and removes the test credential.
 
 Run `node platform/studio-check.mjs` for workspace autosave, mobile access, competing edits, offline retry, project transfer, CLI export, bookmarks and cross-tab sign-out.
+
+Run `npm run test:brands --prefix platform` with PostgreSQL and Azurite running to check desktop and mobile branding, competing saves, private storage, branded Forma recording, assembly, ZIP export and project import. Run `node platform/custom-check.mjs --brand` for branded device-only and uploaded takes.
 
 Run `npm test --prefix platform` for verification, recovery, Google redirect and cancellation, account isolation, session revocation, workspace and project access, request replay, competing claims, restart, heartbeat expiry, cancellation, invalid uploads, a lost block acknowledgment and a seek across a block boundary. Run `node platform/check.mjs` to verify temporary accounts through local mail, edit and record the sample through both runners, reopen browser sessions at phone, desktop and tablet sizes, cancel a live job, verify private downloads and recover an account. The browser test also trims two recordings, restores the saved assembly, previews it, verifies the export's chapters, frame count and checksum and cancels a second export. It uses headless Chrome. Its screenshots and temporary data stay under `platform/.local/`. Both checks run without live provider credentials.
 

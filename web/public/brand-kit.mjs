@@ -57,7 +57,17 @@ export function validate(kit) {
   }
 }
 
-let db
+let db,workspaceSnapshot
+// The workspace host uses its authenticated store. Never persist its private
+// artwork in the standalone library or fall back to another account's kit.
+export function useWorkspaceBrands(read) {
+  let recent
+  workspaceSnapshot=async(id,data)=>{
+    if (data) recent={id,data:structuredClone(data)}
+    if (recent?.id===id) return structuredClone(recent.data)
+    return read(id)
+  }
+}
 function database() {
   return db ??= new Promise((resolve,reject) => {
     const request = indexedDB.open('itsademo.brands',1)
@@ -67,6 +77,7 @@ function database() {
   })
 }
 async function snapshot(key, data) {
+  if (workspaceSnapshot) return workspaceSnapshot(key,data)
   const tx = (await database()).transaction('snapshots',data ? 'readwrite':'readonly')
   const store = tx.objectStore('snapshots')
   const request = data ? store.put(data,key) : store.get(key)

@@ -1,15 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { row,transaction } from './database.mjs'
 import { requireThat } from './jobs.mjs'
-import { forma } from './forma.mjs'
-import { customRevision } from './custom.mjs'
-import { readEditable } from '../web/public/model.mjs'
+import { forma,presentation } from './forma.mjs'
+import { customRevision,projectDraft } from './custom.mjs'
 
 // A null draft represents the original, strictly reconstructed runner sample.
 // Studio projects may be incomplete and must never fall back to running Forma.
 function studioFields(input,origin) {
   let draft
-  try {draft=readEditable(input)}
+  try {draft=projectDraft(input)}
   catch (error) {requireThat(false,400,error.message)}
   const address=URL.parse(draft.url)
   requireThat(!address?.username && !address?.password,400,'Remove credentials from the starting URL.')
@@ -18,14 +17,15 @@ function studioFields(input,origin) {
   const example=draft.scenes[1]?.steps[2]?.input
   if (example) {
     try {
-      const expected=forma(origin,draft.name,example)
-      if (JSON.stringify(expected.draft)===json) return {name:draft.name,example,json:null}
+      const style=presentation(draft)
+      const expected=forma(origin,draft.name,example,style)
+      if (JSON.stringify(expected.draft)===json) return {name:draft.name,example,json:null,style,brand:draft.brand}
     } catch (error) {if (error.status!==400) throw error}
   }
-  return {name:draft.name.trim() || 'Untitled demo',example:'',json}
+  return {name:draft.name.trim() || 'Untitled demo',example:'',json,brand:draft.brand}
 }
 
-export function workspaces(db,origin) {
+export function workspaces(db,origin,brands) {
   const list=async (client,user)=>(await client.query(`SELECT w.id,w.name,m.role
     FROM members m JOIN workspaces w ON w.id=m.workspace
     WHERE m.user_id=$1 ORDER BY m.ordinal`,[user])).rows
@@ -53,7 +53,7 @@ export function workspaces(db,origin) {
     }
     const active=workspace?spaces.find(w=>w.id===workspace):spaces[0]
     requireThat(active,404,'Workspace unavailable.')
-    const {rows:projects}=await db.query(`SELECT id,name,example,version,draft IS NOT NULL AS custom,
+    const {rows:projects}=await db.query(`SELECT id,name,example,version,presentation,draft IS NOT NULL AS custom,
       CASE WHEN id=coalesce($2,first_value(id) OVER (ORDER BY ordinal)) THEN draft END AS body
       FROM projects WHERE workspace=$1 ORDER BY ordinal`,[active.id,project??null])
     const selected=project?projects.find(p=>p.id===project):projects[0]
@@ -62,32 +62,40 @@ export function workspaces(db,origin) {
     if (selected.custom) {
       try {revision=customRevision(selected.body)}
       catch (error) {issue=error.message}
-    } else revision=forma(origin,selected.name,selected.example)
+    } else revision=forma(origin,selected.name,selected.example,selected.presentation)
     const draft=selected.body??revision.draft
-    for (const p of projects) delete p.body
+    for (const p of projects) {delete p.body;delete p.presentation}
     return {spaces,projects,active,selected,revision,draft,issue}
   }
   async function write(scope,body,edit) {
     const {selected,active}=scope
     requireThat(active.role==='owner',403)
-    let {name,example}=body,json=null
+    let {name,example}=body,json=null,style=null
     if ('draft' in body) {
+      if ('kit' in body) {
+        requireThat(!edit && body.draft && !body.draft.brand)
+        studioFields(body.draft,origin)
+        body.draft.brand=await brands.store(active.id,body.kit)
+      }
       const fields=studioFields(body.draft,origin)
+      if (fields.brand) await brands.verify(active.id,fields.brand)
+      style=fields.style??null
       name=fields.name
       example=fields.example
       json=fields.json
     } else {
       requireThat(!edit || !selected.custom,409,'Open Studio to edit this draft.')
       requireThat(typeof name==='string' && typeof example==='string')
-      forma(origin,name,example)
+      if (edit) style=presentation(scope.draft)
+      forma(origin,name,example,style)
     }
     const id=edit?selected.id:randomUUID()
     if (edit) {
       requireThat(body.version===selected.version,409,'This project has changed. Reload before saving.')
-      const result=await row(db,`UPDATE projects SET name=$1,example=$2,draft=$3,version=version+1
-        WHERE id=$4 AND workspace=$5 AND version=$6 RETURNING id`,name,example,json,id,active.id,body.version)
+      const result=await row(db,`UPDATE projects SET name=$1,example=$2,draft=$3,version=version+1,presentation=$7
+        WHERE id=$4 AND workspace=$5 AND version=$6 RETURNING id`,name,example,json,id,active.id,body.version,style)
       requireThat(result,409,'This project has changed. Reload before saving.')
-    } else await db.query('INSERT INTO projects(id,workspace,name,example,draft) VALUES($1,$2,$3,$4,$5)',[id,active.id,name,example,json])
+    } else await db.query('INSERT INTO projects(id,workspace,name,example,draft,presentation) VALUES($1,$2,$3,$4,$5,$6)',[id,active.id,name,example,json,style])
     let recordable=json===null
     if (json) {
       try {customRevision(JSON.parse(json));recordable=true} catch {}

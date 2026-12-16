@@ -254,6 +254,7 @@ function showProjects(next) {
   }
   $('example').textContent=custom?next.scenes.length+(next.scenes.length===1?' scene':' scenes')+' · Version '+next.selected.version:
     'Creates “'+next.selected.example+'” in Forma.'
+  if (next.brand) $('example').textContent+=' · Brand · '+next.brand
   $('studio').disabled=false
   for (const [id,selected] of [['spaces',space],['projects',project]]) {
     const menu=$(id)
@@ -342,17 +343,21 @@ function editor(kind) {
     try {
       const name=$('title').value.trim()
       if ($('template').value!=='forma') {
-        let draft={...blank(),name}
+        let draft={...blank(),name},kit
         if ($('template').value==='import') {
           const file=$('file').files[0]
-          if (!file || file.size>2_000_000) throw Error('Choose a Studio project under 2 MB.')
+          if (!file || file.size>11_000_000) throw Error('Choose a Studio project under 11 MB including artwork.')
           const input=JSON.parse(await file.text())
-          if (input?.format==='itsademo.project.v2') throw Error('Remove the brand from a local copy before importing.')
-          draft=readEditable(input)
+          const branded=input?.format==='itsademo.project.v2'
+          if (branded) {
+            if (!input.brand) throw Error('This file is missing its brand kit.')
+            kit=input.brand
+          }
+          draft=readEditable(branded?input.project:input)
           const url=URL.parse(draft.url)
           if (url?.username || url?.password) throw Error('Remove credentials from the starting URL before importing.')
         }
-        const result=await post('projects/create',{draft})
+        const result=await post('projects/create',{draft,kit})
         select(space,result.project)
         location.assign('/studio')
         return

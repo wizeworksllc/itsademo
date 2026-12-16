@@ -11,6 +11,7 @@ import { devices } from './devices.mjs'
 import { listen } from './runner.mjs'
 import { sha } from './jobs.mjs'
 import { blank,step } from '../web/public/model.mjs'
+import { starter } from '../web/public/brand-kit.mjs'
 
 await mkdir('./platform/.local',{recursive:true})
 const folder=await mkdtemp('./platform/.local/custom-')
@@ -61,6 +62,14 @@ try {
   draft.highlights=false
   draft.scenes[0].steps=[step('click','Open'),step('assert','Welcome','heading'),step('highlight','Welcome','heading')]
   const headers={'X-Workspace':user.workspace,'X-Project':ws.selected.id}
+  if (process.argv.includes('--brand')) {
+    const logo='data:image/png;base64,'+(await readFile('images/logo-mark.png')).toString('base64')
+    const kit={...starter,name:'Custom demo',logo,intro:false,ending:false}
+    const response=await post('/v1/brands/save',{version:0,kit},headers)
+    assert.equal(response.status(),200)
+    const [{id,name}]=(await response.json()).brands
+    draft.brand={name,id}
+  }
   const created=await (await post('/v1/projects/create',{draft},headers)).json()
   headers['X-Project']=created.project
   const home=async()=> (await post('/v1/workspace',{},headers)).json()
@@ -110,6 +119,7 @@ try {
   const evidence=JSON.parse(await readFile(join(dir,'movie.run.json'),'utf8'))
   assert.equal(evidence.output.sha256,sha(await readFile(join(dir,'movie.mp4'))))
   assert.equal(evidence.scenario.sha256,revision)
+  if (draft.brand) assert.equal(evidence.settings.brand,draft.brand.name)
   assert.equal((await isolated.db.query('SELECT * FROM recording_files')).rowCount,0)
   assert.equal((await post('/v1/jobs/'+local.id+'/report',{},headers)).status(),404)
   const library=async()=> (await post('/v1/assembly/library',{},headers)).json()
@@ -138,6 +148,7 @@ try {
   assert.equal(await page.inputValue('#cut-headline'),draft.name)
   await page.waitForFunction(()=>document.querySelector('#cut-save').textContent==='Saved in workspace')
   assert.equal((await library()).plan.clips[0].card,'opening')
+  if (draft.brand) assert.equal((await library()).plan.clips[0].brand,draft.brand.id)
   await page.click('#seq-play')
   await page.waitForFunction(()=>document.querySelector('#seq-movie').readyState>=2)
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))

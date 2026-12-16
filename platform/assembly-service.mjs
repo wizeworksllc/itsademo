@@ -11,20 +11,8 @@ import { uploadRecording } from './runner.mjs'
 import { cuts,brandOf,totalFrames } from '../web/public/cut-plan.mjs'
 import { captionPlan,captionRange } from '../web/public/caption-plan.mjs'
 import { mixPlan } from '../web/public/mix-plan.mjs'
-import { starter } from '../web/public/brand-kit.mjs'
 import { probe } from '../web/local-masks.mjs'
-
-async function artwork(dir,id) {
-  const kit={...starter}
-  for (const key of ['logo','mark']) {
-    const bytes=await readFile(new URL('../images/logo-'+(key==='logo'?'full':'mark')+'.png',import.meta.url))
-    kit[key]='data:image/png;base64,'+bytes.toString('base64')
-    await writeFile(join(dir,key+'.png'),bytes)
-  }
-  requireThat(sha(JSON.stringify(kit))===id,422,'This assembly uses an unavailable brand.')
-  const {font,ink,accent,background}=kit
-  await writeFile(join(dir,'style.json'),JSON.stringify({font,ink,accent,background,mark:true}))
-}
+import { artwork } from '../web/local-takes.mjs'
 
 function normalize(input,draft=false) {
   try {
@@ -63,7 +51,7 @@ async function render(dir,preview,signal) {
   } finally {signal.removeEventListener('abort',stop)}
 }
 
-export function assemblyService(db,jobs,folder) {
+export function assemblyService(db,jobs,folder,brands) {
   const shutdown=new AbortController(),renders=new Set(),probes=new Set(),metadata=new Map()
   const track=(pool,promise)=>{
     pool.add(promise)
@@ -123,6 +111,8 @@ export function assemblyService(db,jobs,folder) {
       if (clip.card) continue
       selected.set(clip.take,source(sources,clip.take,clip.sha256))
     }
+    const style=brandOf(plan.clips)
+    if (style) await brands.lookup(user.workspace,style)
     return {plan,selected}
   }
   async function save(user,body) {
@@ -154,7 +144,14 @@ export function assemblyService(db,jobs,folder) {
       if (plan.mix) await write('mix',plan.mix)
       const captions=captionRange(plan.captions,0,totalFrames(plan.clips))
       if (captions) await write('captions',captions)
-      if (brandOf(plan.clips)) await artwork(dir,brandOf(plan.clips))
+      const style=brandOf(plan.clips)
+      if (style) {
+        const {kit,images,id}=artwork(await brands.get(user.workspace,style))
+        requireThat(id===style,422,'The assembly brand has changed.')
+        const {font,ink,accent,background,mark}=kit
+        await write('style',{font,ink,accent,background,mark:!!mark})
+        for (const [name,bytes] of images) await writeFile(join(dir,name),bytes,{mode:0o600})
+      }
       const report=await render(dir,preview,signal)
       await consume(report,join(dir,'movie.mp4'))
     } finally {await rm(dir,{recursive:true,force:true,maxRetries:3})}

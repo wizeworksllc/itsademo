@@ -35,7 +35,7 @@ async function profileExists(site) {
   catch { return false }
 }
 
-function artwork(input) {
+export function artwork(input) {
   validate(input)
   const kit = Object.fromEntries(Object.keys(starter).map(k=>[k,input[k]]))
   const id = createHash('sha256').update(JSON.stringify(kit)).digest('hex')
@@ -52,7 +52,7 @@ function artwork(input) {
   return {kit,id,images}
 }
 
-function prepare(input, mode) {
+export function prepare(input, mode) {
   if (mode === 'supervise') {
     const site = destination(input.url)
     return {site,files:[['site.json',json({url:site.href})]]}

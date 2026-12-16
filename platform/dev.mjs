@@ -16,6 +16,8 @@ import { devices } from './devices.mjs'
 import { recordingOptions } from './custom.mjs'
 import { assemblyService } from './assembly-service.mjs'
 import { mediaStore } from './media.mjs'
+import { brandService } from './brands.mjs'
+import { prepare } from '../web/local-takes.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
@@ -29,7 +31,7 @@ const assets=new Map([
     'camera-plan.mjs','mixer.mjs','annotations.mjs','camera.mjs','evidence.mjs','mask-plan.mjs','brand-kit.mjs',
     'title-card.mjs','join-preview.mjs','sequence.mjs','feedback.mjs','replacement.mjs','replacement-timing.mjs',
     'cut-preview.mjs','follow-edits.mjs','saved-cuts.mjs','cut-playback.mjs','chapter-reuse.mjs','chapter-selection.mjs',
-    'model.mjs','editor.mjs','studio.css','review.css','brands.css','record.css','history.css',
+    'model.mjs','editor.mjs','brands.mjs','studio.css','review.css','brands.css','record.css','history.css',
     'share.css','masks.css','assembly.css','saved-cuts.css','replacement.css','sequence.css',
     'mixer.css','annotations.css','camera.css','captions.css'].map(name=>['/'+name,'../web/public/'+name])
 ])
@@ -69,15 +71,23 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
   const db=pool(database)
   const links=devices(db)
   const jobs=queue(db,Date.now,media)
-  const assembly=assemblyService(db,jobs,folder)
+  const brands=brandService(db,media)
+  const assembly=assemblyService(db,jobs,folder,brands)
   const credentials=new Map(agents.map(agent=>[token(),{...agent,lastSeen:0}]))
   const children=[]
   let origin,identity,library,cleanupTimer,cleaning
-  async function validate(revision) {
+  async function validate(revision,workspace) {
     const temp=await mkdtemp(join(folder,'validate-'))
     try {
       const script=join(temp,'demo.json')
-      await writeFile(script,revision.script)
+      const {brand,...project}=revision.draft
+      if (brand) {
+        const kit=await brands.get(workspace,brand.id)
+        const {files}=prepare({format:'itsademo.project.v2',project,brand:kit},'start')
+        await mkdir(join(temp,'brand-'+brand.id))
+        for (const [name,bytes] of files) await writeFile(join(temp,name),bytes)
+        requireThat(await readFile(script,'utf8')===revision.script,422)
+      } else await writeFile(script,revision.script)
       await loadScenario(script)
     } finally {await rm(temp,{recursive:true,force:true})}
   }
@@ -152,6 +162,13 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
           await read(req,false)
           const claimed=await jobs.claim(agent)
           if (claimed) agent.workspace=claimed.workspace
+          if (claimed?.draft.brand) {
+            try {claimed.kit=await brands.get(claimed.workspace,claimed.draft.brand.id)}
+            catch {
+              await jobs.progress({...agent,workspace:claimed.workspace},claimed.id,claimed.lease,{state:'failed'})
+              return reply(null)
+            }
+          }
           return reply(claimed)
         }
         const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|begin|part|finish)$/.exec(path)
@@ -173,12 +190,22 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
       const account=await identity.user(req)
       requireThat(account,401,'Sign in to continue.')
       const writing=path==='/v1/projects/create' || path==='/v1/projects/update'
-      const body=await read(req,false,writing || path.startsWith('/v1/assembly/')?2_010_000:4096)
+      const limit=path==='/v1/projects/create'?11_010_000:path==='/v1/brands/save'?9_010_000:
+        writing || path.startsWith('/v1/assembly/')?2_010_000:4096
+      const body=await read(req,false,limit)
       const workspace=req.headers['x-workspace'],project=req.headers['x-project']
       if (path!=='/v1/workspace') requireThat(workspace && project,400,'Choose a workspace and project.')
       const scope=await library.resolve(account,workspace,project)
       const {spaces,projects,active,selected,revision}=scope
       const user={id:account.id,workspace:active.id,project:selected.id,version:selected.version}
+      if (path.startsWith('/v1/brands/')) {
+        requireThat(active.role==='owner',403)
+        if (path==='/v1/brands/library') return reply(await brands.library(user.workspace))
+        if (path==='/v1/brands/open') return reply(await brands.get(user.workspace,body.id))
+        if (path==='/v1/brands/save' || path==='/v1/brands/remove')
+          return reply(await brands.change(user.workspace,body,path.endsWith('/remove')))
+        requireThat(false,404)
+      }
       if (path.startsWith('/v1/assembly/')) {
         requireThat(active.role==='owner',403)
         const controller=new AbortController()
@@ -206,7 +233,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
         const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
         runners.push(...await links.list(user.workspace))
         return reply({account,spaces,projects,active,selected,revision:revision?.id??null,
-          plan:revision?.plan,issue:scope.issue,scenes:scope.draft.scenes.map(s=>s.name),
+          brand:scope.draft.brand?.name,plan:revision?.plan,issue:scope.issue,scenes:scope.draft.scenes.map(s=>s.name),
           runners,jobs:await jobs.list(user.workspace,user.project)})
       }
       if (path==='/v1/jobs') {
@@ -215,7 +242,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
         requireThat(recordingOptions(revision.plan,body.target,body.profile,body.storage??null),400,
           'Select a paired device, browser and storage destination for a custom recording.')
         requireThat(body.revision===revision.id,409,'This project changed. Review the new version first.')
-        try {await validate(revision)} catch {requireThat(false,422,'The CLI could not validate this draft. Check the steps in Studio.')}
+        try {await validate(revision,user.workspace)} catch {requireThat(false,422,'The CLI could not validate this draft. Check the steps and brand in Studio.')}
         await jobs.publish(user.workspace,revision)
         return reply(await jobs.submit(user,body,revision.plan),202)
       }
@@ -256,7 +283,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
     origin='http://127.0.0.1:'+server.address().port
     await validate(fixtureRevision(origin))
     identity=await accounts(db,origin,folder,authOptions)
-    library=workspaces(db,origin)
+    library=workspaces(db,origin,brands)
     if (workers) for (const [key,agent] of credentials) {
       const env={...process.env}
       for (const key of Object.keys(env))

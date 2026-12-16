@@ -21,7 +21,7 @@ function lowContrast(a,b) {
   return (Math.max(x,y)+.05)/(Math.min(x,y)+.05) < 3
 }
 
-export function setupBrands({library,active,apply,save,download}) {
+export function setupBrands({library,active,apply,save,download,publish}) {
   library.brands ??= []
   const modal = $('brands')
   const logo = $('logo-art'), mark = $('mark-art')
@@ -250,8 +250,13 @@ export function setupBrands({library,active,apply,save,download}) {
   }
   async function commit() {
     const ref = await storeKit(kit)
-    const list = library.brands.filter(v => v.id !== selected && v.id !== ref.id)
-    replaceList([...list,{...ref,accent:kit.accent}])
+    if (publish) {
+      status('Saving to workspace…')
+      await publish(selected,await loadKit(ref))
+    } else {
+      const list = library.brands.filter(v => v.id !== selected && v.id !== ref.id)
+      replaceList([...list,{...ref,accent:kit.accent}])
+    }
     selected = ref.id
     kit.name = ref.name
     $('kit-name').value = ref.name
@@ -275,6 +280,10 @@ export function setupBrands({library,active,apply,save,download}) {
   })
   $('delete-brand').onclick = () => {
     if (!discard() || !confirm('Remove this brand from the library? Saved projects keep their own copies.')) return
+    if (publish) return task(async()=>{
+      await publish(selected)
+      displayKit(await builtin(),'builtin')
+    })
     try {
       replaceList(library.brands.filter(v => v.id !== selected))
       load()

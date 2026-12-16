@@ -7,13 +7,13 @@ import { hashFile } from '../src/evidence.js'
 import { matchesTake } from '../web/public/evidence.mjs'
 import { customRevision,recordingOptions,stepsComplete } from './custom.mjs'
 import { createHash } from 'node:crypto'
-import { runScriptedTake } from '../web/local-takes.mjs'
+import { runScriptedTake,artwork } from '../web/local-takes.mjs'
 import { forma } from './forma.mjs'
 
 // The managed preview remains limited to the independently rebuilt sample.
 export function accept(job,origin,agent) {
   const revision=job.project==='studio'?customRevision(job.draft):
-    forma(origin,job.draft?.name,job.draft?.scenes?.[1]?.steps?.[2]?.input)
+    forma(origin,job.draft?.name,job.draft?.scenes?.[1]?.steps?.[2]?.input,job.draft)
   const {draft,id:hash}=revision
   const scope=agent.previewPool?/^[a-f0-9-]{36}$/.test(job.workspace):job.workspace===agent.workspace
   if (job.protocol!==2 || job.kind!=='record' || job.project!==revision.project || !scope ||
@@ -22,7 +22,11 @@ export function accept(job,origin,agent) {
       job.target!==agent.target || job.device!==(agent.target==='device'?agent.id:null) ||
       job.revision!==hash || JSON.stringify(job.draft)!==JSON.stringify(draft))
     throw Error('Unsupported recording request.')
-  return draft
+  if (!draft.brand) return draft
+  const {kit,id}=artwork(job.kit)
+  if (id!==draft.brand.id || kit.name!==draft.brand.name) throw Error('The recording brand has changed.')
+  const {brand,...project}=draft
+  return {format:'itsademo.project.v2',project,brand:kit}
 }
 
 const transient=error=>error instanceof TypeError || error.name==='TimeoutError' || error.status>=500
