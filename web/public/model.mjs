@@ -43,6 +43,13 @@ export function blank() {
 
 // Portable drafts contain only editor fields. Never drop unknown CLI or review controls.
 export function readDraft(input) {
+  const draft=readEditable(input)
+  toScenario(draft)
+  return draft
+}
+
+// An in-progress Studio project can have unfinished actions and an empty URL.
+export function readEditable(input) {
   function shape(obj, keys) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj) ||
         Object.keys(obj).some(key => !keys.includes(key)))
@@ -82,7 +89,6 @@ export function readDraft(input) {
     })
     return { name:string(scene.name,90), line:string(scene.line ?? '',180), steps }
   })
-  toScenario(draft)
   return draft
 }
 

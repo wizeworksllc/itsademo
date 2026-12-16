@@ -175,7 +175,7 @@ export function reviewPosition(original,clips,seconds) {
 export const typeOfTake = run=>run.assembled?'Assembly':run.masked?'Masked copy':run.imported?'Imported MP4':run.manual?'Supervised':'Original'
 
 // Only take IDs issued by Studio are accepted as inputs. Leave them out of exported evidence.
-export function cuts(input,withIds=true) {
+export function cuts(input,withIds=true,{allowCardsOnly=false}={}) {
   if (!Array.isArray(input) || !input.length || input.length>maxClips) throw Error('Choose 1 to 24 clips.')
   const hex = value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value)
   const transition = input[0]?.transition ?? 'cut'
@@ -198,7 +198,7 @@ export function cuts(input,withIds=true) {
       throw Error('Check the first and last frame of each clip.')
     return {...(withIds?{take}:{}),sha256,finishedAt,first,last,title:title.trim(),mute,...effects}
   })
-  if (!plan.some(c=>!c.card)) throw Error('Add at least one recording to your video.')
+  if (!allowCardsOnly && !plan.some(c=>!c.card)) throw Error('Add at least one recording to your video.')
   if (plan.some(c=>c.brand && c.brand!==brandOf(plan))) throw Error('Choose a single brand for all cards.')
   return plan
 }

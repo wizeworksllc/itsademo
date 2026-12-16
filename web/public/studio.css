@@ -130,6 +130,21 @@ dialog .row{justify-content:flex-start;flex-wrap:wrap;margin-top:16px}
 #projects h2{font-size:clamp(35px,4vw,48px);margin:0}
 #projects p{margin:10px 0}
 #projects .filters{margin:32px 0 14px;gap:8px}
+#backup-summary{display:grid;gap:7px;background:var(--fog);border-radius:10px;padding:16px;overflow-wrap:anywhere}
+#backup-name{font-size:17px}
+#backup-counts,#backup #backup-notice{font-size:13px;color:var(--muted)}
+#backup p,#backup-summary{line-height:1.5}
+#backup-message{color:var(--ink);font-weight:500;font-size:14px;overflow-wrap:anywhere}
+#backup-message.failed{color:var(--pressed)}
+#backup .row{justify-content:flex-end;margin-top:22px;gap:9px}
+#list .back-up{white-space:nowrap;font-size:13px;font-weight:600}
+@media(max-width:1040px){#list .back-up span{display:none}}
+@media(max-width:550px){
+  #projects .heading>.row{width:100%;gap:6px}
+  #projects .heading .btn{flex:1 1 auto;padding:0 7px}
+  #projects .heading .icon{display:none}
+  #backup .btn{font-size:13px;padding:0 11px}
+}
 #find{max-width:min(315px,65%);height:42px}
 #list{background:var(--paper);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 #list:empty{display:none}

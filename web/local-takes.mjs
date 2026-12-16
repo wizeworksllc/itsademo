@@ -12,6 +12,7 @@ import { profile, starter, validate } from './public/brand-kit.mjs'
 import { openChrome, profilePath } from '../src/profile.js'
 import { controllerEvent } from '../src/supervise.js'
 import { manageShare } from './local-shares.mjs'
+import { backupService } from './local-backup.mjs'
 import { maskSource,prepareMasks } from './local-masks.mjs'
 import { brandOf,cuts,totalFrames } from './public/cut-plan.mjs'
 import { captionPlan,captionRange } from './public/caption-plan.mjs'
@@ -168,6 +169,7 @@ async function run(job,dir,files,entry,upload) {
 }
 
 export function localTakes(server,{launch=openChrome,entry=worker}={}) {
+  const backup=backupService(root)
   let current, login
   const native = process.platform === 'win32'
   const unpersisted = new Map()
@@ -190,9 +192,11 @@ export function localTakes(server,{launch=openChrome,entry=worker}={}) {
     if (req.method !== 'POST') return reply(405,{error:'POST required.'})
     if (![`127.0.0.1:${port}`,`localhost:${port}`].includes(host) ||
         req.headers.origin !== 'http://'+host || req.headers['x-itsademo'] !== 'studio' ||
-        req.headers['content-type'] !== (isAudio?'application/octet-stream':req.url.endsWith('/import')?'video/mp4':'application/json') ||
+        req.headers['content-type'] !== (isAudio || req.url.endsWith('/restore')?'application/octet-stream':req.url.endsWith('/import')?'video/mp4':'application/json') ||
         (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin'))
       return reply(403,{error:'Open Studio on the local recording server.'})
+    const archive=/^\/studio-api\/([a-f0-9]{64})\/(backup|restore|restore-discard|restore-commit)$/.exec(req.url)
+    if (archive) return backup(req,res,reply,archive[2],archive[1])
     const path = /^\/studio-api\/([a-f0-9]{64})\/(profile|login|start|start-profile|start-window|start-profile-window|supervise|status|cancel|movie|report|link-create|link-status|link-change|link-captions|link-revoke|feedback|mask-info|mask|clip-info|assemble|preview|import|audio-import)$/.exec(req.url)
     if (!path) return reply(404,{error:'Invalid take request.'})
     const [,id,action] = path

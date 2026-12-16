@@ -97,6 +97,8 @@
     <div class="row heading">
       <div><h2 id="library-title">Projects</h2><p>Saved in this browser on this device.</p></div>
       <div class="row">
+        <button id="backup-restore" class="btn secondary"><i data-icon="upload"></i>Restore backup</button>
+        <input id="backup-file" type="file" accept=".itsademo" hidden>
         <button id="import" class="btn secondary"><i data-icon="folder"></i>Import project</button>
         <input id="import-file" type="file" accept=".json" hidden>
         <button id="new" class="btn primary"><i data-icon="plus"></i>New project</button>
@@ -109,6 +111,20 @@
     <p role="alert" id="import-status" hidden></p>
     <div id="list"></div>
     <p id="empty" hidden>No matching projects.</p>
+  </div>
+</dialog>
+<dialog id="backup" aria-labelledby="backup-title">
+  <h2 id="backup-title">Back up project</h2>
+  <div id="backup-summary">
+    <strong id="backup-name"></strong>
+    <span id="backup-counts"></span>
+  </div>
+  <p id="backup-help"></p>
+  <p id="backup-notice">Browser sign-ins, live links and reviewer comments stay on this computer. The copy needs its own approval.</p>
+  <p id="backup-message" role="status" hidden></p>
+  <div class="row">
+    <button id="backup-cancel" class="btn secondary">Cancel</button>
+    <button id="backup-apply" class="btn primary">Download backup</button>
   </div>
 </dialog>
 <dialog id="history" aria-labelledby="history-title">

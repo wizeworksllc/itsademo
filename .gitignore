@@ -3,3 +3,4 @@ recordings/
 *.log
 .env
 .env.local
+*.itsademo

@@ -60,6 +60,21 @@ Use **History → Save version** to keep a snapshot. Downloading a script also s
 
 **Add run report** matches an imported CLI `.run.json` to the newest saved version with the same generated script bytes. Reformatting JSON or changing line endings changes the hash. Studio keeps a summary of imported reports in browser storage. Local takes retain their files on the recording server.
 
+### Back up and restore a project
+
+Use **Save project file** for a small editable script draft. Use **Back up** when moving a project to another Studio installation or before clearing browser storage.
+
+1. Finish any recording or render for the project. Open [Projects](http://127.0.0.1:4174/studio#projects) and choose **Back up** on its row. On small screens, use the download icon.
+2. Check the counts and choose **Download backup**. Keep the `.itsademo` file in a private location, ideally on a separate drive. It is unencrypted and can contain unmasked originals, audio, entered text and sensitive URLs. Use a reviewed MP4 for distribution.
+3. On the destination computer, start Studio, open **Projects → Restore backup** and select the file. Check the project name and contents, then choose **Restore copy**. This creates a separate project with its own media. Existing projects stay intact. Look for **Restored copy** in Projects.
+4. Open **History** and **Assemble → Saved cuts**. Play a recording, check the timeline and render a saved cut before retiring your original. Check target addresses and sign in separately before rerunning any actions.
+
+The backup includes the working draft, saved versions, local take reports and media, mask plans, assembled videos, the current timeline, saved cuts, captions, referenced brand snapshots and imported audio tracks. Imported MP4s use Studio's editing copies. Externally added CLI reports retain their history summaries. Keep original external files separately.
+
+Browser profiles, reviewer comments, live links and active approvals stay behind. Restoring never records, publishes or grants approval. Only restore trusted backups. File checks detect corruption and cannot establish who made a backup.
+
+The local format supports up to 1,000 media entries, a 64 MiB index and an 8 GiB file. Browser download and local storage limits still apply. A missing recording or changed media file blocks backup. Recover the source file before retrying. Each restore requires space for another copy of the media.
+
 ### Cover private details
 
 Open **History → Open take → Review take → Privacy masks** on a completed, verified Studio original. Scripted takes, supervised takes and imported editing copies are supported at 30 fps, up to 256 MiB. For direct masking outside Studio, see the [CLI redaction guide](../README.md#mask-an-existing-recording).
@@ -343,6 +358,7 @@ node web/qa/replacement-timing.mjs
 node web/qa/follow-edits.mjs
 node web/qa/saved-cuts.mjs
 node web/qa/saved-export.mjs
+node web/qa/backup.mjs
 node web/qa/cut-playback.mjs
 node web/qa/chapter-reuse.mjs
 node web/qa/chapter-selection.mjs

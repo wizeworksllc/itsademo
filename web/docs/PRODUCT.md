@@ -21,6 +21,8 @@ The homepage plays an actual local CLI capture. Studio opens with the matching e
 
 The first release tests whether a visible script and a useful starter project make the CLI easier to adopt. The user can see what the browser will do before it acts. No site is opened simply by typing a URL into Studio.
 
+**Back up** in Projects saves an editable project and its referenced local media in one private file. **Restore backup** creates an independent copy in a new browser or on another computer. Authors can resume an edit or render saved cuts without rebuilding the timeline. Restored projects require a fresh approval. Sign-in sessions and sharing links stay with the original installation.
+
 Creators can keep reusable visual identities in the local Brands library. Each project keeps its own copy of the selected brand so a library change cannot silently restyle a previous tutorial. The downloadable CLI bundle carries the logo, mark and profile with the script.
 
 Every new take starts with a fresh browser selected. Authors can explicitly use a dedicated Chrome profile for an HTTPS app or record by hand in Supervised mode. Sign-in stays in Chrome. Supervised takes start paused and use the floating Windows controls. History distinguishes manual footage from a completed script.

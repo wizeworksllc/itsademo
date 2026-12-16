@@ -25,7 +25,7 @@ for (const file of ['forma.html', 'showcase.mp4', 'base.css', 'site.css', 'studi
   'mask-plan.mjs','masks.mjs','masks.css',
   'cut-plan.mjs','assembly.mjs','assembly.css','title-card.mjs','join-preview.mjs',
   'saved-cuts.mjs','saved-cuts.css','cut-preview.mjs','cut-playback.mjs','chapter-reuse.mjs',
-  'chapter-selection.mjs',
+  'chapter-selection.mjs','backup-plan.mjs','backup.mjs',
   'sequence.mjs','sequence.css','replacement.mjs','replacement.css','replacement-timing.mjs',
   'mix-plan.mjs','mixer.mjs','mixer.css',
   'annotation-plan.mjs','annotations.mjs','annotations.css',

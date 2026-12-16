@@ -31,6 +31,16 @@ The website and Studio share a loopback Node server. The local recorder recompil
 | [Scenario generation](../public/model.mjs) | A pure conversion builds an executable subset of CLI JSON. A starting URL is parsed locally. Validation errors keep the export dialog closed. |
 | [Recorder](../../src/scenario.js) | The CLI loader remains authoritative. Recording uses the existing browser, timeline, encoder and evidence path. See [CLI architecture](../../docs/ARCHITECTURE.md) and [scenario reference](../../docs/SCENARIOS.md). |
 
+## Local project backups
+
+[Projects](../public/backup.mjs) offers a separate `.itsademo` archive for moving editable work. The [backup plan](../public/backup-plan.mjs) walks references from the draft, versions, history, current timeline and saved cuts. It preserves unfinished edits while keeping the ordinary script and render validators strict. Live links, pending jobs and active approval state never transfer. Each distinct take or audio ID appears once. The archive substitutes random IDs and restore assigns new ones to all typed references. Brand snapshots retain their content hashes.
+
+[Local backup service](../local-backup.mjs) uses the recorder's same-origin POST checks. Version one starts with ASCII `ITSADEMO1` and LF, a four-byte big-endian index length, the 64 lowercase hexadecimal digits of the index SHA-256 and a UTF-8 JSON index. The index contains the sanitized project, history, referenced brand kits and ordered asset records. Raw MP4 and PCM segments follow in that order. Failed reports have zero media bytes. Each payload must match its report. The index binds the restore request to the file inspected in the browser. Checksums detect accidental changes without authenticating the author.
+
+The server streams media to new randomly named take directories and accepts no file paths. An invalid restore removes its new directories. The browser saves the copy in one guarded library write and commits or discards the server copies using a single-use receipt valid for two minutes. The receipt expires without deleting files. An interrupted browser after upload can leave unreferenced files. Content-addressed artwork can also remain cached. This is a private, unencrypted backup mechanism.
+
+Run `node web/qa/backup.mjs` for a two-origin round trip with independent browser storage, byte comparisons, an exported assembly, named cuts, brand artwork, caption and audio checks, corruption, storage conflicts, incomplete drafts and cross-origin rejection.
+
 ## File contract
 
 Treat a draft, a script revision, a recording attempt and a published video as distinct objects. Two attempts can use the same script and show different product states. Editing scene text with both narration switches off may leave the generated script unchanged.

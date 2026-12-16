@@ -1,6 +1,7 @@
 import { icon } from './ui.mjs'
 import { setupReview } from './review.mjs'
 import { setupAssembly } from './assembly.mjs'
+import { setupBackup } from './backup.mjs'
 import { setupRecorder } from './record.mjs'
 import { setupHistory,listTakes } from './history.mjs'
 import { setupBrands } from './brands.mjs'
@@ -280,6 +281,22 @@ for (const [id, action] of [['add-step','click'],['focus-step','focus'],['callou
   }
 }
 
+const backups=setupBackup({
+  download,open:openProject,
+  insert(draft,meta) {
+    const index=library.projects.length,prior=library.active
+    library.projects.push(draft)
+    library.entries[index]=meta
+    library.active=index
+    if (!persist()) {
+      library.active=prior
+      library.projects.pop()
+      library.entries.length=index
+      throw Error('Could not save the copy. Check browser space or reload if another tab changed your library.')
+    }
+    return index
+  }
+})
 function renderLibrary() {
   $('#list').replaceChildren(...library.projects.map((p, i) => {
     const row = document.createElement('div')
@@ -301,7 +318,7 @@ function renderLibrary() {
     const title = document.createElement('b')
     title.textContent = p.name || 'Untitled demo'
     const description = document.createElement('small')
-    description.textContent = (p.brand ? p.brand.name + '  ·  ' : '') + p.scenes.length + (p.scenes.length === 1 ? ' scene' : ' scenes')
+    description.textContent = (meta.restored?'Restored copy · ':'')+(p.brand ? p.brand.name + '  ·  ' : '') + p.scenes.length + (p.scenes.length === 1 ? ' scene' : ' scenes')
     try {
       const count = toScenario(p).scenes.reduce((n,s) => n + s.steps.length,0)
       description.textContent += '  ·  ' + count + ' steps'
@@ -346,7 +363,12 @@ function renderLibrary() {
       }
     })
     remove.disabled = meta.versions.some(v=>v.pending)
-    row.append(item,historyButton,remove)
+    const backup=button('Back up '+title.textContent,'download',()=>backups.create(p,meta))
+    backup.className='back-up'
+    const caption=document.createElement('span')
+    caption.textContent='Back up'
+    backup.append(caption)
+    row.append(item,backup,historyButton,remove)
     return row
   }))
   $('#empty').hidden = !!$('#list>div:not([hidden])')
