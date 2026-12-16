@@ -129,7 +129,7 @@ The supervisor reads the list via `POST /v1/runner/{id}/resources` using the act
 
 During a take, the recorder starts a fresh list of blocked resources after private approval. For signed-out takes the list includes initial page loads. **Recent recordings** offers **Review blocked sites** on completed or failed takes when eligible requests were blocked. Saving only changes future permissions. No steps are replayed. See the [user guide](http://127.0.0.1:4174/site-connections#after).
 
-The managed supervisor submits at most one list over `POST /v1/runner/{id}/suggestions` using the active lease. The API holds up to 256 lists in memory for up to 30 minutes each. It returns only a count in the workspace response. The author must still be an owner of the same workspace with the same project, revision and policy to read the addresses via `POST /v1/jobs/{id}/suggestions`. No list goes into PostgreSQL, object storage or the report. Project edits, permission changes, expiry, eviction and API restarts can clear suggestions. Do not log request bodies. With multiple API processes these optional hints require routing to the same process or a shared short-lived store. No new migration or flag is required beyond the setup above. Rebuild the recorder image when updating the supervisor.
+The managed supervisor submits at most one list over `POST /v1/runner/{id}/suggestions` using the active lease. By default the API holds up to 256 lists in process memory for up to 30 minutes each. It returns only a count in the workspace response. The author must still be an owner of the same workspace with the same project, revision and policy to read the addresses via `POST /v1/jobs/{id}/suggestions`. No list goes into PostgreSQL, object storage or the report. Project edits, permission changes, expiry, eviction and API restarts can clear suggestions. Do not log request bodies. Use the [shared session cache](#shared-session-cache) for multi-instance reviews. No new migration or flag is required beyond the setup above. Rebuild the recorder image when updating the supervisor.
 
 Run `npm run test:connections --prefix platform` with the local infrastructure running. It uses HTTPBin and the Google Fonts stylesheet in a disposable project. The phone-sized test covers a reopened take, private preview isolation, stale approvals, playback, download, manual entry, removal and a deliberately failed assertion. The local unit suite separately tests API and image requests with independent permissions.
 
@@ -142,9 +142,33 @@ Run `npm run test:connections --prefix platform` with the local infrastructure r
 
 The default sign-in method keeps navigation on the original site. Every take starts with a fresh profile. Closing or reloading the tab loses the session key. A 20-second gap in polling during the preview stops the handoff. Sign-in cannot be resumed from another tab.
 
-The [tab](private-panel.mjs) and [recorder](private-start.mjs) use per-take [Web Crypto keys](private-channel.mjs). The API persists the tab’s public key and relays encrypted screen and input packets in process memory. The recorder handles the plaintext in its disposable browser. The API, served code, browser and worker remain trusted. Require HTTPS outside loopback, disable request body logging, and route both sides to the same API process. Restarting that process loses the handoff.
+The [tab](private-panel.mjs) and [recorder](private-start.mjs) use per-take [Web Crypto keys](private-channel.mjs). The API persists the tab’s public key and relays encrypted screen and input packets. The recorder handles the plaintext in its disposable browser. The API, served code, browser and worker remain trusted. Require HTTPS outside loopback and disable request body logging. By default both sides must reach the same API process. Use the [shared session cache](#shared-session-cache) when author requests can reach different instances.
 
 Run `npm run test:private --prefix platform` with Chrome and FFmpeg for intercepted same-site, client-side route, redirect and popup logins using an ephemeral password and an HttpOnly cookie. It checks the recorded frames, logs and output files. Run `npm run test:live:private --prefix platform` for a phone-sized preview, approval, playback, download, cancellation and redirect checks against HTTPBin in Docker. That test sends no credentials to HTTPBin.
+
+#### Shared session cache
+
+Single-instance development works without Redis. For a local multi-instance check, install the platform dependencies, start PostgreSQL and Azurite and build the recorder image. Run these commands from the repository root.
+
+```sh
+npm run cache:up --prefix platform
+npm run test:cache --prefix platform
+npm run test:live:shared --prefix platform
+node platform/dev.mjs --docker-render --docker-record --live-public --project-resources --local-cache
+```
+
+The optional Compose profile runs Redis on loopback port 56379 with persistence disabled, a 128 MiB memory cap and no eviction. The bootstrap creates a private seed under `platform/.local/` and a hashed Redis ACL. Stop it with `npm run cache:stop --prefix platform`. Tests use the local cache only. The live test starts a second API after a recording, signs into the same workspace there, retrieves the first API’s list and alternates encrypted preview requests between the servers. It uses HTTPBin and its public stylesheet.
+
+For hosted deployment, omit `--local-cache`. Configure both secrets on every API instance. Leave both unset for process memory.
+
+- `ITSADEMO_CACHE_URL` must be a TLS Redis URL such as `rediss://USER:PASSWORD@HOST:PORT`. Percent-encode credentials. Use a dedicated private endpoint with certificate verification, no persistence or payload logging and enough memory for peak previews. Use a single endpoint that routes keys server-side. The client does not follow Redis Cluster redirects.
+- `ITSADEMO_CACHE_KEY` must be a separate random 32-byte secret encoded as 64 hexadecimal characters. Share it only among API replicas of the same environment. Rotation makes existing entries inaccessible. Keep Better Auth’s signing secret, the public origin, database, private media store and recording policy consistent across instances.
+
+The cache needs the commands in [the local ACL](local-keys.mjs), including single-key Lua scripts and batched reads. The [preview relay](shared-control.mjs) holds a public key, counters, the latest encrypted frame and up to four encrypted input packets. Each update consumes pending inputs once. The slot expires after at most 190 seconds. A 20-second author polling gap stops the handoff. Approval and cancellation request immediate deletion. A lost cache stops private sign-in. Do not automatically retry recorded actions.
+
+Blocked-site lists use authenticated encryption bound to the job ID, a 30-minute expiry and the current project version. Saving the project or changing permissions invalidates older entries across replicas. A cache outage hides optional lists without blocking the workspace. A configured but unavailable cache stops startup. Never fall back to process memory on one replica.
+
+Only the preview and site lists are shared. The managed supervisor still calls its own API with that process’s runner credential. A cache cannot transfer a live browser between hosts or restore a closed tab. Test hosted routing, capacity, authentication and container isolation in staging. No SQL migration beyond 011 is needed.
 
 #### Live sign-in example
 

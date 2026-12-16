@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdir,mkdtemp,readFile,writeFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { start } from './dev.mjs'
+import { cacheConfig } from './session-cache.mjs'
 import { fixture } from './fixtures.mjs'
 import { readEditable } from '../web/public/model.mjs'
 import { sha } from './jobs.mjs'
@@ -15,9 +16,10 @@ const folder=await mkdtemp('./platform/.local/live-workspace-')
 console.log(folder)
 const isolated=await fixture(),messages=[],errors=[]
 const store=process.argv.includes('--store')
-const connections=process.argv.includes('--connections')
+const shared=process.argv.includes('--shared')
+const connections=shared || process.argv.includes('--connections')
 const interactive=store || connections || process.argv.includes('--private')
-let server,browser
+let server,peer,browser
 
 async function storeLogin(phone) {
   // Use the public sample values displayed by the demo itself. Never accept
@@ -79,8 +81,10 @@ async function storeLogin(phone) {
 }
 
 async function run() {
-  server=await start({database:isolated.config,port:0,folder,renderWorkers:0,dockerRecord:true,
-    publicSites:true,projectResources:connections,liveMicrosoft:interactive,authOptions:{send:async msg=>messages.push(msg)}})
+  const options={database:isolated.config,port:0,folder,renderWorkers:0,dockerRecord:true,
+    sessionCache:shared?await cacheConfig({},true):undefined,
+    publicSites:true,projectResources:connections,liveMicrosoft:interactive,authOptions:{send:async msg=>messages.push(msg)}}
+  server=await start(options)
   const {origin}=server
   browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
   const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:store})
@@ -118,6 +122,7 @@ async function run() {
     return page
   }
   const phone=await open()
+  let peerPost,sharedFrames=0
   let clean
   await phone.waitForSelector('#record:enabled')
   assert.match(await phone.textContent('#record'),/Record live site/)
@@ -151,10 +156,33 @@ async function run() {
     await phone.reload()
     await phone.waitForSelector('article[data-state=completed],article[data-state=failed]',{timeout:80000})
     const original=(await home()).jobs[0]
-    assert.equal(original.state,'completed')
+    assert.equal(original.state,'completed','First public take '+original.state+' at scene '+original.scene)
     assert.equal(original.blockedSites,1)
     assert.ok(!JSON.stringify(await home()).includes(address))
     const originalPath='/v1/jobs/'+original.id+'/'
+    if (shared) {
+      // Start an independent API after the recording. It cannot have
+      // received the original job's diagnostics from its own worker.
+      peer=await start(options)
+      const second=await browser.newContext()
+      peerPost=(path,data={},scope=headers)=>second.request.post(peer.origin+path,{data,
+        headers:{origin:peer.origin,'X-Itsademo':'preview',...scope}})
+      assert.ok((await peerPost('/api/auth/sign-in/email',login,{})).ok())
+      const remote=await (await peerPost('/v1/workspace')).json()
+      assert.equal(remote.jobs[0].blockedSites,1)
+      assert.deepEqual((await (await peerPost(originalPath+'suggestions')).json()).sites,
+        [{origin:address,kinds:['stylesheet']}])
+      // Route every other control poll to the second authenticated API.
+      let requests=0
+      await phone.route('**/v1/jobs/*/control',async route=>{
+        if (++requests%2===0) return route.continue()
+        const req=route.request()
+        const response=await peerPost(new URL(req.url()).pathname,req.postDataJSON())
+        if (response.ok() && (await response.json()).screen) sharedFrames++
+        await route.fulfill({response})
+      })
+      console.log('An independent API recovered the completed recording’s blocked sites.')
+    }
     const firstReport=await (await post(originalPath+'report',{},headers)).json()
     assert.ok(firstReport.live.blockedResources>0 && !JSON.stringify(firstReport).includes(address))
     await phone.locator('article .connection-note button').click()
@@ -181,7 +209,7 @@ async function run() {
     await phone.waitForSelector('article:first-child[data-state=recording]')
     await phone.waitForSelector('article:first-child:is([data-state=completed],[data-state=failed])',{timeout:80000})
     const privateTake=(await home()).jobs[0]
-    assert.equal(privateTake.state,'completed')
+    assert.equal(privateTake.state,'completed','Private take '+privateTake.state+' at scene '+privateTake.scene)
     assert.equal(privateTake.blockedSites,undefined)
     const privatePath='/v1/jobs/'+privateTake.id+'/'
     assert.equal((await post(privatePath+'suggestions',{},headers)).status(),404)
@@ -204,6 +232,7 @@ async function run() {
     assert.equal(next.revision,revision)
     assert.deepEqual(next.live.origins,[site,address])
     assert.equal((await post(originalPath+'suggestions',{},headers)).status(),404)
+    if (shared) assert.equal((await peerPost(originalPath+'suggestions')).status(),404)
     assert.ok(!next.jobs.some(job=>job.blockedSites))
     assert.equal((await update([])).status(),409)
     assert.equal((await post('/v1/jobs',{target:'managed',revision,request:randomUUID(),live:live.id},headers)).status(),400)
@@ -305,6 +334,10 @@ async function run() {
     assert.equal(final.jobs[0].state,'failed')
     assert.equal(final.jobs[0].blockedSites,undefined)
     assert.equal(final.live.origins.length,2)
+    if (shared) {
+      assert.ok(sharedFrames>=2)
+      console.log('Second API relayed',sharedFrames,'encrypted preview frames.')
+    }
     assert.deepEqual(errors,[])
     console.log('Connections, recording, playback, download and removal passed.',report.live)
     return
@@ -377,6 +410,7 @@ try {
   await run()
 } finally {
   await browser?.close()
+  await peer?.close()
   await server?.close()
   await isolated.close()
 }

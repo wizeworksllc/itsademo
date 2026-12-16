@@ -8,6 +8,8 @@
   "scripts": {
     "infra:up": "node local-keys.mjs && docker compose up -d --wait",
     "infra:stop": "docker compose stop",
+    "cache:up": "node local-keys.mjs --cache && docker compose --profile cache up -d --wait cache",
+    "cache:stop": "docker compose --profile cache stop cache",
     "migrate": "node database.mjs",
     "dev": "node dev.mjs",
     "build:render": "cd .. && docker build -t itsademo-render:preview -f platform/Render.Dockerfile .",
@@ -18,6 +20,8 @@
     "test": "node --test jobs.test.mjs accounts.test.mjs render-io.test.mjs site-copy.test.mjs live.test.mjs",
     "test:live": "cd .. && node platform/live-check.mjs",
     "test:connections": "cd .. && node platform/live-check.mjs --connections",
+    "test:cache": "node --test cache.test.mjs",
+    "test:live:shared": "cd .. && node platform/live-check.mjs --shared",
     "test:private": "cd .. && node platform/private-check.mjs && node platform/private-check.mjs --redirect && node platform/private-check.mjs --popup && node platform/private-check.mjs --client-route",
     "test:live:private": "cd .. && node platform/live-check.mjs --private",
     "test:live:store": "cd .. && node platform/live-check.mjs --store",
@@ -29,6 +33,7 @@
   "dependencies": {
     "@azure/identity": "4.14.1",
     "@azure/storage-blob": "12.34.0",
+    "@redis/client": "6.4.0",
     "better-auth": "1.7.30",
     "pg": "8.23.1"
   }

@@ -185,13 +185,14 @@ export function queue(db,now=Date.now,media) {
     },
     async suggestionSource(agent,id,lease) {
       requireThat(agent.previewPool && !agent.render && agent.target==='managed',403)
-      const source=await row(db,`SELECT j.author,j.workspace,j.project_id AS project,r.draft->>'url' AS url
+      const source=await row(db,`SELECT j.author,j.workspace,j.project_id AS project,p.version,r.draft->>'url' AS url
         FROM jobs j JOIN revisions r ON j.workspace=r.workspace AND j.revision=r.id
+        JOIN projects p ON p.workspace=j.workspace AND p.id=j.project_id
         WHERE j.workspace=$1 AND j.id=$2 AND j.runner=$3 AND j.lease=$4 AND j.expires>$5
           AND j.live IS NOT NULL AND j.state IN ('preparing','recording','rendering')
           AND (j.controller IS NULL OR j.state<>'preparing')`,agent.workspace,id,agent.id,lease??'',now())
       requireThat(source,409)
-      return {author:source.author,workspace:source.workspace,project:source.project,site:new URL(source.url).origin}
+      return {author:source.author,workspace:source.workspace,project:source.project,site:new URL(source.url).origin,version:source.version}
     },
     async controlRunner(agent,id,lease) {
       const job=await owner(db,agent,id,lease,false)

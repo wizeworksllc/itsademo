@@ -71,7 +71,7 @@ test('only owners save connections, only active managed leases read them and cha
   const runner={...agent,previewPool:true}
   const {lease}=await jobs.claim(runner)
   assert.deepEqual(await jobs.resources(runner,id,lease),policy.origins)
-  assert.deepEqual(await jobs.suggestionSource(runner,id,lease),{author:user.id,project:'p',workspace:'a',site})
+  assert.deepEqual(await jobs.suggestionSource(runner,id,lease),{author:user.id,project:'p',workspace:'a',site,version:2})
   await assert.rejects(jobs.suggestionSource(agent,id,lease),{status:403})
   await assert.rejects(jobs.suggestionSource({...runner,workspace:'b'},id,lease),{status:409})
   await assert.rejects(jobs.suggestionSource(runner,id,randomUUID()),{status:409})

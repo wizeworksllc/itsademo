@@ -1,5 +1,18 @@
 name: itsademo
 services:
+  cache:
+    profiles: [cache]
+    image: redis:7.4-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+    command: ["redis-server", "--aclfile", "/run/secrets/cache_acl", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:56379:6379"
+    secrets: [cache_acl]
+    tmpfs: [/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q NOAUTH"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
   postgres:
     image: postgres:18
     ports:
@@ -32,6 +45,8 @@ volumes:
   database:
   blobs:
 secrets:
+  cache_acl:
+    file: ./.local/cache.acl
   postgres_admin:
     file: ./.local/postgres-admin.key
   postgres_app:

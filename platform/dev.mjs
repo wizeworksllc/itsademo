@@ -23,6 +23,7 @@ import { eligible,verifyCopy } from './site-copy.mjs'
 import { sitePolicies,livePolicy,jobPolicy,microsoftPolicy,projectPolicies } from './live-sites.mjs'
 import { controlRelay } from './control-relay.mjs'
 import { connectionHints } from './connection-hints.mjs'
+import { cacheConfig,openCache } from './session-cache.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
@@ -71,7 +72,7 @@ async function read(req,binary,bodyLimit=4096) {
 
 export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
   dockerRender=false,dockerRecord=false,site,liveSites,publicSites=false,liveMicrosoft=false,
-  projectResources=false,authOptions,storage={},database}={}) {
+  projectResources=false,authOptions,storage={},database,sessionCache}={}) {
   if (projectResources && !publicSites) throw Error('Project connections require public live recording.')
   if (renderToken!==undefined && !/^[a-f0-9]{64}$/.test(renderToken)) throw Error('Expected a 32-byte hex render credential.')
   if (renderToken && dockerRender) throw Error('For an external renderer, select Docker on the worker itself.')
@@ -89,8 +90,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
   const db=pool(database)
   const links=devices(db)
   const jobs=queue(db,Date.now,media)
-  const controls=controlRelay(jobs)
-  const hints=connectionHints()
+  let cache,controls,hints
   const brands=brandService(db,media)
   const assembly=assemblyService(db,jobs,brands)
   const renderers=new Map(),renderChildren=new Set()
@@ -233,7 +233,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
           const {sites}=await read(req,false,16384)
           const source=await jobs.suggestionSource(agent,id,lease)
           requireThat(!policies.some(p=>p.origins[0]===source.site),403)
-          hints.save(id,source,sites)
+          await hints.save(id,source,sites)
           return reply({})
         }
         if (action==='resources') {
@@ -244,7 +244,8 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
         if (action==='control') return reply(await controls.publish(agent,id,lease,await read(req,false,1024**2)))
         if (action==='progress') {
           const result=await jobs.progress(agent,id,lease,await read(req,false))
-          if (result.state!=='preparing') controls.drop(id)
+          if (result.interactive && ['failed','cancelled','cancelling'].includes(result.state))
+            await Promise.resolve(controls.drop(id)).catch(()=>{})
           return reply(result)
         }
         return reply(await upload(agent,id,lease,action))
@@ -305,7 +306,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       const live=copy?null:livePolicy(approvedSites,revision,publicSites)
       const manageResources=!!(live && editable && active.role==='owner')
       const microsoft=liveMicrosoft?microsoftPolicy(live):null
-      const suggestions=job=>manageResources?hints.available(job,user,revision.id,live,microsoft):[]
+      const suggestions=items=>manageResources?hints.lookup(items,user,revision.id,live,microsoft):new Map()
       if (path==='/v1/projects/resources') {
         requireThat(manageResources,403,'Connections are managed by the runner for this site.')
         const result=await library.saveResources(scope,body)
@@ -316,8 +317,9 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
         const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
         runners.push(...await links.list(user.workspace))
         const recent=await jobs.list(user.workspace,user.project)
+        const lists=await suggestions(recent)
         for (const job of recent) {
-          const count=suggestions(job).length
+          const count=lists.get(job.id)?.length
           if (count) job.blockedSites=count
         }
         return reply({account,spaces,projects,active,selected,revision:revision?.id??null,
@@ -342,15 +344,15 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       const [,id,action]=route
       requireThat(await jobs.inProject(user.workspace,user.project,id),404,'Recording unavailable.')
       if (action==='suggestions') {
-        const sites=suggestions(await jobs.get(user.workspace,id))
-        requireThat(sites.length,404,'This list is no longer available. Choose Manage site connections, then Check site.')
+        const sites=(await suggestions([await jobs.get(user.workspace,id)])).get(id)
+        requireThat(sites?.length,404,'This list is no longer available. Choose Manage site connections, then Check site.')
         return reply({sites})
       }
       if (action==='control') return reply(await controls.poll(user,id,body))
       if (action==='cancel') {
         const cancelled=await jobs.cancel(user,id)
-        if (['cancelled','cancelling'].includes(cancelled.state)) hints.drop(id)
-        controls.drop(id)
+        if (['cancelled','cancelling'].includes(cancelled.state) && cancelled.live)
+          await Promise.allSettled([hints.drop(id),cancelled.interactive && controls.drop(id)])
         return reply(cancelled)
       }
       if (action==='status') return reply(await jobs.get(user.workspace,id))
@@ -363,8 +365,8 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
   })
   async function close() {
     closing=true
-    controls.close()
-    hints.close()
+    controls?.close()
+    hints?.close()
     clearInterval(cleanupTimer)
     await assembly.close()
     const stopping=Array.from(renderChildren,child=>{
@@ -376,9 +378,13 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
     await new Promise(resolve=>server.close(resolve))
     await Promise.allSettled(stopping)
     await cleaning
+    cache?.close()
     await db.end()
   }
   try {
+    if (sessionCache) cache=await openCache(sessionCache)
+    controls=controlRelay(jobs,Date.now,cache)
+    hints=connectionHints(Date.now,cache)
     await migrate(db)
     const cleanup=()=>Promise.all([jobs.cleanup(),links.clean()])
     await cleanup()
@@ -401,7 +407,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       const env=recorder?Object.fromEntries(Object.entries(process.env).filter(([name])=>
         /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE)$/i.test(name))):{...process.env}
       for (const key of Object.keys(env))
-        if (/^(AZURE_|ITSADEMO_RENDER_|ITSADEMO_MEDIA_|IDENTITY_|MSI_|ITSADEMO_DATABASE_|DATABASE_URL|PG)/i.test(key)) delete env[key]
+        if (/^(AZURE_|ITSADEMO_RENDER_|ITSADEMO_MEDIA_|ITSADEMO_CACHE_|IDENTITY_|MSI_|ITSADEMO_DATABASE_|DATABASE_URL|PG)/i.test(key)) delete env[key]
       for (const key of ['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','RESEND_API_KEY','ITSADEMO_MAIL_FROM','BETTER_AUTH_SECRET'])
         delete env[key]
       const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[],env})
@@ -416,6 +422,7 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
   const sitePath=process.env.ITSADEMO_SITE_COPY
   const site=sitePath?JSON.parse(await readFile(sitePath,'utf8')):undefined
   const app=await start({authOptions:providers(process.env),storage:{ITSADEMO_MEDIA_BACKEND:'azurite',...process.env},
+    sessionCache:await cacheConfig(process.env,process.argv.includes('--local-cache')),
     database:await databaseConfig(process.env),renderToken:process.env.ITSADEMO_RENDER_TOKEN,
     liveSites:JSON.parse(process.env.ITSADEMO_LIVE_SITES??'{}'),
     publicSites:process.argv.includes('--live-public'),
