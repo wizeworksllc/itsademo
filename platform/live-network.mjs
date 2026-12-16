@@ -1,11 +1,11 @@
 import { connect } from 'node:net'
-import { channels,frames,OPEN,READY,END,CLOSE,check } from './live-pipe.mjs'
+import { channels,frames,OPEN,READY,END,CLOSE,CONTROL,check } from './live-pipe.mjs'
 import { publicAddress } from './snapshot.mjs'
 
 // Host-side enforcement. An untrusted recorder can select only an index into
 // the supervisor's list. Resolve once per origin per take. No system proxy,
 // arbitrary DNS requests, HTTP destination parsing, or credentials in the relay.
-export async function* liveNetwork(input,output,policy,signal,resolve,dial=connect) {
+export async function* liveNetwork(input,output,policy,signal,resolve,dial=connect,control) {
   const addresses=new Map()
   const link=channels(output,()=>input.destroy(Error('Live transfer limit exceeded.')))
   let last=0,finished=false
@@ -18,6 +18,10 @@ export async function* liveNetwork(input,output,policy,signal,resolve,dial=conne
         finished=true
         link.close()
         output.end()
+      } else if (type===CONTROL) {
+        check(typeof control==='function')
+        const reply=await control(JSON.parse(data.toString('utf8')))
+        link.send(CONTROL,1,Buffer.from(JSON.stringify(reply)))
       } else if (type===OPEN) {
         check(id===++last)
         const origin=policy.origins[data[0]]

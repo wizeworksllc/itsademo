@@ -24,6 +24,6 @@ Keep framing, camera zoom, voice, captions and highlights independent. The user 
 
 ## Product boundaries
 
-The repository contains a CLI, native Windows capture helpers, Studio, review tooling and an offline player. The [local platform preview](../platform/README.md) includes accounts, workspace storage and recording and rendering queues. Forma is a test fixture. The sandboxed runner supports [live signed-out public sites](../platform/README.md#live-public-recording) locally. Managed sign-in and hosted verification remain open.
+The repository contains a CLI, native Windows capture helpers, Studio, review tooling and an offline player. The [local platform preview](../platform/README.md) includes accounts, workspace storage and recording and rendering queues. Forma is a test fixture. The sandboxed runner supports [live public sites](../platform/README.md#live-public-recording) locally, including private sign-in on the same origin. External sign-in providers and hosted verification remain open.
 
 The word broadcast emerged from the visual concepts. The user asked to preserve the idea for later. [The broadcast board](../images/ItsaDemo%20Broadcast%20Brand%20Board.png) and [roadmap](../ROADMAP.md) describe it. A later prototype could reuse scene planning with a presenter preview, safe holding screen and manual recovery. Start locally before considering actual streaming.

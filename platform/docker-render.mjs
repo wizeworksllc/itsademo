@@ -18,7 +18,7 @@ export async function recordImage() {
   return localImage('record')
 }
 async function localImage(role) {
-  const name=role==='record'?'itsademo-record:sandbox-v1':'itsademo-render:preview'
+  const name=role==='record'?'itsademo-record:sandbox-v2':'itsademo-render:preview'
   try {
     const {stdout}=await exec('docker',['image','inspect','--format','{{.Id}}',name],options)
     if (digest.test(stdout.trim())) return stdout.trim()
@@ -39,7 +39,7 @@ async function create(image,role) {
   const id=stdout.trim()
   if (!/^[a-f0-9]{64}$/.test(id)) throw Error('Docker did not return a container ID.')
   const run=role==='record'
-    ? (dir,request,signal,onScene,policy)=>runContainer(id,dir,'record',signal,[Buffer.from(JSON.stringify(request)+'\n')],onScene,policy)
+    ? (dir,request,signal,onScene,policy,control)=>runContainer(id,dir,'record',signal,[Buffer.from(JSON.stringify(request)+'\n')],onScene,policy,control)
     : (dir,kind,signal)=>runContainer(id,dir,kind,signal,inputs(dir,kind))
   return {id,run,remove:()=>removeContainer(id)}
 }
@@ -52,7 +52,7 @@ async function removeContainer(id) {
   }
 }
 
-async function runContainer(id,dir,kind,signal,source,onScene,policy) {
+async function runContainer(id,dir,kind,signal,source,onScene,policy,control) {
   let child,completed=false,blocked=false,transfers=[]
   try {
     signal.throwIfAborted()
@@ -63,7 +63,7 @@ async function runContainer(id,dir,kind,signal,source,onScene,policy) {
       if (kind==='record' && chunk.includes(33)) blocked=true
       if (onScene) for (const byte of chunk) if (next<10 && byte===48+next) onScene(next++)
     })
-    const response=policy?liveNetwork(child.stdout,child.stdin,policy,signal):child.stdout
+    const response=policy?liveNetwork(child.stdout,child.stdin,policy,signal,undefined,undefined,control):child.stdout
     if (policy) child.stdin.on('error',()=>child.stdout.destroy())
     transfers=[
       once(child,'close',{signal}),

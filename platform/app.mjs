@@ -1,4 +1,6 @@
 import '/ui.mjs'
+import { endpoint } from '/private-channel.mjs'
+import { privatePanel } from '/private-panel.mjs'
 import { access,authenticate } from '/access.mjs'
 import { blank,readEditable } from '/model.mjs'
 
@@ -25,6 +27,7 @@ function signIn() {
   signedIn=false
   workspace=previous=null
   dialog.close()
+  $('private-panel').close()
   $('editor').close()
   $('device-panel').close()
   $('computers').replaceChildren()
@@ -43,7 +46,8 @@ $('logout').onclick=async()=>{
   } catch {error('Sign out failed. Check the connection and try again.')}
 }
 async function post(path,body={},file=false) {
-  const res=await fetch('/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Itsademo':'preview',
+  const res=await fetch('/v1/'+path,{method:'POST',signal:path.endsWith('/control')?AbortSignal.timeout(12000):undefined,
+    headers:{'Content-Type':'application/json','X-Itsademo':'preview',
     ...(space?{'X-Workspace':space}:{}),...(project?{'X-Project':project}:{})},body:JSON.stringify(body)})
   if (res.status===401) signIn()
   if (!res.ok) throw Object.assign(Error((await res.json()).error || 'Request failed.'),{status:res.status})
@@ -65,7 +69,9 @@ function enable() {
   const copied=target==='managed' && workspace?.siteCopy
   const live=target==='managed' && workspace?.live
   const managedCustom=!!(live || copied)
-  $('record-label').textContent=live?'Record live site':workspace?.selected.custom?'Request recording':'Start recording'
+  $('private-option').hidden=!live
+  const interactive=live && $('private-start').checked
+  $('record-label').textContent=interactive?'Open private browser':live?'Record live site':workspace?.selected.custom?'Request recording':'Start recording'
   if (workspace?.plan) $('plan').textContent=workspace.plan.steps+' steps · Revision '+workspace.revision.slice(0,12)+
     (!copied && workspace.plan.inputs?' · Includes clicks or inputs that may change live data.':'')
   for (const control of $('permissions').querySelectorAll('label,select')) control.hidden=managedCustom
@@ -75,7 +81,8 @@ function enable() {
   $('destination').textContent=device?(available?'Keep the CLI running. The MP4 and report will be saved in this workspace.':
     'Start itsademo device run on this computer to record.'):'You can close this tab after recording starts.'
   if (workspace?.plan && (!device || available)) {
-    $('destination').textContent=live?'Runs signed out on the live site. The MP4 and report will be saved in this workspace.':
+    $('destination').textContent=interactive?'Sign in on this site in a fresh browser. Keep this tab open until recording starts. External sign-in providers and popups are unavailable.':
+      live?'Runs signed out on the live site. The MP4 and report will be saved in this workspace.':
       copied?'Runs offline in a fresh browser. The MP4 and report will be saved in this workspace.':
       !device?'Choose a computer for this recording.':
       'Approve this take in the CLI within two minutes. '+($('storage').value==='local'?
@@ -178,11 +185,12 @@ function row(job) {
   if (job.storage) title.append(el('small',job.id.slice(0,8)+' · '+(job.profile?'Site profile':'Fresh browser')+
     ' · '+(job.storage==='local'?'Device only':'Workspace')))
   if (job.snapshot) title.append(el('small','Offline copy · '+job.snapshot.slice(0,12)))
-  if (job.live) title.append(el('small','Live site · Signed out'))
+  if (job.live) title.append(el('small',job.interactive?'Live site · Private sign-in':'Live site · Signed out'))
   if (job.blocked) title.append(el('small',job.live?'The site left the approved page origin, opened another window or started a download.':
     'The page requested something outside the approved copy. Check the included files or use a paired computer.'))
   const state=el('span',job.state==='recording' && job.scene!==null?'Scene '+(job.scene+1)+' of '+workspace.scenes.length:status[job.state])
   if (job.state==='uploading' && job.percent<100) state.textContent='Uploading '+(job.percent??0)+'%'
+  if (job.interactive && job.state==='preparing') state.textContent='Private sign-in'
   if (job.assembled && job.state==='queued') state.textContent='Waiting for renderer'
   if (job.assembled && job.state==='interrupted') title.append(el('small','Open Assemble to create a new export.'))
   state.className=job.state
@@ -264,6 +272,7 @@ function showProjects(next) {
   if (!workspace || workspace.selected.id!==next.selected.id || workspace.revision!==next.revision ||
       workspace.siteCopy?.sha256!==next.siteCopy?.sha256 || workspace.live?.id!==next.live?.id) {
     $('session-mode').value='fresh'
+    $('private-start').checked=false
     $('storage').value='local'
     for (const radio of form.querySelectorAll('[name=target]')) radio.checked=cloud && radio.value==='managed'
   }
@@ -413,11 +422,18 @@ form.onsubmit=async event=>{
     body.storage=$('storage').value
   }
   try {
-    await post('jobs',body)
+    const site=workspace.plan?.site
+    const session=body.live && $('private-start').checked?await endpoint():null
+    if (session) body.controller=session.publicKey
+    const job=await post('jobs',body)
+    if (session) {
+      try {await privatePanel(post,job,session,site)}
+      catch {error('The private browser disconnected or timed out. Check recent recordings before starting another take.')}
+    }
     await refresh()
     $('takes').scrollIntoView({block:'nearest'})
   } catch (e) {error(e.status && e.status<500?e.message:'Recording request unconfirmed. Check recent recordings before trying again.')}
-  finally {busy=false;enable()}
+  finally {busy=false;if (workspace) enable()}
 }
 const accountLink=await access(async()=>{
   changes.postMessage('session')

@@ -70,7 +70,9 @@ async function perform(step, state) {
     case 'focus': return state.camera.move(page, locate(page, step.target), step);
     case 'wide': return state.camera.move(page, null, step);
     case 'navigate': {
-      const response = await page.goto(step.url, { waitUntil: 'load' });
+      const response = !state.started && state.preparedStart
+        ? await state.preparedStart(page, step.url)
+        : await page.goto(step.url, { waitUntil: 'load' });
       if (response && response.status() >= 400) throw new Error('Navigation returned HTTP ' + response.status());
       if (!state.started) {
         if (step.startLink) {
@@ -395,11 +397,12 @@ async function take(spec, output, options, log, outcomes) {
     const last = spec.steps.at(-1);
     const control = last.action === 'privateSignIn' ? await prepareCheckpoint(page, last) : undefined;
     await context.addInitScript(installCursor, { highlights: spec.highlights, color });
+    if (options.preparedStart) await page.evaluate(installCursor, { highlights: spec.highlights, color });
     const helper = options.window && await compileCapture(tmp);
     video = recorder(draft, spec.viewport, helper);
     cast = await openActors(spec, options);
     const state = { pages: [page], video, color, handoff, control, viewport: spec.viewport, timeout: spec.timeout,
-      secrets: options.secrets ?? new Map(), actors: cast.actors,
+      secrets: options.secrets ?? new Map(), actors: cast.actors, preparedStart: options.preparedStart,
       position: { x: spec.viewport.width * .54, y: spec.viewport.height * .65 } };
     state.timeline = timeline(video, audio);
     if (spec.presentation) state.camera = camera(spec, video, Boolean(options.window));

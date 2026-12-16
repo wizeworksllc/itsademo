@@ -12,6 +12,7 @@ import { eligible,verifyCopy,checkSite,replaySite } from './site-copy.mjs'
 import { result } from './render-io.mjs'
 import { sitePolicies,livePolicy,livePage } from './live-sites.mjs'
 import { liveProxy } from './live-proxy.mjs'
+import { privateStart } from './private-start.mjs'
 
 // Reconstruct the pinned script, including its original port, entirely on
 // container loopback. There is no input for a URL, selector, step or profile.
@@ -65,7 +66,7 @@ function liveFiles(request) {
   return scriptFiles(plan.draft,plan.script,kit)
 }
 
-async function main() {
+async function main(deadline) {
   const chunks=[]
   let size=0
   for await (const chunk of process.stdin.iterator({destroyOnReturn:false})) {
@@ -76,6 +77,8 @@ async function main() {
   }
   const request=JSON.parse(Buffer.concat(chunks).toString('utf8'))
   const {copy,live}=request
+  checkSite(!request.controller || live)
+  if (request.controller) deadline(300000)
   const files=live?liveFiles(request):copy?siteFiles(request):sampleFiles(request)
   for (const [path,data] of files) {
     await mkdir(dirname(path),{recursive:true})
@@ -84,7 +87,7 @@ async function main() {
   const server=copy || live?null:await sampleServer(request.port)
   const proxy=live?await liveProxy(live.origins,process.stdin,process.stdout):null
   const stats={documents:0,apiResponses:0,blockedResources:0}
-  let report,blocked=false
+  let report,verifyStart,blocked=false
   const stop=()=>{
     blocked=true
     process.stderr.write('!')
@@ -96,8 +99,17 @@ async function main() {
     },step=>process.stderr.write(String(step.index)),{
       launchBrowser:()=>chromium.launch({headless:true,chromiumSandbox:true,
         ...(proxy?{proxy:{server:proxy.server},args:['--disable-quic']}: {})}),
-      restrictPage:live?(context,page)=>livePage(context,page,live,stop,stats):
-        copy?(context,page)=>replaySite(context,page,copy,stop):undefined
+      restrictPage:live?async(context,page)=>{
+        const check=await livePage(context,page,live,stop,stats)
+        if (request.controller) {
+          verifyStart=await privateStart(page,request,proxy.exchange)
+          check()
+          Object.assign(stats,{documents:1,apiResponses:0,blockedResources:0,privateStart:true})
+          deadline(120000)
+        }
+        return check
+      }:copy?(context,page)=>replaySite(context,page,copy,stop):undefined,
+      preparedStart:request.controller?(page,url)=>verifyStart(page,url):undefined
     })
     report.sceneTiming=timing
     if (copy) report.siteCopy={sha256:request.snapshot,captured:copy.captured}
@@ -113,6 +125,11 @@ async function main() {
 if (process.argv[2]==='--stdio') {
   // Stdout is reserved for live traffic followed by framed evidence and video.
   console.log=()=>{}
-  setTimeout(()=>process.exit(1),120000).unref()
-  try {await main()} catch {process.exitCode=1}
+  let timer
+  function deadline(ms) {
+    clearTimeout(timer)
+    timer=setTimeout(()=>process.exit(1),ms).unref()
+  }
+  deadline(120000)
+  try {await main(deadline)} catch {process.exitCode=1}
 }

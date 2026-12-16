@@ -10,6 +10,8 @@ import { accept } from './runner.mjs'
 import { sitePolicies,livePolicy,livePage } from './live-sites.mjs'
 import { liveProxy } from './live-proxy.mjs'
 import { liveNetwork } from './live-network.mjs'
+import { endpoint } from './private-channel.mjs'
+import { controlRelay } from './control-relay.mjs'
 import { OPEN,CLOSE,END,DATA,frames } from './live-pipe.mjs'
 
 const site='https://app.example',cdn='https://assets.example'
@@ -22,6 +24,37 @@ const revision=customRevision(draft)
 const job={protocol:2,kind:'record',id:randomUUID(),workspace:randomUUID(),target:'managed',device:null,
   project:'studio',revision:revision.id,draft:revision.draft,live:policy.id,storage:null,profile:false}
 const acceptLive=(input,allowed=policies)=>accept(input,'http://127.0.0.1:4175',{target:'managed',previewPool:true},null,allowed)
+
+test('sealed control rejects a different tab, revision, direction, tampering, replay and skipped commands',async()=>{
+  const tab=await endpoint(),worker=await endpoint(),other=await endpoint()
+  const input=await tab.connect(worker.publicKey,revision.id,'input')
+  const output=await worker.connect(tab.publicKey,revision.id,'screen')
+  const command=await input.seal({type:'text',value:'private'})
+  assert.ok(!JSON.stringify(command).includes('private'))
+  await assert.rejects(input.open(command))
+  await assert.rejects((await other.connect(tab.publicKey,revision.id,'screen')).open(command))
+  await assert.rejects((await worker.connect(tab.publicKey,'other','screen')).open(command))
+  await assert.rejects(output.open({...command,box:command.box.slice(4)}))
+  await assert.rejects(output.open(await input.seal({type:'check'})))
+  assert.equal((await output.open(command)).value,'private')
+  await assert.rejects(output.open(command))
+  await output.seal('skipped')
+  assert.equal(await input.open(await output.seal('latest')),'latest')
+})
+
+test('private preview expires when the tab stops polling and is erased on completion',async()=>{
+  let now=0
+  const relay=controlRelay({controlAuthor:()=> 'preparing',controlRunner:()=>{}},()=>now)
+  const key=(await endpoint()).publicKey
+  const packet={key,screen:{iv:'a'.repeat(16),box:'b'.repeat(24),seq:1}}
+  const publish=()=>relay.publish(null,'id','lease',packet)
+  await publish()
+  now=20001
+  await assert.rejects(publish(),{status:409})
+  await relay.publish(null,'id','lease',{done:true})
+  assert.deepEqual(await relay.poll(null,'id',{after:0}),{state:'preparing'})
+  relay.close()
+})
 
 test('public mode derives exactly the starting origin and rejects local or literal addresses',()=>{
   const single=livePolicy([],revision,true)

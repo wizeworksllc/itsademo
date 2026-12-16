@@ -18,6 +18,8 @@ import { customRevision } from './custom.mjs'
 import { blank } from '../web/public/model.mjs'
 import { start } from './dev.mjs'
 import { assemblyService } from './assembly-service.mjs'
+import { endpoint } from './private-channel.mjs'
+import { controlRelay } from './control-relay.mjs'
 
 const origin='http://127.0.0.1:4175'
 const revision=fixtureRevision(origin)
@@ -293,6 +295,48 @@ test('pairing requires both confirmations and revocation invalidates active and 
   assert.equal((await db.query('SELECT * FROM recording_files')).rowCount,0)
   for (let i=0;i<4;i++) await assert.rejects(links.review(user,'XXXXX-XXXXX'),{status:404})
   await assert.rejects(links.review(user,'XXXXX-XXXXX'),{status:429})
+})
+
+test('private control is bound to the author, original tab, project, preparing worker and live lease',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  let now=Date.now()
+  const jobs=queue(db,()=>now)
+  const custom=customRevision({...blank(),url:'https://demo.example/account'})
+  await db.query('UPDATE projects SET draft=$1 WHERE id=$2',[JSON.stringify(custom.draft),user.project])
+  await jobs.publish(user.workspace,custom)
+  const tab=await endpoint(),worker=await endpoint(),live='c'.repeat(64)
+  const input={...request(),revision:custom.id,live,controller:tab.publicKey}
+  const submit=body=>jobs.submit(user,body,custom.plan,{live,snapshot:live})
+  await assert.rejects(submit({...input,controller:'invalid'}),{status:400})
+  await assert.rejects(submit({...input,live:null,snapshot:live}),{status:400})
+  const job=await submit(input)
+  assert.equal(job.interactive,true)
+  assert.equal(job.controller,undefined)
+  await assert.rejects(submit({...input,controller:worker.publicKey}),{status:409})
+  const runner={...agent,previewPool:true}
+  const {id,lease,controller}=await jobs.claim(runner)
+  assert.equal(controller,tab.publicKey)
+  const relay=controlRelay(jobs,()=>now)
+  t.after(()=>relay.close())
+  const author=await tab.connect(worker.publicKey,job.revision,'input')
+  const recorder=await worker.connect(controller,job.revision,'screen')
+  const packet={key:worker.publicKey,screen:await recorder.seal({jpeg:'pixels'})}
+  const publish=()=>relay.publish(runner,id,lease,packet)
+  await assert.rejects(relay.publish(runner,id,'wrong',packet),{status:409})
+  await assert.rejects(relay.publish(agent,id,lease,packet),{status:409})
+  assert.deepEqual(await publish(),{inputs:[]})
+  for (const other of [{id:'other'},{project:'q'},{workspace:'b'}])
+    await assert.rejects(relay.poll({...user,...other},id,{after:0}),{status:404})
+  const response=await relay.poll(user,id,{after:0,input:await author.seal(['private'])})
+  assert.deepEqual(await author.open(response.screen),{jpeg:'pixels'})
+  assert.equal((await relay.poll(user,id,{after:1})).screen,null)
+  const delivery=await publish()
+  assert.deepEqual(await recorder.open(delivery.inputs[0]),['private'])
+  assert.deepEqual(await publish(),{inputs:[]})
+  now+=leaseMs+1
+  await assert.rejects(publish(),{status:409})
+  await assert.rejects(relay.poll(user,id,{after:0}),{status:409})
 })
 
 test('custom claims bind the dedicated profile and storage choice to a reviewed device revision',async t=>{

@@ -12,6 +12,7 @@ await mkdir('./platform/.local',{recursive:true})
 const folder=await mkdtemp('./platform/.local/live-workspace-')
 console.log(folder)
 const isolated=await fixture(),messages=[],errors=[]
+const interactive=process.argv.includes('--private')
 let server,browser
 try {
   server=await start({database:isolated.config,port:0,folder,renderWorkers:0,dockerRecord:true,
@@ -49,7 +50,21 @@ try {
   assert.equal(await phone.isVisible('#storage'),false)
   assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await phone.screenshot({path:folder+'/phone.png',fullPage:true})
+  if (interactive) await phone.check('#private-start')
   await phone.click('#record')
+  if (interactive) {
+    await phone.waitForSelector('#private-screen:visible')
+    assert.ok(await phone.evaluate(()=>document.querySelector('#private-panel').scrollWidth<=document.querySelector('#private-panel').clientWidth))
+    assert.equal((await home()).jobs[0].state,'preparing')
+    await phone.screenshot({path:folder+'/private.png'})
+    await phone.click('#private-check')
+    await phone.waitForSelector('#private-resume:visible')
+    await phone.click('#private-back')
+    await phone.click('#private-check:visible:enabled')
+    await phone.click('#private-resume:visible:enabled')
+    await phone.waitForSelector('#private-panel',{state:'hidden'})
+    assert.equal(await phone.evaluate(()=>document.querySelector('#private-screen').width),0)
+  }
   await phone.waitForSelector('article[data-state=recording]')
   await phone.close()
   const review=await open()
@@ -57,10 +72,12 @@ try {
   const job=(await home()).jobs[0]
   assert.equal(job.state,'completed')
   assert.equal(job.live,live.id)
+  assert.equal(job.interactive,interactive)
   assert.equal(job.runner,'managed-docker-1')
   const report=await (await post('/v1/jobs/'+job.id+'/report',{},headers)).json()
   assert.equal(report.live.policy,live.id)
-  assert.ok(report.live.documents>=1 && report.live.apiResponses>=2)
+  assert.equal(!!report.live.privateStart,interactive)
+  assert.ok(report.live.documents>=1 && report.live.apiResponses>=(interactive?1:2))
   assert.equal(report.scenario.sha256,revision)
   assert.ok(report.steps.every(s=>s.status==='done'))
   assert.equal(report.settings.profile,false)
@@ -73,10 +90,21 @@ try {
   assert.equal(sha(await readFile(folder+'/movie.mp4')),report.output.sha256)
   await writeFile(folder+'/report.json',JSON.stringify(report,null,2))
   await review.click('#review .close')
+  if (interactive) {
+    await review.check('#private-start')
+    await review.click('#record')
+    await review.waitForSelector('#private-screen:visible')
+    await review.click('#private-cancel')
+    await review.waitForSelector('article[data-state=cancelled]')
+    const stopped=(await home()).jobs[0]
+    assert.ok(stopped.interactive && !stopped.checksum && stopped.state==='cancelled')
+    assert.equal((await post('/v1/jobs/'+stopped.id+'/report',{},headers)).status(),404)
+    await review.uncheck('#private-start')
+  }
   await review.click('#record')
   await review.waitForSelector('article[data-state=recording]')
   await review.locator('article').first().getByText('Cancel',{exact:true}).click()
-  await review.waitForSelector('article[data-state=cancelled]')
+  await review.locator('article').first().and(review.locator('[data-state=cancelled]')).waitFor()
   const cancelled=(await home()).jobs[0]
   assert.ok(!cancelled.checksum && cancelled.state==='cancelled')
   // Use a documentation domain allowed by HTTPBin and absent from the site's policy.

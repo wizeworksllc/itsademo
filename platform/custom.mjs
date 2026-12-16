@@ -29,7 +29,8 @@ export function customRevision(input) {
   return {id,project:'studio',draft,script,plan}
 }
 
-export function recordingOptions(plan,{target,profile,storage=null,snapshot=null,live=null},approved={}) {
+export function recordingOptions(plan,{target,profile,storage=null,snapshot=null,live=null,controller=null},approved={}) {
+  if (controller!==null && (!live || typeof controller!=='string' || !/^B[A-Za-z0-9+/]{86}=$/.test(controller))) return false
   if (live!==null || snapshot!==null) {
     const id=live??snapshot
     return !!plan && (snapshot===null || live===null) && typeof id==='string' &&

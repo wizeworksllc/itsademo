@@ -2,7 +2,7 @@ import { loadScenario } from '../src/scenario.js'
 import { record } from '../src/run.js'
 
 // Use the same CLI capture and frame timing for local, paired and managed takes.
-export async function recordScript(mode,onEvidence,onScene,{launchBrowser,restrictPage}={}) {
+export async function recordScript(mode,onEvidence,onScene,{launchBrowser,restrictPage,preparedStart}={}) {
   const profile=mode.includes('profile')
   let report
   const spec = await loadScenario('demo.json')
@@ -15,7 +15,7 @@ export async function recordScript(mode,onEvidence,onScene,{launchBrowser,restri
     },
     deviceSite:mode.startsWith('device') ? new URL(spec.steps[0].url).origin : undefined,
     onSceneTime:ms=>starts.push(intro+Math.round(ms*30/1000)),
-    onScene,launchBrowser,restrictPage
+    onScene,launchBrowser,restrictPage,preparedStart
   })
   // Only store frame numbers. The author's lines stay in the saved Studio version.
   const end=Math.round(report.output.seconds*30)-(spec.presentation?.outro?60:0)

@@ -21,9 +21,11 @@ import { prepare } from '../web/local-takes.mjs'
 import { renderImage,recordImage } from './docker-render.mjs'
 import { eligible,verifyCopy } from './site-copy.mjs'
 import { sitePolicies,livePolicy } from './live-sites.mjs'
+import { controlRelay } from './control-relay.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
+  ['/private-channel.mjs','private-channel.mjs'],['/private-panel.mjs','private-panel.mjs'],
   ['/','index.html'],['/app.mjs','app.mjs'],['/access.mjs','access.mjs'],['/style.css','style.css'],
   ['/logo.png','../images/logo-full.png'],['/favicon.png','../images/favicon-128.png'],
   ['/studio','../web/public/studio.html'],['/studio.mjs','studio.mjs'],
@@ -82,6 +84,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
   const db=pool(database)
   const links=devices(db)
   const jobs=queue(db,Date.now,media)
+  const controls=controlRelay(jobs)
   const brands=brandService(db,media)
   const assembly=assemblyService(db,jobs,brands)
   const renderers=new Map(),renderChildren=new Set()
@@ -215,11 +218,16 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
           }
           return reply(claimed)
         }
-        const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|begin|part|finish)$/.exec(path)
+        const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|begin|part|finish|control)$/.exec(path)
         requireThat(route,404)
         requireThat(agent.workspace,409)
         const [,id,action]=route,lease=req.headers['x-job-lease']
-        if (action==='progress') return reply(await jobs.progress(agent,id,lease,await read(req,false)))
+        if (action==='control') return reply(await controls.publish(agent,id,lease,await read(req,false,1024**2)))
+        if (action==='progress') {
+          const result=await jobs.progress(agent,id,lease,await read(req,false))
+          if (result.state!=='preparing') controls.drop(id)
+          return reply(result)
+        }
         return reply(await upload(agent,id,lease,action))
       }
       requireThat(req.headers.origin===origin && req.headers['x-itsademo']==='preview' &&
@@ -228,7 +236,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       requireThat(account,401,'Sign in to continue.')
       const writing=path==='/v1/projects/create' || path==='/v1/projects/update'
       const limit=path==='/v1/projects/create'?11_010_000:path==='/v1/brands/save'?9_010_000:
-        writing || path.startsWith('/v1/assembly/')?2_010_000:4096
+        writing || path.startsWith('/v1/assembly/')?2_010_000:path.endsWith('/control')?16384:4096
       const body=await read(req,false,limit)
       const workspace=req.headers['x-workspace'],project=req.headers['x-project']
       if (path!=='/v1/workspace') requireThat(workspace && project,400,'Choose a workspace and project.')
@@ -279,7 +287,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       }
       if (path==='/v1/jobs') {
         requireThat(revision,409,scope.issue??'Finish the draft in Studio first.')
-        requireThat(Object.keys(body).every(k=>['target','device','revision','request','profile','storage','snapshot','live'].includes(k)))
+        requireThat(Object.keys(body).every(k=>['target','device','revision','request','profile','storage','snapshot','live','controller'].includes(k)))
         requireThat(recordingOptions(revision.plan,body,approved),400,
           'Review the available runners and recording settings for this project.')
         requireThat(body.revision===revision.id,409,'This project changed. Review the new version first.')
@@ -287,11 +295,16 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
         await jobs.publish(user.workspace,revision)
         return reply(await jobs.submit(user,body,revision.plan,approved),202)
       }
-      const route=/^\/v1\/jobs\/([a-f0-9-]{36})\/(status|cancel|movie|report)$/.exec(path)
+      const route=/^\/v1\/jobs\/([a-f0-9-]{36})\/(status|cancel|movie|report|control)$/.exec(path)
       requireThat(route,404)
       const [,id,action]=route
       requireThat(await jobs.inProject(user.workspace,user.project,id),404,'Recording unavailable.')
-      if (action==='cancel') return reply(await jobs.cancel(user,id))
+      if (action==='control') return reply(await controls.poll(user,id,body))
+      if (action==='cancel') {
+        const cancelled=await jobs.cancel(user,id)
+        controls.drop(id)
+        return reply(cancelled)
+      }
       if (action==='status') return reply(await jobs.get(user.workspace,id))
       if (action==='movie') return await sendVideo(req,res,await jobs.movie(user.workspace,id))
       return reply(await jobs.report(user.workspace,id))
@@ -302,6 +315,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
   })
   async function close() {
     closing=true
+    controls.close()
     clearInterval(cleanupTimer)
     await assembly.close()
     const stopping=Array.from(renderChildren,child=>{

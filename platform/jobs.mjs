@@ -17,7 +17,7 @@ async function stored(operation) {
 }
 const stages=['awaiting','preparing','recording','rendering','uploading']
 const terminal=['declined','saved','completed','cancelled','failed','interrupted']
-const view='id,revision,target,device,profile,storage,snapshot,live,(site_blocked OR live_blocked) AS blocked,assembly IS NOT NULL AS assembled,state,scene,created::float8,updated::float8,expires::float8,runner,seconds,checksum'
+const view='id,revision,target,device,profile,storage,snapshot,live,controller IS NOT NULL AS interactive,(site_blocked OR live_blocked) AS blocked,assembly IS NOT NULL AS assembled,state,scene,created::float8,updated::float8,expires::float8,runner,seconds,checksum'
 export function requireThat(condition,code=400,message='Invalid request.') {
   if (!condition) throw Object.assign(Error(message),{status:code})
 }
@@ -92,6 +92,7 @@ export function queue(db,now=Date.now,media) {
         [workspace,revision.id,revision.project,JSON.stringify(revision.draft)])
     },
     async submit(user,input,plan,approved={}) {
+      const controller=input.controller??null
       const {workspace,id:author,project,version}=user
       const {request,revision,target,device=null,profile=false,storage=null,snapshot=null,live=null}=input
       requireThat(recordingOptions(plan,input,approved))
@@ -116,12 +117,12 @@ export function queue(db,now=Date.now,media) {
         requireThat(current,404,'Project unavailable.')
         requireThat(current.custom===!!plan && current.version===version,409,'The project changed. Review the new version first.')
         requireThat(await row(client,'SELECT 1 FROM revisions WHERE workspace=$1 AND id=$2',workspace,revision),404,'Unknown revision.')
-        await client.query(`INSERT INTO jobs(id,workspace,author,request,revision,target,device,state,created,updated,project_id,profile,storage,snapshot,live)
-          VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$8,$9,$10,$11,$12,$13) ON CONFLICT(workspace,author,request) DO NOTHING`,
-          [randomUUID(),workspace,author,request,revision,target,device,now(),project,profile,storage,snapshot,live])
-        const job=await row(client,`SELECT id,revision,target,device,project_id,profile,storage,snapshot,live,assembly IS NOT NULL AS assembled FROM jobs
+        await client.query(`INSERT INTO jobs(id,workspace,author,request,revision,target,device,state,created,updated,project_id,profile,storage,snapshot,live,controller)
+          VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(workspace,author,request) DO NOTHING`,
+          [randomUUID(),workspace,author,request,revision,target,device,now(),project,profile,storage,snapshot,live,controller])
+        const job=await row(client,`SELECT id,revision,target,device,project_id,profile,storage,snapshot,live,controller,assembly IS NOT NULL AS assembled FROM jobs
           WHERE workspace=$1 AND author=$2 AND request=$3`,workspace,author,request)
-        requireThat(!job.assembled && job.project_id===project && job.revision===revision && job.target===target && job.device===device && job.storage===storage && job.profile===profile && job.snapshot===snapshot && job.live===live,409,'Request already used for another recording.')
+        requireThat(!job.assembled && job.project_id===project && job.revision===revision && job.target===target && job.device===device && job.storage===storage && job.profile===profile && job.snapshot===snapshot && job.live===live && job.controller===controller,409,'Request already used for another recording.')
         return job.id
       })
       return get(workspace,id)
@@ -163,7 +164,7 @@ export function queue(db,now=Date.now,media) {
           state=CASE WHEN assembly IS NOT NULL THEN 'rendering' WHEN storage IS NULL THEN 'preparing' ELSE 'awaiting' END,updated=$4
           WHERE id=(SELECT id FROM jobs WHERE ($5::boolean OR workspace=$6) AND target=$7 AND (device IS NULL OR device=$1)
             AND (assembly IS NOT NULL)=$8 AND state='queued' ORDER BY ordinal LIMIT 1 FOR UPDATE SKIP LOCKED)
-          RETURNING id,revision,target,device,workspace,storage,profile,snapshot,live,assembly,project_id`,id,lease,at+leaseMs,at,
+          RETURNING id,revision,target,device,workspace,storage,profile,snapshot,live,controller,assembly,project_id`,id,lease,at+leaseMs,at,
           target==='managed' && agent.previewPool===true,agent.workspace??null,target,render)
         if (!job) return null
         if (render) return {id:job.id,workspace:job.workspace,project:job.project_id,plan:job.assembly,lease}
@@ -172,6 +173,17 @@ export function queue(db,now=Date.now,media) {
         const revision=await row(client,'SELECT project,draft FROM revisions WHERE workspace=$1 AND id=$2',job.workspace,job.revision)
         return {protocol:2,kind:'record',...job,lease,leaseMs,project:job.storage || job.snapshot || job.live?'studio':'forma',draft:revision.draft}
       })
+    },
+    async controlRunner(agent,id,lease) {
+      const job=await owner(db,agent,id,lease,false)
+      requireThat(job.interactive && job.state==='preparing' && agent.previewPool,409)
+    },
+    async controlAuthor(user,id) {
+      const job=await row(db,`SELECT state,expires FROM jobs WHERE workspace=$1 AND project_id=$2
+        AND id=$3 AND author=$4 AND controller IS NOT NULL`,user.workspace,user.project,id,user.id)
+      requireThat(job,404)
+      requireThat(job.state!=='preparing' || job.expires>now(),409)
+      return job.state
     },
     async progress(agent,id,lease,{state,scene=null,blocked=false}) {
       return transaction(db,async client=>{
@@ -211,7 +223,8 @@ export function queue(db,now=Date.now,media) {
         const {draft}=await row(db,'SELECT draft FROM revisions WHERE workspace=$1 AND id=$2',agent.workspace,job.revision)
         valid=await matchesTake(report,{draft},'start').catch(()=>false) && report.scenario.sha256===job.revision &&
           (!job.storage && !job.snapshot && !job.live || report.settings?.profile===job.profile) &&
-          (report.live?.policy??null)===job.live && (!job.live || (Number.isInteger(report.live.documents) && report.live.documents>0 &&
+          (report.live?.policy??null)===job.live && (report.live?.privateStart??false)===job.interactive &&
+          (!job.live || (Number.isInteger(report.live.documents) && report.live.documents>0 &&
             Number.isInteger(report.live.apiResponses) && report.live.apiResponses>=0)) &&
           (report.siteCopy?.sha256??null)===job.snapshot && stepsComplete(report,draft)
       }

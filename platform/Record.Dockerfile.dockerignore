@@ -38,6 +38,8 @@
 !platform/record.mjs
 !platform/site-copy.mjs
 !platform/live-sites.mjs
+!platform/private-channel.mjs
+!platform/private-start.mjs
 !platform/live-pipe.mjs
 !platform/live-proxy.mjs
 !platform/custom.mjs

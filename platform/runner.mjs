@@ -98,13 +98,13 @@ export function sampleRequest(origin,job,accepted) {
     kit:job.draft.brand?accepted.brand:undefined}
 }
 
-async function runManaged(image,request,signal,update,complete) {
+async function runManaged(image,request,signal,update,complete,control) {
   const dir=await mkdtemp(join(tmpdir(),'itsademo-record-'))
   try {
-    const deadline=AbortSignal.any([signal,AbortSignal.timeout(120000)])
+    const deadline=AbortSignal.any([signal,AbortSignal.timeout(request.controller?310000:120000)])
     deadline.throwIfAborted()
     const container=await createRecorder(image)
-    const report=await container.run(dir,request,deadline,scene=>update('recording',scene),request.live)
+    const report=await container.run(dir,request,deadline,scene=>update('recording',scene),request.live,control)
     if (report.scenario?.sha256!==request.revision || report.settings?.profile!==false ||
         report.siteCopy?.sha256!==request.snapshot || report.siteCopy?.captured!==request.copy?.captured ||
         report.live?.policy!==request.live?.id)
@@ -199,10 +199,11 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
       }
       if (recorder) {
         if (!agent.previewPool) throw Error('Expected a managed job.')
-        const request=custom?{revision:job.revision,draft:job.draft,kit:job.draft.brand?draft.brand:undefined,
+        const request=custom?{revision:job.revision,draft:job.draft,controller:job.controller,kit:job.draft.brand?draft.brand:undefined,
           ...(job.live?{live:livePolicy(policies,customRevision(job.draft),publicSites)}:{copy:site.copy,snapshot:job.snapshot})}
           :sampleRequest(origin,job,draft)
-        await runManaged(recorder,request,signal,update,complete)
+        const control=job.controller?packet=>call(path+'control',packet,job.lease,{},signal):undefined
+        await runManaged(recorder,request,signal,update,complete,control)
       } else await runScriptedTake(draft,signal,update,complete,custom?(job.profile?'device-profile':'device'):'start')
     } catch (error) {
       clearInterval(heartbeat)
