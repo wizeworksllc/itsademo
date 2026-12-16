@@ -203,7 +203,7 @@ npm run dev:docker --prefix platform
 
 The Chromium container keeps `--network=none` and uses a [loopback proxy](live-proxy.mjs). The [host relay](live-network.mjs) accepts an index into the approved list and connects to port 443 only. It checks every returned IPv4 address against the special-range exclusions, then pins one address for that origin for the take. Chromium handles TLS, site cookies and certificate verification. The relay limits each take to 32 concurrent connections, 256 total and 96 MiB of framed traffic per direction. The supervisor retains workspace tokens, job leases and storage access.
 
-Keep this preview behind local development access. Before enabling public traffic in a hosted environment, use a separate egress boundary that denies private, infrastructure and deployment-specific addresses, enforce workspace quotas and verify tenant isolation. The supervisor needs a supported isolated container runtime. Never mount the engine socket in a recording container. The [network tests](live.test.mjs) use synthetic addresses. `npm run test:live --prefix platform` is an explicit external test using HTTPBin's public demo API, including closed-tab recovery, cancellation and redirect denial.
+Keep this preview behind local development access. Before enabling public traffic in a hosted environment, use a separate egress boundary that denies private, infrastructure and deployment-specific addresses, enforce account usage budgets alongside the [workspace queue limits](#cloud-recording-capacity) and verify tenant isolation. The supervisor needs a supported isolated container runtime. Never mount the engine socket in a recording container. The [network tests](live.test.mjs) use synthetic addresses. `npm run test:live --prefix platform` is an explicit external test using HTTPBin's public demo API, including closed-tab recovery, cancellation and redirect denial.
 
 ### Offline Forma recordings
 
@@ -383,6 +383,18 @@ A fast job can skip progress notifications. State and scene numbers never move b
 The author, workspace and request UUID identify a single submission. Retrying those values returns the same job. Reusing the request for a different destination or revision fails. Claiming a job pins an exact runner until completion or interruption. New requests require an online device. Already queued jobs wait if that device goes offline. Neither runner class falls back to the other.
 
 The API checks report shape, expected script and step identities, successful steps, MP4 signature, file size, duration metadata and SHA-256. It checks the lease again at commit. These checks detect mismatched files. They do not establish that an untrusted runner recorded a genuine business outcome.
+
+### Cloud recording capacity
+
+The default is one browser. Set `ITSADEMO_RECORD_WORKERS=2` in the platform environment before starting with `--docker-record` to let two workspaces record in parallel. Valid values are 1 through 4. Only Docker mode supports multiple browsers. Allow enough CPU, RAM and temporary storage for all slots and any separate render workers on one host.
+
+Use the same count, site policies, images and storage on every API host sharing PostgreSQL. Each starts a supervisor per slot. Identical slot names share one database lease, so adding API replicas does not multiply the configured browser limit. For private starts across hosts configure the [shared session cache](#shared-session-cache). Restart all instances on this version before enabling extra slots.
+
+The [queue](jobs.mjs) picks the oldest eligible take. A workspace can have one active cloud recording and up to five total active and waiting takes across projects. Private previews, uploads and takes still stopping count as active. Device recordings and assembly exports have separate queues. A full workspace returns HTTP 429 for a new request. Retrying an accepted request with the same details and request ID returns its original job. `/v1/workspace` returns `recordingQueue` with `running`, `waiting` and `limit` for the selected workspace. `nextProject` links to the project with the oldest waiting take and is null if none is waiting.
+
+While a private preview waits, the author’s tab polls once per second. PostgreSQL saves a check-in at most every five seconds. After 30 seconds without a saved check-in, the next queue operation cancels the waiting preview. The three-minute sign-in timer starts on the worker. Signed-out requests and recordings already underway can continue after the tab closes.
+
+Run `npm run test:live:capacity --prefix platform` with local PostgreSQL and the recorder image. The test uses HTTPBin, two temporary accounts and three phone-sized previews. It checks concurrent browsers, workspace isolation, full-queue messaging, cancellation and the next waiting preview. Verify sustained load, host cleanup, usage budgets and account-level abuse limits separately before public launch.
 
 ### Recording worker recovery
 

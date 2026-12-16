@@ -24,7 +24,7 @@ import { sitePolicies,livePolicy,jobPolicy,microsoftPolicy,projectPolicies } fro
 import { controlRelay } from './control-relay.mjs'
 import { connectionHints } from './connection-hints.mjs'
 import { cacheConfig,openCache } from './session-cache.mjs'
-import { superviseRecorder } from './recording-supervisor.mjs'
+import { recordingSlots,recordingPool } from './recording-supervisor.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
@@ -72,8 +72,9 @@ async function read(req,binary,bodyLimit=4096) {
 }
 
 export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
-  dockerRender=false,dockerRecord=false,site,liveSites,publicSites=false,liveMicrosoft=false,
+  dockerRender=false,dockerRecord=false,recordWorkers=1,site,liveSites,publicSites=false,liveMicrosoft=false,
   projectResources=false,authOptions,storage={},database,sessionCache,launchRecorder}={}) {
+  const slots=recordingSlots(dockerRecord,recordWorkers)
   if (projectResources && !publicSites) throw Error('Project connections require public live recording.')
   if (renderToken!==undefined && !/^[a-f0-9]{64}$/.test(renderToken)) throw Error('Expected a 32-byte hex render credential.')
   if (renderToken && dockerRender) throw Error('For an external renderer, select Docker on the worker itself.')
@@ -339,7 +340,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
           siteCopy:copy?{sha256:copy,captured:site.copy.captured}:null,live,manageResources,
           microsoft,
           brand:scope.draft.brand?.name,plan:revision?.plan,issue:scope.issue,scenes:scope.draft.scenes.map(s=>s.name),
-          runners,jobs:recent})
+          runners,jobs:recent,recordingQueue:await jobs.recordingQueue(user.workspace)})
       }
       if (path==='/v1/jobs') {
         const approved={snapshot:copy,live:jobPolicy(live,liveMicrosoft,body)?.id}
@@ -416,7 +417,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
     library=workspaces(db,origin,brands)
     if (renderToken) renderer('render-external',renderToken)
     else for (let i=0;i<renderWorkers;i++) renderer((image?'render-docker-':'render-')+(i+1),token())
-    if (workers) supervisor=superviseRecorder({origin,recorder,site,policies,publicSites,
+    if (workers) supervisor=recordingPool(slots,{origin,recorder,site,policies,publicSites,
       liveMicrosoft,projectResources},interrupt,launchRecorder)
     return {origin,close}
   } catch (error) {await close();throw error}
@@ -429,6 +430,7 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
     sessionCache:await cacheConfig(process.env,process.argv.includes('--local-cache')),
     database:await databaseConfig(process.env),renderToken:process.env.ITSADEMO_RENDER_TOKEN,
     liveSites:JSON.parse(process.env.ITSADEMO_LIVE_SITES??'{}'),
+    recordWorkers:process.env.ITSADEMO_RECORD_WORKERS,
     publicSites:process.argv.includes('--live-public'),
     projectResources:process.argv.includes('--project-resources'),
     liveMicrosoft:process.argv.includes('--live-microsoft'),

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { superviseRecorder } from './recording-supervisor.mjs'
+import { superviseRecorder,recordingSlots } from './recording-supervisor.mjs'
 import { join } from 'node:path'
 import { mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -164,9 +164,55 @@ test('independent PostgreSQL clients serialize duplicate submissions and skip lo
     await a.submit(user,request())
     await a.submit(user,request())
     const same={...shared,id:'runner-three'}
+    assert.equal(await a.claim(same),null)
+    await b.submit({...user,workspace:'b',project:'q'},request())
     const attempts=await Promise.all([a.claim(same),b.claim(same)])
     assert.equal(attempts.filter(Boolean).length,1)
+    assert.equal(attempts.find(Boolean).workspace,'b')
   } finally {await second.end()}
+})
+
+test('managed slots are bounded and require isolation for concurrent takes',()=>{
+  assert.deepEqual(recordingSlots(false),['managed-1'])
+  assert.deepEqual(recordingSlots(true,'2'),['managed-docker-1','managed-docker-2'])
+  assert.equal(recordingSlots(true,4).length,4)
+  for (const n of [0,5,'',' 2','2x',1.5,null,[2]]) assert.throws(()=>recordingSlots(true,n))
+  assert.throws(()=>recordingSlots(false,2),/Docker/)
+})
+
+test('cloud capacity is atomic across API instances, with independent workspaces and devices',async t=>{
+  const {db,config,close}=await fixture()
+  const second=pool(config)
+  t.after(async()=>{await second.end();await close()})
+  await seed(db)
+  const a=queue(db),b=queue(second)
+  await a.publish('a',revision)
+  await b.publish('b',revision)
+  const inputs=Array.from({length:8},request)
+  const results=await Promise.allSettled(inputs.map((body,i)=>(i%2?a:b).submit(user,body)))
+  const rejected=results.filter(r=>r.status==='rejected')
+  assert.equal(rejected.length,3)
+  assert.ok(rejected.every(r=>r.reason.status===429))
+  const index=results.findIndex(r=>r.status==='fulfilled')
+  assert.equal((await b.submit(user,inputs[index])).id,results[index].value.id)
+  const first={...agent,previewPool:true},other={...first,id:'pool-2'}
+  const claims=await Promise.all([a.claim(first),b.claim(other)])
+  assert.equal(claims.filter(Boolean).length,1)
+  const running=claims.find(Boolean),free=claims[0]?other:first
+  assert.deepEqual(await a.recordingQueue('a'),{waiting:4,running:1,limit:5,nextProject:'p'})
+  assert.deepEqual(await b.recordingQueue('b'),{waiting:0,running:0,limit:5,nextProject:null})
+  await a.submit(user,{...request(),target:'device',device:machine.id})
+  assert.ok(await b.claim(machine))
+  const parallel=await b.submit({...user,workspace:'b',project:'q'},request())
+  assert.equal((await a.claim(free)).id,parallel.id)
+  await a.cancel(user,running.id)
+  await assert.rejects(b.submit(user,request()),{status:429})
+  const third={...first,id:'pool-3'}
+  assert.equal(await b.claim(third),null)
+  await a.progress(claims[0]?first:other,running.id,running.lease,{state:'cancelled'})
+  const oldest=(await b.list('a')).filter(j=>j.state==='queued').at(-1)
+  assert.equal((await b.claim(third)).id,oldest.id)
+  assert.ok(await a.submit(user,request()))
 })
 
 test('queued jobs survive restart, abandoned work is interrupted once and never replayed',async t=>{
@@ -397,7 +443,13 @@ test('private control is bound to the author, original tab, project, preparing w
   const submit=body=>jobs.submit(user,body,custom.plan,{live,snapshot:live})
   await assert.rejects(submit({...input,controller:'invalid'}),{status:400})
   await assert.rejects(submit({...input,live:null,snapshot:live}),{status:400})
+  const orphan=await submit({...input,request:randomUUID()})
   const job=await submit(input)
+  now+=20000
+  await assert.rejects(jobs.controlAuthor({...user,id:'someone-else'},orphan.id),{status:404})
+  assert.equal(await jobs.controlAuthor(user,job.id),'queued')
+  now+=11000
+  assert.equal((await jobs.get('a',orphan.id)).state,'cancelled')
   assert.equal(job.interactive,true)
   assert.equal(job.controller,undefined)
   await assert.rejects(submit({...input,controller:worker.publicKey}),{status:409})

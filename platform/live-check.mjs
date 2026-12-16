@@ -19,6 +19,7 @@ const store=process.argv.includes('--store')
 const shared=process.argv.includes('--shared')
 const connections=shared || process.argv.includes('--connections')
 const recovery=process.argv.includes('--recovery')
+const capacity=process.argv.includes('--capacity')
 const interactive=store || connections || recovery || process.argv.includes('--private')
 let server,peer,browser,probe
 
@@ -147,22 +148,92 @@ async function storeLogin(phone) {
   }
 }
 
+async function tester(origin,email) {
+  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:store})
+  const post=(path,data={},scope={})=>context.request.post(origin+path,{data,headers:{origin,'X-Itsademo':'preview',...scope}})
+  const login={email,password:randomUUID()}
+  assert.ok((await post('/api/auth/sign-up/email',{...login,name:'Live tester'})).ok())
+  assert.ok((await post('/api/auth/verify-email',{token:messages.at(-1).text.match(/#verify=(\S+)/)[1]})).ok())
+  assert.ok((await post('/api/auth/sign-in/email',login)).ok())
+  const ws=await (await post('/v1/workspace')).json()
+  return {context,post,login,headers:{'X-Workspace':ws.active.id,'X-Project':ws.selected.id}}
+}
+
+async function checkCapacity(origin,phone,home,post,headers,draft,open) {
+  const second=await tester(origin,'second@example.com')
+  const create=async(call,scope)=>(await (await call('/v1/projects/create',{draft},scope)).json()).project
+  const fresh=await open(await create(post,headers))
+  const project=await create(post,headers)
+  const queued=await open(project)
+  second.headers['X-Project']=await create(second.post,second.headers)
+  const parallel=await open(second.headers['X-Project'],second.context)
+  const other=async()=> (await second.post('/v1/workspace',{},second.headers)).json()
+  const preview=async page=>{
+    await page.check('#private-start')
+    await page.click('#record')
+    await page.waitForSelector('#private-panel[open]')
+  }
+  const stop=async page=>{
+    await page.click('#private-cancel')
+    await page.waitForSelector('article:first-child[data-state=cancelled]')
+  }
+  await preview(phone)
+  await phone.waitForSelector('#private-screen:visible')
+  await preview(queued)
+  await queued.locator('#private-hint').filter({hasText:'Waiting for a cloud browser'}).waitFor()
+  assert.equal(await queued.isVisible('#private-screen'),false)
+  assert.equal(await queued.textContent('#private-time'),'')
+  assert.ok(await queued.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await queued.screenshot({path:folder+'/waiting.png'})
+  await preview(parallel)
+  await parallel.waitForSelector('#private-screen:visible')
+  const a=await home(),b=await other()
+  assert.equal(a.runners.length,1)
+  assert.deepEqual(a.recordingQueue,{running:1,waiting:1,limit:5,nextProject:project})
+  assert.deepEqual(b.recordingQueue,{running:1,waiting:0,limit:5,nextProject:null})
+  assert.deepEqual([a.jobs[0].runner,b.jobs[0].runner].sort(),['managed-docker-1','managed-docker-2'])
+  assert.equal((await second.post('/v1/jobs/'+a.jobs[0].id+'/control',{after:0},second.headers)).status(),404)
+  // Fill the remaining places behind the private preview. The fresh project
+  // has no jobs of its own, so only the workspace limit can disable Record.
+  const submit=()=>post('/v1/jobs',{target:'managed',revision:a.revision,live:a.live.id,request:randomUUID()},headers)
+  const extra=[]
+  for (let i=0;i<3;i++) {
+    const response=await submit()
+    assert.equal(response.status(),202)
+    extra.push((await response.json()).id)
+  }
+  assert.equal((await submit()).status(),429)
+  await fresh.locator('#cloud-queue').filter({hasText:'queue is full'}).waitFor()
+  assert.equal(await fresh.isDisabled('#record'),true)
+  assert.ok(await fresh.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await fresh.screenshot({path:folder+'/full.png',fullPage:true})
+  for (const id of extra) assert.equal((await (await post('/v1/jobs/'+id+'/cancel',{},headers)).json()).state,'cancelled')
+  await fresh.waitForSelector('#record:enabled')
+  await fresh.click('#view-queue')
+  await fresh.waitForSelector('article[data-state=queued]')
+  assert.equal(await fresh.inputValue('#projects'),project)
+  assert.equal(await fresh.innerText('article[data-state=queued] span'),'Waiting for a cloud browser')
+  await fresh.close()
+  await stop(phone)
+  await queued.waitForSelector('#private-screen:visible')
+  assert.equal((await other()).jobs[0].state,'preparing')
+  await Promise.all([stop(queued),stop(parallel)])
+  assert.deepEqual((await home()).recordingQueue,{waiting:0,running:0,limit:5,nextProject:null})
+  assert.deepEqual((await other()).recordingQueue,{waiting:0,running:0,limit:5,nextProject:null})
+  assert.deepEqual(errors,[])
+  console.log('Two isolated workspaces used distinct cloud browsers. The waiting preview opened after cancellation.')
+}
+
 async function run() {
   const options={database:isolated.config,port:0,folder,renderWorkers:0,dockerRecord:true,
+    recordWorkers:capacity?2:1,
     launchRecorder:recovery?launchRecorder:undefined,
     sessionCache:shared || (recovery && process.argv.includes('--local-cache'))?await cacheConfig({},true):undefined,
     publicSites:true,projectResources:connections,liveMicrosoft:interactive,authOptions:{send:async msg=>messages.push(msg)}}
   server=await start(options)
   const {origin}=server
   browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
-  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:store})
-  const post=(path,data={},scope={})=>context.request.post(origin+path,{data,headers:{origin,'X-Itsademo':'preview',...scope}})
-  const login={email:'live@example.com',password:randomUUID()}
-  assert.ok((await post('/api/auth/sign-up/email',{...login,name:'Live tester'})).ok())
-  assert.ok((await post('/api/auth/verify-email',{token:messages.at(-1).text.match(/#verify=(\S+)/)[1]})).ok())
-  assert.ok((await post('/api/auth/sign-in/email',login)).ok())
-  const ws=await (await post('/v1/workspace')).json()
-  const headers={'X-Workspace':ws.active.id,'X-Project':ws.selected.id}
+  const {context,post,headers,login}=await tester(origin,'live@example.com')
   const example=store?'./examples/live-store.json':'./examples/live-uuid.json'
   const draft=readEditable(JSON.parse(await readFile(new URL(example,import.meta.url),'utf8')))
   if (store) assert.equal(draft.url,'https://www.saucedemo.com/inventory.html')
@@ -182,11 +253,11 @@ async function run() {
   for (const extra of [{live:null},{live:'f'.repeat(64)},{snapshot:live.id},{storage:'local'},{profile:true}]) {
     assert.equal((await post('/v1/jobs',{target:'managed',revision,request:randomUUID(),live:live.id,...extra},headers)).status(),400)
   }
-  const open=async()=>{
-    const page=await context.newPage()
+  const open=async(project=created.project,session=context)=>{
+    const page=await session.newPage()
     page.on('pageerror',e=>errors.push(e.message))
     await page.goto(origin)
-    await page.selectOption('#projects',created.project)
+    await page.selectOption('#projects',project)
     return page
   }
   const phone=await open()
@@ -197,6 +268,7 @@ async function run() {
   assert.equal(await phone.isVisible('#storage'),false)
   assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await phone.screenshot({path:folder+'/phone.png',fullPage:true})
+  if (capacity) return checkCapacity(origin,phone,home,post,headers,draft,open)
   if (recovery) {
     if (options.sessionCache) probe=await openCache(options.sessionCache)
     await interruptTakes(phone,home,post,headers,origin)

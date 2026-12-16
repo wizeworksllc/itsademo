@@ -22,6 +22,7 @@ small{display:block}
 #recording label>span.online:last-child,#list .completed{color:#086747}
 form p{margin:18px 0}
 #record{width:100%}
+#view-queue{background:none;padding:10px 0;border:0;color:var(--pressed);font-size:14px;font-weight:600;text-decoration:underline;cursor:pointer;margin:-12px 0 10px}
 #recording{min-width:0}
 #permissions{border-top:1px solid var(--line);margin-top:16px;padding-top:16px;overflow-wrap:anywhere;font-size:14px}
 #permissions small{margin-top:4px}

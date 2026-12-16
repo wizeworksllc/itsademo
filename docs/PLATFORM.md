@@ -80,6 +80,8 @@ The CLI pairs through a browser confirmation showing device name, workspace and 
 
 Recording a web application from a phone means controlling a browser running elsewhere. Capturing a native mobile app or reproducing a specific phone's browser behavior is a separate capability.
 
+The preview supports [one to four cloud browsers](../platform/README.md#cloud-recording-capacity) across workspaces. Each workspace can have one active cloud take and five total active or waiting. A private preview needs an open tab while waiting. Check the public [site connections guide](../web/public/site-connections.html) for the author experience. Measure host capacity under load and set account usage budgets before launch.
+
 ## Delivery sequence
 
 1. **Job protocol preview, implemented locally.** Exercise both destinations, browser reconnection, cancellation, evidence and failure handling on the built-in sample.

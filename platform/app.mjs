@@ -96,7 +96,15 @@ function enable() {
         'Only job status returns to the workspace.':'Anyone with workspace access can review the recording.')
   }
   if (target==='managed' && !available) $('destination').textContent='The cloud runner is offline. This page will update when it’s ready.'
-  $('record').disabled=busy || !available || !workspace.revision || (workspace.selected.custom && !device && !managedCustom) ||
+  const {running,waiting,limit,nextProject}=workspace?.recordingQueue??{}
+  const full=target==='managed' && running+waiting>=limit
+  const queue=$('cloud-queue')
+  queue.hidden=target!=='managed' || !(running || waiting)
+  const message=queue.hidden?'':'In this workspace · '+running+' active · '+waiting+' waiting. '+
+    (full?'The queue is full. Wait for a take to finish or cancel a waiting take.':'Cloud recordings run one at a time.')
+  if (queue.textContent!==message) queue.textContent=message
+  $('view-queue').hidden=queue.hidden || !nextProject || nextProject===project || busy
+  $('record').disabled=busy || full || !available || !workspace.revision || (workspace.selected.custom && !device && !managedCustom) ||
     workspace.jobs.some(j=>!j.assembled && j.target===target && (!device || j.device===device) && !finished.includes(j.state))
   $('resource-inspect').disabled=!live || $('record').disabled
 }
@@ -201,6 +209,7 @@ function row(job) {
   if (job.state==='uploading' && job.percent<100) state.textContent='Uploading '+(job.percent??0)+'%'
   if (job.interactive && job.state==='preparing') state.textContent='Private sign-in'
   if (job.assembled && job.state==='queued') state.textContent='Waiting for renderer'
+  if (!job.assembled && job.target==='managed' && job.state==='queued') state.textContent='Waiting for a cloud browser'
   if (job.assembled && job.state==='interrupted') title.append(el('small','Open Assemble to create a new export.'))
   state.className=job.state
   article.append(title,state)
@@ -387,6 +396,12 @@ $('studio').onclick=()=>{if (workspace) location.assign('/studio')}
 $('assemble').onclick=()=>{if (workspace) location.assign('/studio#'+space+'/'+project+'/assemble')}
 $('spaces').onchange=()=>switchTo($('spaces').value,null)
 $('projects').onchange=()=>switchTo(space,$('projects').value)
+$('view-queue').onclick=async()=>{
+  const next=workspace?.recordingQueue?.nextProject
+  if (!next || busy) return
+  await switchTo(space,next)
+  if (workspace?.selected.id===next) $('takes').focus()
+}
 function editor(kind) {
   if (!workspace) return
   const group=kind==='space',edit=kind==='edit'

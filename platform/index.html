@@ -95,12 +95,14 @@
         </div>
       </div>
       <p id="destination">You can close this tab after recording starts.</p>
+      <p id="cloud-queue" role="status" hidden></p>
+      <button type="button" id="view-queue" hidden>View next waiting project</button>
       <button class="btn primary" id="record" disabled><i data-icon="record"></i><span id="record-label">Start recording</span></button>
     </form>
   </section>
   <div id="error" role="alert" hidden></div>
   <section class="recent" aria-labelledby="takes">
-    <h2 id="takes">Recent recordings</h2>
+    <h2 id="takes" tabindex="-1">Recent recordings</h2>
     <p id="empty">Your recordings will appear here.</p>
     <div id="list" aria-live="polite"></div>
   </section>

@@ -16,10 +16,31 @@ function workerEnvironment(docker) {
   return env
 }
 
+export function recordingSlots(docker,count=1) {
+  if (!['number','string'].includes(typeof count) || !/^[1-4]$/.test(String(count)))
+    throw Error('ITSADEMO_RECORD_WORKERS must be a whole number from 1 to 4.')
+  if (!docker && Number(count)>1) throw Error('Multiple recording workers require Docker recording.')
+  return Array.from({length:Number(count)},(_,i)=>docker?'managed-docker-'+(i+1):'managed-1')
+}
+
+// Slot names are shared across hosts. PostgreSQL grants each slot one lease.
+export function recordingPool(slots,config,interrupt,launch) {
+  const workers=slots.map(id=>superviseRecorder(config,interrupt,launch,id))
+  return {
+    authenticate(key) {
+      for (const worker of workers) {
+        const agent=worker.authenticate(key)
+        if (agent) return agent
+      }
+    },
+    status:()=>({id:slots[0],target:'managed',online:workers.some(worker=>worker.status().online)}),
+    close:()=>Promise.all(workers.map(worker=>worker.close()))
+  }
+}
+
 // Each child gets its own credential and scratch space. The stable slot
 // ID is never sufficient to interrupt a job. The exact lease must match.
-export function superviseRecorder(config,interrupt,launch=fork) {
-  const id=config.recorder?'managed-docker-1':'managed-1'
+export function superviseRecorder(config,interrupt,launch=fork,id=recordingSlots(config.recorder)[0]) {
   const stop=new AbortController()
   let active
   async function run() {

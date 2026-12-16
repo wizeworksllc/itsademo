@@ -24,7 +24,8 @@ export async function privatePanel(post,job,session,site,provider,manageResource
   hide()
   $('status').textContent='Capture off'
   $('site').textContent=provider?'Recording site · '+site:site
-  hint.textContent='Opening a fresh cloud browser…'
+  const opening='Opening a fresh cloud browser…'
+  hint.textContent=opening
   panel.showModal()
   on($('cancel'),'click',()=>panel.close())
   on($('blocked'),'click',()=>{review=blocked;panel.close()})
@@ -71,7 +72,14 @@ export async function privatePanel(post,job,session,site,provider,manageResource
       if (input && waiting===-1) waiting=input.seq
       const response=await post(path+'control',{after,input})
       if (!panel.open) break
-      if (!['queued','preparing'].includes(response.state)) {
+      if (response.state==='queued') {
+        if (hint.textContent===opening)
+          hint.textContent='Waiting for a cloud browser. Keep this tab open and your screen awake. Your sign-in timer hasn’t started. Choose Cancel to leave the queue.'
+        await wait(1000)
+        continue
+      }
+      if (!after && !response.screen && hint.textContent!==opening) hint.textContent=opening
+      if (response.state!=='preparing') {
         complete=true
         if (!['recording','rendering','uploading','completed'].includes(response.state)) throw Error()
         return

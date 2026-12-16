@@ -7,6 +7,8 @@ export { forma as fixtureRevision } from './forma.mjs'
 
 export const sha=bytes=>createHash('sha256').update(bytes).digest('hex')
 export const leaseMs=15000
+const recordingLimit=5
+const queueTimeout=30000
 export const maxMovie=1024**3
 export const blockSize=2*1024**2
 const count=file=>Math.ceil(file.movie_bytes/file.block_size)
@@ -24,6 +26,17 @@ export function requireThat(condition,code=400,message='Invalid request.') {
 
 // Job ownership and publication are checked again at the database boundary.
 export function queue(db,now=Date.now,media) {
+  async function capacity(client,workspace) {
+    const at=now()
+    const {running,waiting,next}=await row(client,`SELECT
+      count(*) FILTER (WHERE lease IS NOT NULL)::int AS running,
+      count(*) FILTER (WHERE state='queued')::int AS waiting,
+      (array_agg(project_id ORDER BY ordinal) FILTER (WHERE state='queued'))[1] AS next
+      FROM jobs WHERE workspace=$1 AND target='managed' AND assembly IS NULL
+        AND (expires>$2 OR (state='queued' AND (controller IS NULL OR updated>$3)))`,
+      workspace,at,at-queueTimeout)
+    return {running,waiting,limit:recordingLimit,nextProject:next}
+  }
   async function discard(ref) {
     const results=await Promise.allSettled(['movie','report'].map(async kind=>media.remove(ref,kind)))
     if (results.some(result=>result.status==='rejected')) return false
@@ -31,6 +44,10 @@ export function queue(db,now=Date.now,media) {
     return true
   }
   async function expire() {
+    // Only private previews depend on a live tab while waiting. A signed-out
+    // recording survives the tab closing, as does a take already underway.
+    await db.query(`UPDATE jobs SET state='cancelled',updated=$1 WHERE state='queued'
+      AND target='managed' AND controller IS NOT NULL AND updated<=$2`,[now(),now()-queueTimeout])
     // Execution may already have changed an external system. Never requeue.
     await db.query("UPDATE jobs SET state='interrupted',updated=$1,lease=NULL,expires=NULL WHERE expires<=$1",[now()])
   }
@@ -79,6 +96,7 @@ export function queue(db,now=Date.now,media) {
     return bytes
   }
   return {
+    recordingQueue:workspace=>capacity(db,workspace),
     async cleanup() {
       await expire()
       const {rows}=await db.query(`SELECT f.id,f.workspace,f.job FROM recording_files f JOIN jobs j ON j.id=f.job
@@ -113,13 +131,19 @@ export function queue(db,now=Date.now,media) {
             requireThat(false,409,'Device offline. Start the CLI runner and try again.')
           }
         }
+        // Serialize admission across projects and API instances in this workspace.
+        if (target==='managed') await client.query('SELECT pg_advisory_xact_lock(2,hashtext($1))',[workspace])
         const current=await row(client,'SELECT version,draft IS NOT NULL AS custom FROM projects WHERE workspace=$1 AND id=$2 FOR SHARE',workspace,project)
         requireThat(current,404,'Project unavailable.')
         requireThat(current.custom===!!plan && current.version===version,409,'The project changed. Review the new version first.')
         requireThat(await row(client,'SELECT 1 FROM revisions WHERE workspace=$1 AND id=$2',workspace,revision),404,'Unknown revision.')
-        await client.query(`INSERT INTO jobs(id,workspace,author,request,revision,target,device,state,created,updated,project_id,profile,storage,snapshot,live,controller)
+        const inserted=await client.query(`INSERT INTO jobs(id,workspace,author,request,revision,target,device,state,created,updated,project_id,profile,storage,snapshot,live,controller)
           VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(workspace,author,request) DO NOTHING`,
           [randomUUID(),workspace,author,request,revision,target,device,now(),project,profile,storage,snapshot,live,controller])
+        if (target==='managed' && inserted.rowCount) {
+          const {running,waiting,limit}=await capacity(client,workspace)
+          requireThat(running+waiting<=limit,429,'This workspace’s cloud recording queue is full. Wait for a take to finish or cancel a waiting take.')
+        }
         const job=await row(client,`SELECT id,revision,target,device,project_id,profile,storage,snapshot,live,controller,assembly IS NOT NULL AS assembled FROM jobs
           WHERE workspace=$1 AND author=$2 AND request=$3`,workspace,author,request)
         requireThat(!job.assembled && job.project_id===project && job.revision===revision && job.target===target && job.device===device && job.storage===storage && job.profile===profile && job.snapshot===snapshot && job.live===live && job.controller===controller,409,'Request already used for another recording.')
@@ -166,13 +190,20 @@ export function queue(db,now=Date.now,media) {
         // Lock against revocation after authentication and before taking work.
         if (target==='device') requireThat(await row(client,`SELECT 1 FROM device_links
           WHERE id=$1 AND workspace=$2 AND token_hash IS NOT NULL FOR SHARE`,id,agent.workspace),403)
+        // A second slot must see the previous claim before evaluating NOT EXISTS.
+        // Hold this lock only for the claim transaction, never during a take.
+        const recording=target==='managed' && !render
+        if (recording) await client.query('SELECT pg_advisory_xact_lock(3,1)')
         const lease=randomUUID(),at=now()
         const job=await row(client,`UPDATE jobs SET runner=$1,lease=$2,expires=$3,
           state=CASE WHEN assembly IS NOT NULL THEN 'rendering' WHEN storage IS NULL THEN 'preparing' ELSE 'awaiting' END,updated=$4
-          WHERE id=(SELECT id FROM jobs WHERE ($5::boolean OR workspace=$6) AND target=$7 AND (device IS NULL OR device=$1)
-            AND (assembly IS NOT NULL)=$8 AND state='queued' ORDER BY ordinal LIMIT 1 FOR UPDATE SKIP LOCKED)
+          WHERE id=(SELECT j.id FROM jobs j WHERE ($5::boolean OR j.workspace=$6) AND j.target=$7 AND (j.device IS NULL OR j.device=$1)
+            AND (j.assembly IS NOT NULL)=$8 AND j.state='queued' AND (j.controller IS NULL OR j.updated>$9)
+            AND (NOT $10::boolean OR NOT EXISTS (SELECT 1 FROM jobs busy WHERE busy.workspace=j.workspace
+              AND busy.target='managed' AND busy.assembly IS NULL AND busy.lease IS NOT NULL))
+            ORDER BY j.ordinal LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
           RETURNING id,revision,target,device,workspace,storage,profile,snapshot,live,controller,assembly,project_id`,id,lease,at+leaseMs,at,
-          target==='managed' && agent.previewPool===true,agent.workspace??null,target,render)
+          target==='managed' && agent.previewPool===true,agent.workspace??null,target,render,at-queueTimeout,recording)
         if (!job) return null
         if (render) return {id:job.id,workspace:job.workspace,project:job.project_id,plan:job.assembly,lease}
         delete job.assembly
@@ -206,10 +237,17 @@ export function queue(db,now=Date.now,media) {
       requireThat(job.interactive && job.state==='preparing' && agent.previewPool,409)
     },
     async controlAuthor(user,id) {
-      const job=await row(db,`SELECT state,expires FROM jobs WHERE workspace=$1 AND project_id=$2
+      const at=now()
+      const job=await row(db,`SELECT state,expires,updated FROM jobs WHERE workspace=$1 AND project_id=$2
         AND id=$3 AND author=$4 AND controller IS NOT NULL`,user.workspace,user.project,id,user.id)
       requireThat(job,404)
-      requireThat(job.state!=='preparing' || job.expires>now(),409)
+      if (job.state==='queued' && job.updated<=at-5000) {
+        await db.query(`UPDATE jobs SET updated=$1,
+          state=CASE WHEN updated<=$2 THEN 'cancelled' ELSE state END
+          WHERE id=$3 AND updated=$4 AND state='queued'`,[at,at-queueTimeout,id,job.updated])
+        if (job.updated<=at-queueTimeout) return 'cancelled'
+      }
+      requireThat(job.state!=='preparing' || job.expires>at,409)
       return job.state
     },
     async progress(agent,id,lease,{state,scene=null,blocked=false}) {
