@@ -36,6 +36,7 @@
 !web/scripted-take.mjs
 !web/record-script.mjs
 !platform/record.mjs
+!platform/site-copy.mjs
 !platform/custom.mjs
 !platform/forma.mjs
 !platform/render-io.mjs

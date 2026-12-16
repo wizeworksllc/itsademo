@@ -62,15 +62,20 @@ const panel=$('device-panel')
 const selectedDevice=()=>form.querySelector('input[name=target]:checked')?.dataset.device
 function enable() {
   const target=form.elements.target.value,device=selectedDevice()
+  const copied=target==='managed' && workspace?.siteCopy
+  if (workspace?.plan) $('plan').textContent=workspace.plan.steps+' steps · Revision '+workspace.revision.slice(0,12)+
+    (!copied && workspace.plan.inputs?' · Includes clicks or inputs that may change live data.':'')
+  for (const control of $('permissions').querySelectorAll('label,select')) control.hidden=!!copied
   const available=workspace?.runners.some(r=>r.target===target && (!device || r.id===device) && r.online)
   $('destination').textContent=device?(available?'Keep the CLI running. The MP4 and report will be saved in this workspace.':
     'Start itsademo device run on this computer to record.'):'You can close this tab after recording starts.'
   if (workspace?.plan && (!device || available)) {
-    $('destination').textContent=!device?'Choose a computer for this recording.':
+    $('destination').textContent=copied?'Runs offline in a fresh browser. The MP4 and report will be saved in this workspace.':
+      !device?'Choose a computer for this recording.':
       'Approve this take in the CLI within two minutes. '+($('storage').value==='local'?
         'Only job status returns to the workspace.':'Anyone with workspace access can review the recording.')
   }
-  $('record').disabled=busy || !available || !workspace.revision || (workspace.selected.custom && !device) ||
+  $('record').disabled=busy || !available || !workspace.revision || (workspace.selected.custom && !device && !copied) ||
     workspace.jobs.some(j=>!j.assembled && j.target===target && (!device || j.device===device) && !finished.includes(j.state))
 }
 function renderRunners(runners) {
@@ -166,6 +171,8 @@ function row(job) {
   title.append(el('b',job.assembled?'Assembled video':job.target==='device'?source:'Cloud runner'),el('small',time+(job.seconds?' · '+job.seconds.toFixed(1)+'s':'')))
   if (job.storage) title.append(el('small',job.id.slice(0,8)+' · '+(job.profile?'Site profile':'Fresh browser')+
     ' · '+(job.storage==='local'?'Device only':'Workspace')))
+  if (job.snapshot) title.append(el('small','Offline copy · '+job.snapshot.slice(0,12)))
+  if (job.blocked) title.append(el('small','The page requested something outside the approved copy. Check the included files or use a paired computer.'))
   const state=el('span',job.state==='recording' && job.scene!==null?'Scene '+(job.scene+1)+' of '+workspace.scenes.length:status[job.state])
   if (job.state==='uploading' && job.percent<100) state.textContent='Uploading '+(job.percent??0)+'%'
   if (job.assembled && job.state==='queued') state.textContent='Waiting for renderer'
@@ -229,9 +236,11 @@ function showProjects(next) {
   $('identity').title=next.account.email
   $('project').textContent=next.selected.name
   const custom=next.selected.custom
-  const setup=custom && (!next.plan || !next.runners.some(r=>r.target==='device'))
+  const setup=custom && !next.siteCopy && (!next.plan || !next.runners.some(r=>r.target==='device'))
   $('kind').textContent=custom?'Studio project':'Forma sample'
-  $('edit').hidden=$('cover').hidden=$('cloud').hidden=custom
+  $('edit').hidden=$('cover').hidden=custom
+  $('cloud').hidden=custom && !next.siteCopy
+  $('cloud-detail').textContent=next.siteCopy?'Offline copy · '+new Date(next.siteCopy.captured).toLocaleDateString():'Managed browser simulation'
   $('outline').hidden=!custom
   $('custom').hidden=!setup
   form.hidden=setup
@@ -243,16 +252,15 @@ function showProjects(next) {
       'Pair the computer that will run this walkthrough. You’ll approve the site, browser and storage choice in its terminal.'
     $('pair-custom').hidden=!!next.issue
   }
-  if (!workspace || workspace.selected.id!==next.selected.id || workspace.revision!==next.revision) {
+  if (!workspace || workspace.selected.id!==next.selected.id || workspace.revision!==next.revision ||
+      workspace.siteCopy?.sha256!==next.siteCopy?.sha256) {
     $('session-mode').value='fresh'
     $('storage').value='local'
-    for (const radio of form.querySelectorAll('[name=target]')) radio.checked=!custom && radio.value==='managed'
+    for (const radio of form.querySelectorAll('[name=target]')) radio.checked=(!custom || !!next.siteCopy) && radio.value==='managed'
   }
   if (next.plan) {
     $('site').textContent=next.plan.site
     $('session-mode').options[1].disabled=!next.plan.site.startsWith('https://')
-    $('plan').textContent=next.plan.steps+' steps · Revision '+next.revision.slice(0,12)+
-      (next.plan.inputs?' · Includes clicks or inputs that may change live data.':'')
   }
   $('example').textContent=custom?next.scenes.length+(next.scenes.length===1?' scene':' scenes')+' · Version '+next.selected.version:
     'Creates “'+next.selected.example+'” in Forma.'
@@ -389,7 +397,8 @@ form.onsubmit=async event=>{
   const target=form.elements.target.value
   const body={revision:workspace.revision,request:crypto.randomUUID(),target}
   if (target==='device') body.device=selectedDevice()
-  if (workspace.plan) {
+  if (target==='managed' && workspace.siteCopy) body.snapshot=workspace.siteCopy.sha256
+  if (workspace.plan && target==='device') {
     body.profile=$('session-mode').value==='profile'
     body.storage=$('storage').value
   }

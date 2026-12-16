@@ -50,12 +50,27 @@ test('cancelling an offline Forma recording after browser launch removes the con
     const controller=new AbortController()
     const request={port:4175,revision:forma('http://127.0.0.1:4175').id}
     const scenes=[]
+    let renderer
     const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])
     await assert.rejects(container.run(folder,request,signal,scene=>{
       scenes.push(scene)
-      if (scene===1) controller.abort()
+      if (scene===1) renderer=docker('exec',container.id,'node','-e',`
+        const fs=require('node:fs')
+        for(const pid of fs.readdirSync('/proc').filter(name=>/^\\d+$/.test(name))) {
+          try {
+            const args=fs.readFileSync('/proc/'+pid+'/cmdline','utf8').split('\\0')
+            if (args.join(' ').includes('--type=renderer') && !args.join(' ').includes('--no-sandbox')) {
+              const status=fs.readFileSync('/proc/'+pid+'/status','utf8')
+              console.log(status.split('\\n').filter(line=>/^(NSpid|Seccomp_filters):/.test(line)).join('\\n'))
+            }
+          } catch {}
+        }
+      `).finally(()=>controller.abort())
     }),{name:'AbortError'})
     assert.deepEqual(scenes,[0,1])
+    const status=await renderer
+    assert.match(status,/NSpid:\s+\d+\s+\d+/)
+    assert.match(status,/Seccomp_filters:\s+[2-9]/)
     await removed(container.id)
   } finally {
     await container.remove()

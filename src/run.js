@@ -362,7 +362,7 @@ async function take(spec, output, options, log, outcomes) {
     const audio = await prepareNarration(spec);
     const handoff = {};
     const settings = options.window ? { viewport: null } : { viewport: spec.viewport, deviceScaleFactor: 1 };
-    if (options.deviceSite) Object.assign(settings, { serviceWorkers: 'block', acceptDownloads: false });
+    if (options.deviceSite || options.restrictPage) Object.assign(settings, { serviceWorkers: 'block', acceptDownloads: false });
     if (options.profile) {
       const site = new URL(spec.steps[0].url);
       const dir = profilePath(site);
@@ -389,7 +389,8 @@ async function take(spec, output, options, log, outcomes) {
     context.setDefaultTimeout(spec.timeout);
     const color = spec.brand.highlight;
     const page = context.pages()[0] ?? await context.newPage();
-    const checkSite = options.deviceSite && await restrictDocuments(context, page, options.deviceSite);
+    const checkSite = options.deviceSite ? await restrictDocuments(context, page, options.deviceSite)
+      : await options.restrictPage?.(context, page);
     if (options.window) await fitWindow(page, spec.viewport);
     const last = spec.steps.at(-1);
     const control = last.action === 'privateSignIn' ? await prepareCheckpoint(page, last) : undefined;

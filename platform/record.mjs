@@ -7,6 +7,8 @@ import { chromium } from 'playwright'
 import { prepareScript } from '../web/scripted-take.mjs'
 import { recordScript } from '../web/record-script.mjs'
 import { forma } from './forma.mjs'
+import { customRevision } from './custom.mjs'
+import { eligible,verifyCopy,checkSite,replaySite } from './site-copy.mjs'
 import { result } from './render-io.mjs'
 
 // Reconstruct the pinned script, including its original port, entirely on
@@ -14,13 +16,24 @@ import { result } from './render-io.mjs'
 export function sampleFiles({port,name,example,style,revision,kit}) {
   if (!Number.isInteger(port) || port<1024 || port>65535) throw Error('Invalid sample port.')
   const {id,draft,script}=forma('http://127.0.0.1:'+port,name,example,style)
+  checkSite(revision===id)
+  return scriptFiles(draft,script,kit)
+}
+
+function scriptFiles(draft,script,kit) {
   const {brand,...project}=draft
-  if (revision!==id || !!kit!==!!brand) throw Error('Unexpected sample revision.')
+  checkSite(!!kit===!!brand)
   const input=brand?{format:'itsademo.project.v2',project,brand:kit}:project
   const prepared=prepareScript(input)
   if (prepared.project.brand?.name!==brand?.name || prepared.files.at(-1)[1]!==script)
     throw Error('Sample script changed.')
   return prepared.files
+}
+
+export function siteFiles({draft,revision,copy,snapshot,kit}) {
+  const plan=customRevision(draft)
+  checkSite(verifyCopy(copy)===snapshot && plan.id===revision && eligible(copy,plan))
+  return scriptFiles(plan.draft,plan.script,kit)
 }
 
 async function sampleServer(port) {
@@ -46,27 +59,33 @@ async function main() {
   let size=0
   for await (const chunk of process.stdin) {
     size+=chunk.length
-    if (size>12_000_000) throw Error('Sample too large.')
+    if (size>21_000_000) throw Error('Recording request too large.')
     chunks.push(chunk)
   }
   const request=JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  for (const [path,data] of sampleFiles(request)) {
+  const copy=request.copy
+  const files=copy?siteFiles(request):sampleFiles(request)
+  for (const [path,data] of files) {
     await mkdir(dirname(path),{recursive:true})
     await writeFile(path,data,{flag:'wx',mode:0o600})
   }
-  const server=await sampleServer(request.port)
-  let report
+  const server=copy?null:await sampleServer(request.port)
+  let report,blocked=false
   try {
     const timing=await recordScript('start',(_file,manifest)=>{
       const {name,sha256}=manifest.scenario
       report={...manifest,scenario:{name,sha256}}
-    },step=>process.stderr.write(String(step.index)),()=>{
-      // Docker restricts user namespaces. Only the offline, bundled sample
-      // uses Playwright's default launch without Chromium's inner sandbox.
-      return chromium.launch({headless:true})
+    },step=>process.stderr.write(String(step.index)),{
+      launchBrowser:()=>chromium.launch({headless:true,chromiumSandbox:true}),
+      restrictPage:copy?(context,page)=>replaySite(context,page,copy,()=>{
+        blocked=true
+        process.stderr.write('!')
+      }):undefined
     })
     report.sceneTiming=timing
-  } finally {server.close()}
+    if (copy) report.siteCopy={sha256:request.snapshot,captured:copy.captured}
+  } finally {server?.close()}
+  checkSite(!blocked)
   await pipeline(result(report,'.'),process.stdout)
 }
 

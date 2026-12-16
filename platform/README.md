@@ -95,11 +95,36 @@ The API and supervising workers share a trusted development machine. The externa
 
 ### Offline Forma recordings
 
-`npm run dev:docker --prefix platform` enables both `--docker-record` and `--docker-render`. To isolate just the browser, run `npm run build:record --prefix platform` followed by `npm run dev --prefix platform -- --docker-record`. Rebuild the [recorder image](Record.Dockerfile) and restart the preview when the sample or recorder changes. The API resolves `itsademo-record:preview` to an image ID at startup. If Docker recording fails, the job stops without opening a host browser.
+`npm run dev:docker --prefix platform` enables both `--docker-record` and `--docker-render`. To isolate just the browser, run `npm run build:record --prefix platform` followed by `npm run dev --prefix platform -- --docker-record`. Rebuild the [recorder image](Record.Dockerfile) and restart the preview when the sample or recorder changes. The API resolves `itsademo-record:sandbox-v1` to an image ID at startup. If Docker recording fails, the job stops without opening a host browser.
 
 Choose **Cloud runner** on the Forma sample. The host validates the claim and sends only the original port, title, example, presentation options, revision hash and any verified kit to a fresh [recorder](record.mjs). It reconstructs the script and checks the revision before launching Chromium. The page and two Inter fonts load from the container's own loopback interface. Matching the port keeps the script hash identical across the editor, browser and final report. The recording has a two-minute limit. Cancellation removes the container. Inspect leftovers after a crash with `docker ps -a --filter label=app.itsademo.role=record`.
 
-**Use only with the bundled Forma page.** Docker Desktop blocks the user namespaces Chromium needs for its inner sandbox under these limits. This preview relies on the offline container boundary and Playwright's default headless launch. Before allowing external sites, require browser sandbox support and enforce outbound destination restrictions outside the browser. Custom projects still require a paired CLI and approval. The preview remains on this computer.
+Chromium starts with its sandbox enabled. The first build downloads the [Moby default profile](https://github.com/moby/profiles/blob/seccomp/v0.3.0/seccomp/default.json) and checks its SHA-256. The [profile builder](browser-sandbox.mjs) adds the namespace operations used by Chromium and permits its sandbox to chroot inside a new user namespace. The recorder keeps all outer capabilities dropped. See [Playwright’s container guidance](https://playwright.dev/docs/docker). The supervisor checks both local profile files before use. A missing or changed profile stops recording. Rebuild after restoring a clean cache. The Docker test checks the running renderer's nested process namespace and additional seccomp filter on Docker Desktop for Linux containers on Windows x64.
+
+### Approved public page copies
+
+The opt-in pilot records a single offline page from a custom Studio project. Use it for public pages whose interactions work entirely in the browser. Each recording uses a fresh profile and saves its MP4 and report to the workspace. The report includes the copy checksum and capture date. A paired device remains available for live sessions.
+
+1. In Studio, save a project with a public HTTPS starting URL, up to 10 scenes and 100 compiled steps. Turn voice off. Use clicks, assertions, highlights, hovers, pauses and camera moves. Typing and selection require the paired CLI.
+2. On the development host, run `node platform/snapshot.mjs --list` from the repository root. Match the workspace and full revision to the project you reviewed. Confirm the site and each file are public and approved for copying. Only the operator runs this command. No web API can trigger acquisition.
+3. Run the following PowerShell example with your own identifiers and exact canonical URLs. Put the HTML page first. List every required same-origin stylesheet, script, image and WOFF font individually. The operator command makes one HTTPS GET per URL. Omit credentials, query strings and fragments. The importer checks all resolved IPv4 addresses, rejects special ranges, pins one address, verifies TLS and rejects redirects, cookies and compressed responses. The limit is 40 files and 6 MiB combined.
+
+```powershell
+node platform/snapshot.mjs '<workspace-id>' '<revision-hash>' https://demo.example/ https://demo.example/app.js
+```
+
+4. Stop the existing preview when idle. Point the preview at the file printed by the importer. Use an absolute path. One copy can be active per preview.
+
+```powershell
+$env:ITSADEMO_SITE_COPY = 'G:\path\to\site-<hash>.json'
+npm run dev:docker --prefix platform
+```
+
+5. In the matching project, select **Cloud runner** and review the date beside **Offline copy**. Choose **Request recording**. The browser plays only the approved bytes with Docker networking off. Missing files, extra documents, popups, WebSockets and requests outside the copy can stop the job. A failed take publishes no movie. Use a paired device if the page needs a backend or sign-in.
+
+The approval is bound to the workspace, script revision and exact copy. Changing the script hides the cloud option for that revision. To revoke the copy, stop the preview, run `Remove-Item Env:ITSADEMO_SITE_COPY` in that terminal and restart. Remove the corresponding ignored `platform/.local/site-*.json` file when no longer needed. Queued work without its matching copy fails closed. Prior completed recordings stay in the workspace.
+
+Run `node platform/site-check.mjs` after building the recorder to check mobile submission, playback, stale approvals and missing assets with a synthetic page and disposable PostgreSQL database.
 
 ### Record a custom Studio project
 
@@ -113,7 +138,7 @@ Only approve trusted projects and websites. Typed values, selectors and full lin
 
 Document navigation is limited to the approved origin. Redirects, popups and cross-origin frames can stop a take. Device capture blocks service workers following the [Playwright routing guidance](https://playwright.dev/docs/api/class-browsercontext#browser-context-route). Sites can still load external assets and make API calls. This restriction does not isolate network traffic.
 
-**Development use only.** The preview binds to `127.0.0.1`. Both recording paths run locally. The managed simulation only accepts the three-scene Forma template. Each paired device serves one workspace.
+**Development use only.** The preview binds to `127.0.0.1`. Both recording paths run locally. The managed simulation accepts Forma and an explicitly approved offline page copy when configured. Each paired device serves one workspace.
 
 ## Development database
 
@@ -212,7 +237,7 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/render/{id}/source` or `progress` | Fetch an assigned original by `take` or renew the lease and check for cancellation |
 | `/v1/render/{id}/details` or `preview` | Return metadata or stream a temporary MP4 to the waiting author |
 | `/v1/render/{id}/begin`, `part` or `finish` | Upload an export using the recording block protocol. The report must match the pinned chapters, captions and mix |
-| `/v1/jobs` | Submit `revision`, a client-generated `request` UUID, `target` of `managed` or `device` and the selected `device` ID for device jobs |
+| `/v1/jobs` | Submit `revision`, a client-generated `request` UUID, `target` of `managed` or `device` and the selected `device` ID for device jobs. Managed custom projects must supply the approved `snapshot` digest from `/v1/workspace` |
 | `/v1/jobs/{id}/status` or `cancel` | Read a job or request cancellation |
 | `/v1/jobs/{id}/movie` or `report` | Retrieve a completed MP4 or JSON report in the current workspace |
 | `/v1/media/{workspace}/{project}/{id}/movie` or `download` | Session-authenticated GET or HEAD. GET accepts one byte range and returns 206 for a valid range or 416 for an invalid one. The download variant sets an attachment filename. |

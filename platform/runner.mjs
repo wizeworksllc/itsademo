@@ -10,16 +10,19 @@ import { createHash } from 'node:crypto'
 import { runScriptedTake,artwork } from '../web/local-takes.mjs'
 import { forma,presentation } from './forma.mjs'
 import { createRecorder } from './docker-render.mjs'
+import { eligible,verifyCopy } from './site-copy.mjs'
 
-// The managed preview remains limited to the independently rebuilt sample.
-export function accept(job,origin,agent) {
+// An approval comes only from local supervisor configuration, never a job.
+export function accept(job,origin,agent,site) {
   const revision=job.project==='studio'?customRevision(job.draft):
     forma(origin,job.draft?.name,job.draft?.scenes?.[1]?.steps?.[2]?.input,job.draft)
   const {draft,id:hash}=revision
   const scope=agent.previewPool?/^[a-f0-9-]{36}$/.test(job.workspace):job.workspace===agent.workspace
+  const approved=agent.previewPool && site && site.workspace===job.workspace && eligible(site.copy,revision)
+    ?verifyCopy(site.copy):null
   if (job.protocol!==2 || job.kind!=='record' || job.project!==revision.project || !scope ||
-      !/^[a-f0-9-]{36}$/.test(job.id) || (revision.plan && agent.previewPool) ||
-      !recordingOptions(revision.plan,job.target,job.profile,job.storage??null) ||
+      !/^[a-f0-9-]{36}$/.test(job.id) || (revision.plan && agent.previewPool && !job.snapshot) ||
+      !recordingOptions(revision.plan,job.target,job.profile,job.storage??null,job.snapshot,approved) ||
       job.target!==agent.target || job.device!==(agent.target==='device'?agent.id:null) ||
       job.revision!==hash || JSON.stringify(job.draft)!==JSON.stringify(draft))
     throw Error('Unsupported recording request.')
@@ -93,20 +96,21 @@ export function sampleRequest(origin,job,accepted) {
     kit:job.draft.brand?accepted.brand:undefined}
 }
 
-async function runSample(image,request,signal,update,complete) {
+async function runManaged(image,request,signal,update,complete) {
   const dir=await mkdtemp(join(tmpdir(),'itsademo-record-'))
   try {
     const deadline=AbortSignal.any([signal,AbortSignal.timeout(120000)])
     deadline.throwIfAborted()
     const container=await createRecorder(image)
     const report=await container.run(dir,request,deadline,scene=>update('recording',scene))
-    if (report.scenario?.sha256!==request.revision || report.settings?.profile!==false)
-      throw Error('Unexpected sample evidence.')
+    if (report.scenario?.sha256!==request.revision || report.settings?.profile!==false ||
+        report.siteCopy?.sha256!==request.snapshot || report.siteCopy?.captured!==request.copy?.captured)
+      throw Error('Unexpected recording evidence.')
     await complete(report,join(dir,'movie.mp4'))
   } finally {await rm(dir,{recursive:true,force:true})}
 }
 
-export async function listen({origin,token,agent,recorder,log=()=>{},approveTake,
+export async function listen({origin,token,agent,recorder,site,log=()=>{},approveTake,
   folder=join(homedir(),'.itsademo','recordings')},shutdown) {
   async function call(path,body={},lease,headers={},signal=shutdown) {
     const binary=Buffer.isBuffer(body)
@@ -121,7 +125,8 @@ export async function listen({origin,token,agent,recorder,log=()=>{},approveTake
     const path=job.id+'/',controller=new AbortController()
     const progress=(state,scene)=>call(path+'progress',{state,scene},job.lease)
     const custom=job.project==='studio'
-    let state=custom?'awaiting':'preparing',scene,cancelling=false,heartbeat,pending
+    const paired=custom && job.target==='device'
+    let state=paired?'awaiting':'preparing',scene,cancelling=false,heartbeat,pending
     const signal=AbortSignal.any([shutdown,controller.signal])
     function update(phase,step) {
       if (phase==='recording' && state==='preparing') state='recording'
@@ -136,7 +141,7 @@ export async function listen({origin,token,agent,recorder,log=()=>{},approveTake
       }
     }
     try {
-      const draft=accept(job,origin,agent)
+      const draft=accept(job,origin,agent,recorder?site:undefined)
       await beat()
       signal.throwIfAborted()
       let missed=0
@@ -147,7 +152,7 @@ export async function listen({origin,token,agent,recorder,log=()=>{},approveTake
         }).finally(()=>{pending=null})
       }
       heartbeat=setInterval(renew,650)
-      if (custom) {
+      if (paired) {
         const approved=await approveTake?.(job,signal)
         clearInterval(heartbeat)
         await pending
@@ -190,16 +195,20 @@ export async function listen({origin,token,agent,recorder,log=()=>{},approveTake
         log('Recording ready for review.')
       }
       if (recorder) {
-        if (!agent.previewPool) throw Error('Only managed samples can use a recording container.')
-        await runSample(recorder,sampleRequest(origin,job,draft),signal,update,complete)
+        if (!agent.previewPool) throw Error('Expected a managed job.')
+        const request=job.snapshot?{revision:job.revision,draft:job.draft,copy:site.copy,
+          snapshot:job.snapshot,kit:job.draft.brand?draft.brand:undefined}:sampleRequest(origin,job,draft)
+        await runManaged(recorder,request,signal,update,complete)
       } else await runScriptedTake(draft,signal,update,complete,custom?(job.profile?'device-profile':'device'):'start')
-    } catch {
+    } catch (error) {
       clearInterval(heartbeat)
       await pending
       log(cancelling?'Recording cancelled.':'Recording stopped. Check the workspace for its status.')
       if (shutdown.aborted || (controller.signal.aborted && !cancelling)) return
       // If a cancellation raced the upload, acknowledge it after work stops.
-      const result=await progress(cancelling?'cancelled':'failed').catch(()=>null)
+      const blocked=!cancelling && job.snapshot && error.code==='SITE_BLOCKED'
+      const result=await (blocked?call(path+'progress',{state:'failed',blocked:true},job.lease)
+        :progress(cancelling?'cancelled':'failed')).catch(()=>null)
       if (result?.state==='cancelling') await progress('cancelled').catch(()=>{})
     } finally {clearInterval(heartbeat)}
   }

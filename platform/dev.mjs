@@ -19,6 +19,7 @@ import { mediaStore } from './media.mjs'
 import { brandService } from './brands.mjs'
 import { prepare } from '../web/local-takes.mjs'
 import { renderImage,recordImage } from './docker-render.mjs'
+import { eligible,verifyCopy } from './site-copy.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
@@ -62,11 +63,15 @@ async function read(req,binary,bodyLimit=4096) {
   return bytes
 }
 
-export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,dockerRender=false,dockerRecord=false,authOptions,storage={},database}={}) {
+export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
+  dockerRender=false,dockerRecord=false,site,authOptions,storage={},database}={}) {
   if (renderToken!==undefined && !/^[a-f0-9]{64}$/.test(renderToken)) throw Error('Expected a 32-byte hex render credential.')
   if (renderToken && dockerRender) throw Error('For an external renderer, select Docker on the worker itself.')
   const image=dockerRender?await renderImage():undefined
   const recorder=dockerRecord?await recordImage():undefined
+  if (site && (!recorder || !workers || !/^[a-f0-9-]{36}$/.test(site.workspace)))
+    throw Error('An approved site copy requires a workspace and Docker recording.')
+  const snapshot=site?verifyCopy(site.copy):null
   const agents=[{id:recorder?'managed-docker-1':'managed-1',target:'managed',previewPool:true}]
   await mkdir(folder,{recursive:true})
   const media=await mediaStore(folder,storage)
@@ -258,22 +263,24 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       if (path==='/v1/projects/open') return reply({workspace:active.name,version:selected.version,
         recordable:!!revision,custom:selected.custom,draft:scope.draft})
       if (path==='/v1/projects/version') return reply({version:selected.version})
+      const approved=site?.workspace===user.workspace && eligible(site.copy,revision)?snapshot:null
       if (path==='/v1/workspace') {
         const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
         runners.push(...await links.list(user.workspace))
         return reply({account,spaces,projects,active,selected,revision:revision?.id??null,
+          siteCopy:approved?{sha256:approved,captured:site.copy.captured}:null,
           brand:scope.draft.brand?.name,plan:revision?.plan,issue:scope.issue,scenes:scope.draft.scenes.map(s=>s.name),
           runners,jobs:await jobs.list(user.workspace,user.project)})
       }
       if (path==='/v1/jobs') {
         requireThat(revision,409,scope.issue??'Finish the draft in Studio first.')
-        requireThat(Object.keys(body).every(k=>['target','device','revision','request','profile','storage'].includes(k)))
-        requireThat(recordingOptions(revision.plan,body.target,body.profile,body.storage??null),400,
+        requireThat(Object.keys(body).every(k=>['target','device','revision','request','profile','storage','snapshot'].includes(k)))
+        requireThat(recordingOptions(revision.plan,body.target,body.profile,body.storage??null,body.snapshot,approved),400,
           'Select a paired device, browser and storage destination for a custom recording.')
         requireThat(body.revision===revision.id,409,'This project changed. Review the new version first.')
         try {await validate(revision,user.workspace)} catch {requireThat(false,422,'The CLI could not validate this draft. Check the steps and brand in Studio.')}
         await jobs.publish(user.workspace,revision)
-        return reply(await jobs.submit(user,body,revision.plan),202)
+        return reply(await jobs.submit(user,body,revision.plan,approved),202)
       }
       const route=/^\/v1\/jobs\/([a-f0-9-]{36})\/(status|cancel|movie|report)$/.exec(path)
       requireThat(route,404)
@@ -331,16 +338,18 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
         delete env[key]
       const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[],env})
       children.push(child)
-      child.send({origin,token:key,agent,recorder})
+      child.send({origin,token:key,agent,recorder,site})
     }
     return {origin,close}
   } catch (error) {await close();throw error}
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {
+  const sitePath=process.env.ITSADEMO_SITE_COPY
+  const site=sitePath?JSON.parse(await readFile(sitePath,'utf8')):undefined
   const app=await start({authOptions:providers(process.env),storage:{ITSADEMO_MEDIA_BACKEND:'azurite',...process.env},
     database:await databaseConfig(process.env),renderToken:process.env.ITSADEMO_RENDER_TOKEN,
-    dockerRender:process.argv.includes('--docker-render'),dockerRecord:process.argv.includes('--docker-record')})
+    dockerRender:process.argv.includes('--docker-render'),dockerRecord:process.argv.includes('--docker-record'),site})
   console.log('ItsaDemo! runner preview   '+app.origin)
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,app.close)
 }

@@ -29,7 +29,9 @@ export function customRevision(input) {
   return {id,project:'studio',draft,script,plan}
 }
 
-export function recordingOptions(plan,target,profile,storage) {
+export function recordingOptions(plan,target,profile,storage,snapshot=null,approved=null) {
+  if (snapshot!==null) return !!plan && typeof snapshot==='string' && snapshot===approved &&
+    /^[a-f0-9]{64}$/.test(snapshot) && target==='managed' && (profile===undefined || profile===false) && storage===null
   if (!plan) return (profile===undefined || profile===false) && storage===null
   return target==='device' && typeof profile==='boolean' && (!profile || plan.site.startsWith('https://')) &&
     ['workspace','local'].includes(storage)
