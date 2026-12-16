@@ -14,7 +14,7 @@ Open the [offline player](../recordings/review/index.html) for exact chapter jum
 | TikTok | [02](../recordings/review/02-TikTok.mp4) · 2:06 | Picker still, creator, settings, private publication and draft receipts | Sign-in, consent, both phone shots and provider-backed list or link evidence |
 | Google | [03](../recordings/review/03-Google.mp4) · 2:13 | Web sign-in return, provider warning, YouTube consent, channel, upload and public reply | Separate web-client consent, populated metrics, Business Profile and GA4 |
 | Threads (Meta basket) | [05](../recordings/review/05-Threads.mp4) · 2:42 | Reconnect and short consent, all 6 Threads permissions: profile, publish, receipt, keyword search, replies, hide, insights, public reply | Full Threads permission list (returning-user screen only) |
-| Meta | [04](../recordings/review/04-Meta-with-consent.mp4) · 4:30 | Facebook consent, Page and Instagram choice, access list, both channels healthy, publishing, public replies and reports | Ads and live webhook evidence (messaging dropped by the user) |
+| Meta | [04](../recordings/review/04-Meta-with-consent.mp4) · 4:30 | Facebook consent, Page and Instagram choice, access list, both channels healthy, publishing, public replies and reports | Messaging, ads and live webhook evidence |
 
 ## LinkedIn
 
@@ -60,7 +60,7 @@ A manual Analytics refresh cleared YouTube from the degraded list. A custom peri
   - 6 Threads permissions: `threads_basic`, `threads_content_publish`, `threads_read_replies`, `threads_manage_replies`, `threads_manage_insights` and `threads_keyword_search` (`packages/providers/src/threads/client.ts`).
   - `public_profile`, added by Facebook Login.
   - The **Marketing API Access Tier** feature.
-- **Rechecked December 15, 9:25 PM (read-only, not submitted):** still the same 24 items. Footage now exists for the 6 Threads items (`05-Threads.mp4`), `public_profile`, `pages_show_list` and `business_management` (consent take), and publishing, comments, replies and reports (`04-Meta.mp4`). No footage: `pages_messaging`, `instagram_manage_messages` (dropped by the user), `ads_read`, `ads_management`, Marketing API Access Tier (no ad account) and live webhook proof for `pages_manage_metadata`. Removing an item needs the user's decision; RocketEase's Meta `SCOPES` would then need the same change.
+- **Rechecked December 15, 9:25 PM (read-only, not submitted):** still the same 24 items. Footage now exists for the 6 Threads items (`05-Threads.mp4`), `public_profile`, `pages_show_list` and `business_management` (consent take), and publishing, comments, replies and reports (`04-Meta.mp4`). No footage: `pages_messaging`, `instagram_manage_messages`, `ads_read`, `ads_management`, Marketing API Access Tier (no ad account) and live webhook proof for `pages_manage_metadata`. Removing an item needs the user's decision; RocketEase's Meta `SCOPES` would then need the same change.
 - Meta wants a recording for every item. The current Meta draft covers none of the 6 Threads permissions. No Threads footage exists yet. The checklist must also explain `public_profile` and the Marketing API Access Tier. No DMs were sent and no ad spend was made. A separate reviewer login, test conversations, ad account and paid confirmation require further coordination.
 
 ## Threads
@@ -80,7 +80,7 @@ The user approved one public test post on @wize.works and one RocketEase reply t
 ### Meta consent take
 
 - **December 15, 9:09 PM, worked:** supervised take `parts/meta-supervised-1797397659228.mp4` (86 s, kept whole as `parts/meta-consent.mp4`). The user clicked Reconnect on the Facebook Page. Facebook showed "Continue as", Edit settings, the Pages choice (all current and future Pages), the Businesses choice, the Instagram choice and "Review RocketEase's access request", then RocketEase's "Choose accounts for WizeLens". **The user narrowed the Instagram choice to @wize.works only**; stumbleable, helpninja.ai and syntaxstyles are no longer granted to the RocketEase app. Afterwards WizeLens still had the same 7 accounts, all Healthy, with unchanged channel IDs; no Page was added.
-- `04-Meta-with-consent.mp4` (4:30) is the consent take followed by the old `04-Meta.mp4`, which keeps its own file. Still missing for Meta: ads and live webhook evidence. **Messaging dropped (user decision, December 15, 9:20 PM):** no private message take. The user prefers public interactions (comments and replies) on screen. No message was sent. If the Meta basket still requests `pages_messaging` or Instagram messaging, Meta will expect footage for them.
+- `04-Meta-with-consent.mp4` (4:30) is the consent take followed by the old `04-Meta.mp4`, which keeps its own file. Still missing for Meta: ads and live webhook evidence. Messaging is back on (9:30 PM): an earlier note dropped it after a misread. **Standing approval from the user (December 15):** test posts, replies, comments and messages on the WizeWorks test profiles need no per-action ask; live testing is a feature. No ad spend. The user still accepts legal terms and submits review forms. Ad account "WizeWorks Ads" (WizeWork LLC portfolio, America/Los_Angeles, USD, no payment method) was prepared; the user ticks the terms and creates it.
 
 ## Live operation safeguards
 
