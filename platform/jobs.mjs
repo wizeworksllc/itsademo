@@ -148,6 +148,13 @@ export function queue(db,now=Date.now,media) {
         WHERE workspace=$2 AND id=$3 AND project_id=$4 AND (state='queued' OR lease IS NOT NULL)`,[now(),user.workspace,id,user.project])
       return get(user.workspace,id)
     },
+    async interrupt(agent,{id,workspace,lease}) {
+      requireThat(agent.previewPool && !agent.render && agent.target==='managed',403)
+      return row(db,`UPDATE jobs SET state='interrupted',updated=$1,lease=NULL,expires=NULL
+        WHERE id=$2 AND workspace=$3 AND runner=$4 AND lease=$5 AND target='managed'
+          AND assembly IS NULL RETURNING id,controller IS NOT NULL AS interactive`,
+        now(),id,workspace,agent.id,lease)
+    },
     async claim(agent) {
       await expire()
       return transaction(db,async client=>{

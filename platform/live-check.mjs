@@ -1,11 +1,11 @@
 // Opt-in integration tests against HTTPBin or the public Sauce Labs training store.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
-import { mkdir,mkdtemp,readFile,writeFile } from 'node:fs/promises'
+import { execFileSync,fork } from 'node:child_process'
+import { access,mkdir,mkdtemp,readFile,writeFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { start } from './dev.mjs'
-import { cacheConfig } from './session-cache.mjs'
+import { cacheConfig,openCache } from './session-cache.mjs'
 import { fixture } from './fixtures.mjs'
 import { readEditable } from '../web/public/model.mjs'
 import { sha } from './jobs.mjs'
@@ -18,8 +18,75 @@ const isolated=await fixture(),messages=[],errors=[]
 const store=process.argv.includes('--store')
 const shared=process.argv.includes('--shared')
 const connections=shared || process.argv.includes('--connections')
-const interactive=store || connections || process.argv.includes('--private')
-let server,peer,browser
+const recovery=process.argv.includes('--recovery')
+const interactive=store || connections || recovery || process.argv.includes('--private')
+let server,peer,browser,probe
+
+// Capture only the disposable children created by this test server.
+const workers=[]
+function launchRecorder(...args) {
+  const child=fork(...args),send=child.send.bind(child)
+  child.send=(config,callback)=>{
+    const {owner,scratch,token}=config
+    workers.push({child,owner,scratch,token})
+    return send(config,callback)
+  }
+  return child
+}
+
+async function interruptTakes(phone,home,post,headers,origin) {
+  for (const preview of [true,false]) {
+    await phone.setChecked('#private-start',preview)
+    await phone.click('#record')
+    await phone.waitForSelector(preview?'#private-screen:visible':'article:first-child[data-state=recording]')
+    const before=(await home()).jobs[0],worker=workers.at(-1)
+    assert.equal(before.state,preview?'preparing':'recording')
+    const previewTTL=()=>probe.run(client=>client.pTTL(probe.name('preview',before.id)))
+    if (preview && probe) assert.ok(await previewTTL()>0)
+    const containers=()=>execFileSync('docker',['ps','--all','--quiet','--filter',
+      'label=app.itsademo.worker='+worker.owner],{windowsHide:true,encoding:'utf8'}).trim()
+    assert.ok(containers())
+    assert.ok(worker.child.kill('SIGKILL'))
+    await phone.waitForSelector('article:first-child[data-state=interrupted]',{timeout:11000})
+    await phone.waitForSelector('#private-panel',{state:'hidden'})
+    assert.equal(await phone.evaluate(()=>document.querySelector('#private-screen').width),0)
+    await phone.waitForSelector('#record:enabled',{timeout:20000})
+    const current=await home()
+    assert.equal(current.jobs.length,preview?1:2)
+    assert.equal(current.jobs[0].id,before.id)
+    assert.equal(current.jobs[0].state,'interrupted')
+    assert.ok(!current.jobs[0].checksum)
+    assert.ok(workers.at(-1).token!==worker.token)
+    assert.equal(containers(),'')
+    if (preview && probe) {
+      assert.equal(await previewTTL(),-2)
+      console.log('Verified removal of the encrypted Redis preview after worker exit.')
+    }
+    await assert.rejects(access(worker.scratch),{code:'ENOENT'})
+    const rejected=await fetch(origin+'/v1/runner/claim',{method:'POST',headers:{
+      Authorization:'Bearer '+worker.token,'Content-Type':'application/json'},body:'{}'})
+    assert.equal(rejected.status,403)
+    for (const file of ['movie','report'])
+      assert.equal((await post('/v1/jobs/'+before.id+'/'+file,{},headers)).status(),404)
+    if (!preview) {
+      assert.ok(Number.isInteger(current.jobs[0].scene))
+      await phone.reload()
+      await phone.waitForSelector('article:first-child .interruption b')
+      const note=phone.locator('article:first-child .interruption')
+      assert.match(await note.innerText(),/Check the app for changes/)
+      assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      await note.scrollIntoViewIfNeeded()
+      await phone.screenshot({path:folder+'/interrupted.png'})
+      await note.locator('a').click()
+      await phone.waitForSelector('#record:visible')
+      assert.equal(new URL(phone.url()).pathname,'/studio')
+      assert.equal((await home()).jobs.length,2)
+      await phone.goto(origin)
+      await phone.waitForSelector('#record:enabled')
+    }
+    console.log(preview?'Private preview':'Active take','interrupted, cleaned up and replaced without replay.')
+  }
+}
 
 async function storeLogin(phone) {
   // Use the public sample values displayed by the demo itself. Never accept
@@ -82,7 +149,8 @@ async function storeLogin(phone) {
 
 async function run() {
   const options={database:isolated.config,port:0,folder,renderWorkers:0,dockerRecord:true,
-    sessionCache:shared?await cacheConfig({},true):undefined,
+    launchRecorder:recovery?launchRecorder:undefined,
+    sessionCache:shared || (recovery && process.argv.includes('--local-cache'))?await cacheConfig({},true):undefined,
     publicSites:true,projectResources:connections,liveMicrosoft:interactive,authOptions:{send:async msg=>messages.push(msg)}}
   server=await start(options)
   const {origin}=server
@@ -129,6 +197,10 @@ async function run() {
   assert.equal(await phone.isVisible('#storage'),false)
   assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await phone.screenshot({path:folder+'/phone.png',fullPage:true})
+  if (recovery) {
+    if (options.sessionCache) probe=await openCache(options.sessionCache)
+    await interruptTakes(phone,home,post,headers,origin)
+  }
   if (connections) {
     const guide=await context.newPage()
     await guide.goto(origin+await phone.getAttribute('#connection-links a','href'))
@@ -295,6 +367,12 @@ async function run() {
   }
   await writeFile(folder+'/report.json',JSON.stringify(report,null,2))
   await review.click('#review .close')
+  if (recovery) {
+    assert.deepEqual((await home()).jobs.map(job=>job.state),['completed','interrupted','interrupted'])
+    assert.deepEqual(errors,[])
+    console.log('A new user-started take completed, played back and matched its MP4 checksum.')
+    return
+  }
   if (connections) {
     assert.equal(report.live.blockedResources,0)
     await review.click('#connections')
@@ -409,6 +487,7 @@ async function run() {
 try {
   await run()
 } finally {
+  probe?.close()
   await browser?.close()
   await peer?.close()
   await server?.close()

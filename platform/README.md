@@ -375,7 +375,7 @@ queued → awaiting → preparing → recording → rendering → uploading → 
 queued → cancelled
 active → cancelling → cancelled
 active → failed
-active or cancelling → interrupted on lease expiry
+active or cancelling → interrupted on recording worker exit or lease expiry
 ```
 
 A fast job can skip progress notifications. State and scene numbers never move backward. A cancellation during upload prevents publication of either file. If a cancellation is never acknowledged, the result becomes interrupted. The 15-second lease expires on the next queue operation. A missing heartbeat cannot trigger another recording. Inspect any side effects before deliberately starting a new take.
@@ -383,6 +383,16 @@ A fast job can skip progress notifications. State and scene numbers never move b
 The author, workspace and request UUID identify a single submission. Retrying those values returns the same job. Reusing the request for a different destination or revision fails. Claiming a job pins an exact runner until completion or interruption. New requests require an online device. Already queued jobs wait if that device goes offline. Neither runner class falls back to the other.
 
 The API checks report shape, expected script and step identities, successful steps, MP4 signature, file size, duration metadata and SHA-256. It checks the lease again at commit. These checks detect mismatched files. They do not establish that an untrusted runner recorded a genuine business outcome.
+
+### Recording worker recovery
+
+If the local recording process exits, its [supervisor](recording-supervisor.mjs) retires the credential, interrupts only the matching workspace, job, worker and lease, and clears its private preview and temporary connection list. In Docker mode each process gets a fresh scratch directory and a unique `app.itsademo.worker` label. The supervisor attempts cleanup for that process only. Replacement starts after one second, with exponential backoff up to 30 seconds for repeated short-lived failures. An intentional shutdown stops replacement.
+
+The next worker can run queued work. It never reopens an interrupted take or restores a private session. The dashboard shows the last reported scene if known. Only the matching script revision supplies a scene name. The author can inspect the current draft in Studio before deciding whether to record again. Check for real actions that may have completed, even if the last scene was never reported.
+
+If the entire API or host goes down, another queue operation marks the take interrupted after the 15-second lease expires. The local supervisor cannot clean up an unavailable host. Inspect orphaned containers and scratch storage there, and configure host-level cleanup before deploying.
+
+Run `npm run test:live:recovery --prefix platform` with the recording image and local PostgreSQL ready. The phone-sized HTTPBin test stops its own disposable worker in private preview and again during capture. It verifies credential rotation, container and scratch cleanup, no partial downloads, the Studio link, and playback and checksum of a new explicitly requested take. With the optional Redis service running, use `node platform/live-check.mjs --recovery --local-cache` to verify deletion of the shared preview on interruption.
 
 ## Checks
 

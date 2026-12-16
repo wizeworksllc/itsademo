@@ -99,12 +99,12 @@ export function sampleRequest(origin,job,accepted) {
     kit:job.draft.brand?accepted.brand:undefined}
 }
 
-async function runManaged(image,request,signal,update,complete,control) {
-  const dir=await mkdtemp(join(tmpdir(),'itsademo-record-'))
+async function runManaged(image,request,signal,update,complete,control,owner,scratch) {
+  const dir=await mkdtemp(join(scratch??tmpdir(),'itsademo-record-'))
   try {
     const deadline=AbortSignal.any([signal,AbortSignal.timeout(request.controller?310000:120000)])
     deadline.throwIfAborted()
-    const container=await createRecorder(image)
+    const container=await createRecorder(image,owner)
     const report=await container.run(dir,request,deadline,scene=>update('recording',scene),request.live,control)
     if (report.scenario?.sha256!==request.revision || report.settings?.profile!==false ||
         report.siteCopy?.sha256!==request.snapshot || report.siteCopy?.captured!==request.copy?.captured ||
@@ -115,7 +115,7 @@ async function runManaged(image,request,signal,update,complete,control) {
 }
 
 export async function listen({origin,token,agent,recorder,site,policies,publicSites=false,liveMicrosoft=false,projectResources=false,log=()=>{},approveTake,
-  folder=join(homedir(),'.itsademo','recordings')},shutdown) {
+  owner,scratch,folder=join(homedir(),'.itsademo','recordings')},shutdown) {
   async function call(path,body={},lease,headers={},signal=shutdown) {
     const binary=Buffer.isBuffer(body)
     const timeout=path.endsWith('/finish')?300000:binary?45000:5000
@@ -225,7 +225,7 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
           await call(path+'suggestions',{sites:packet.suggestions},job.lease,{},signal).catch(()=>{})
           return {}
         }:undefined
-        await runManaged(recorder,request,signal,update,complete,control)
+        await runManaged(recorder,request,signal,update,complete,control,owner,scratch)
       } else await runScriptedTake(draft,signal,update,complete,custom?(job.profile?'device-profile':'device'):'start')
     } catch (error) {
       clearInterval(heartbeat)
@@ -254,5 +254,6 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
 if (process.send && process.argv[1]===fileURLToPath(import.meta.url)) {
   const stop=new AbortController()
   process.once('disconnect',()=>stop.abort())
-  process.once('message',config=>listen(config,stop.signal).catch(()=>{process.exitCode=1}))
+  process.once('message',config=>listen(config,stop.signal).catch(()=>{process.exitCode=1})
+    .finally(()=>{if (process.connected) process.disconnect()}))
 }

@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { superviseRecorder } from './recording-supervisor.mjs'
 import { join } from 'node:path'
 import { mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -193,6 +195,49 @@ test('queued jobs survive restart, abandoned work is interrupted once and never 
   assert.equal(await jobs.claim(machine),null)
   assert.equal((await jobs.submit(user,body)).state,'interrupted')
   await assert.rejects(jobs.progress(machine,job.id,lease,{state:'uploading'}),{status:409})
+})
+
+test('closing the managed supervisor retires its credential and stops replacement',async()=>{
+  let config,started=0
+  const child=new EventEmitter()
+  child.connected=true
+  child.send=(message,callback)=>{config=message;callback()}
+  child.disconnect=()=>{child.connected=false;queueMicrotask(()=>child.emit('exit',0))}
+  const supervisor=superviseRecorder({},assert.fail,()=>{started++;return child})
+  const agent=supervisor.authenticate(config.token)
+  assert.ok(agent)
+  agent.lastSeen=Date.now()
+  assert.equal(supervisor.status().online,true)
+  const closing=supervisor.close()
+  assert.equal(supervisor.authenticate(config.token),undefined)
+  await closing
+  assert.equal(supervisor.status().online,false)
+  assert.equal(started,1)
+})
+
+test('a stopped recording worker can interrupt only its own current lease and never replay it',async t=>{
+  const jobs=await setup(t)
+  const runner={...agent,previewPool:true}
+  const first=request(),second=request()
+  const job=await jobs.submit(user,first)
+  const waiting=await jobs.submit(user,second)
+  const claim=await jobs.claim(runner)
+  await jobs.progress(runner,claim.id,claim.lease,{state:'recording',scene:1})
+  await assert.rejects(jobs.interrupt(machine,claim),{status:403})
+  await assert.rejects(jobs.interrupt({...runner,render:true},claim),{status:403})
+  for (const changed of [{workspace:'b'},{lease:randomUUID()},{id:waiting.id}])
+    assert.equal(await jobs.interrupt(runner,{...claim,...changed}),undefined)
+  assert.equal(await jobs.interrupt({...runner,id:'another'},claim),undefined)
+  assert.equal((await jobs.get('a',job.id)).state,'recording')
+  assert.equal((await jobs.interrupt(runner,claim)).id,job.id)
+  const stopped=await jobs.submit(user,first)
+  assert.equal(stopped.state,'interrupted')
+  assert.equal(stopped.scene,1)
+  await assert.rejects(jobs.progress(runner,job.id,claim.lease,{state:'uploading'}),{status:409})
+  const next=await jobs.claim(runner)
+  assert.equal(next.id,waiting.id)
+  assert.equal(await jobs.interrupt(runner,claim),undefined)
+  assert.equal((await jobs.get('a',waiting.id)).state,'preparing')
 })
 
 async function artifact(jobs,workspace,id,type) {

@@ -24,6 +24,7 @@ import { sitePolicies,livePolicy,jobPolicy,microsoftPolicy,projectPolicies } fro
 import { controlRelay } from './control-relay.mjs'
 import { connectionHints } from './connection-hints.mjs'
 import { cacheConfig,openCache } from './session-cache.mjs'
+import { superviseRecorder } from './recording-supervisor.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
@@ -72,7 +73,7 @@ async function read(req,binary,bodyLimit=4096) {
 
 export async function start({port=4175,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
   dockerRender=false,dockerRecord=false,site,liveSites,publicSites=false,liveMicrosoft=false,
-  projectResources=false,authOptions,storage={},database,sessionCache}={}) {
+  projectResources=false,authOptions,storage={},database,sessionCache,launchRecorder}={}) {
   if (projectResources && !publicSites) throw Error('Project connections require public live recording.')
   if (renderToken!==undefined && !/^[a-f0-9]{64}$/.test(renderToken)) throw Error('Expected a 32-byte hex render credential.')
   if (renderToken && dockerRender) throw Error('For an external renderer, select Docker on the worker itself.')
@@ -83,7 +84,6 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
   const snapshot=site?verifyCopy(site.copy):null
   const policies=sitePolicies(liveSites)
   if ((publicSites || policies.length) && (!recorder || !workers)) throw Error('Live sites require Docker recording.')
-  const agents=[{id:recorder?'managed-docker-1':'managed-1',target:'managed',previewPool:true}]
   await mkdir(folder,{recursive:true})
   const media=await mediaStore(folder,storage)
   if (!database) throw Error('A PostgreSQL database is required.')
@@ -110,8 +110,12 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
     })
     child.send({origin,token:key,image})
   }
-  const credentials=new Map(agents.map(agent=>[token(),{...agent,lastSeen:0}]))
-  const children=[]
+  let supervisor
+  async function interrupt(agent,claim) {
+    const stopped=await jobs.interrupt(agent,claim)
+    if (!stopped) return
+    await Promise.all([hints.drop(stopped.id),stopped.interactive && controls.drop(stopped.id)])
+  }
   let origin,identity,library,cleanupTimer,cleaning
   async function validate(revision,workspace) {
     const temp=await mkdtemp(join(folder,'validate-'))
@@ -209,11 +213,20 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       }
       if (path.startsWith('/v1/runner/')) {
         requireThat(!req.headers.origin && !req.headers.cookie,403)
-        const agent=credentials.get(auth)??await links.authenticate(auth,path==='/v1/runner/claim' || path.endsWith('/progress'))
+        const agent=supervisor?.authenticate(auth)??await links.authenticate(auth,path==='/v1/runner/claim' || path.endsWith('/progress'))
         agent.lastSeen=Date.now()
         if (path==='/v1/runner/claim') {
           await read(req,false)
           const claimed=await jobs.claim(agent)
+          if (claimed && agent.previewPool) {
+            const {id,workspace,lease}=claimed
+            agent.claim={id,workspace,lease}
+            // The child can exit while PostgreSQL is committing its claim.
+            if (agent.retired) {
+              await interrupt(agent,agent.claim)
+              return reply(null)
+            }
+          }
           if (claimed) agent.workspace=claimed.workspace
           if (claimed?.draft.brand) {
             try {claimed.kit=await brands.get(claimed.workspace,claimed.draft.brand.id)}
@@ -314,7 +327,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
         return reply(result)
       }
       if (path==='/v1/workspace') {
-        const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
+        const runners=[supervisor?.status()??{id:'managed-1',target:'managed',online:false}]
         runners.push(...await links.list(user.workspace))
         const recent=await jobs.list(user.workspace,user.project)
         const lists=await suggestions(recent)
@@ -374,7 +387,7 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
       if (child.connected) child.disconnect()
       return ended
     })
-    for (const child of children) if (child.connected) child.disconnect()
+    if (supervisor) stopping.push(supervisor.close())
     await new Promise(resolve=>server.close(resolve))
     await Promise.allSettled(stopping)
     await cleaning
@@ -403,17 +416,8 @@ export async function start({port=4175,folder=local,workers=true,renderWorkers=w
     library=workspaces(db,origin,brands)
     if (renderToken) renderer('render-external',renderToken)
     else for (let i=0;i<renderWorkers;i++) renderer((image?'render-docker-':'render-')+(i+1),token())
-    if (workers) for (const [key,agent] of credentials) {
-      const env=recorder?Object.fromEntries(Object.entries(process.env).filter(([name])=>
-        /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE)$/i.test(name))):{...process.env}
-      for (const key of Object.keys(env))
-        if (/^(AZURE_|ITSADEMO_RENDER_|ITSADEMO_MEDIA_|ITSADEMO_CACHE_|IDENTITY_|MSI_|ITSADEMO_DATABASE_|DATABASE_URL|PG)/i.test(key)) delete env[key]
-      for (const key of ['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','RESEND_API_KEY','ITSADEMO_MAIL_FROM','BETTER_AUTH_SECRET'])
-        delete env[key]
-      const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[],env})
-      children.push(child)
-      child.send({origin,token:key,agent,recorder,site,policies,publicSites,liveMicrosoft,projectResources})
-    }
+    if (workers) supervisor=superviseRecorder({origin,recorder,site,policies,publicSites,
+      liveMicrosoft,projectResources},interrupt,launchRecorder)
     return {origin,close}
   } catch (error) {await close();throw error}
 }

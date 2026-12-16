@@ -22,6 +22,7 @@
     "test:connections": "cd .. && node platform/live-check.mjs --connections",
     "test:cache": "node --test cache.test.mjs",
     "test:live:shared": "cd .. && node platform/live-check.mjs --shared",
+    "test:live:recovery": "cd .. && node platform/live-check.mjs --recovery",
     "test:private": "cd .. && node platform/private-check.mjs && node platform/private-check.mjs --redirect && node platform/private-check.mjs --popup && node platform/private-check.mjs --client-route",
     "test:live:private": "cd .. && node platform/live-check.mjs --private",
     "test:live:store": "cd .. && node platform/live-check.mjs --store",

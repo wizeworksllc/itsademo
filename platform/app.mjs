@@ -95,6 +95,7 @@ function enable() {
       'Approve this take in the CLI within two minutes. '+($('storage').value==='local'?
         'Only job status returns to the workspace.':'Anyone with workspace access can review the recording.')
   }
+  if (target==='managed' && !available) $('destination').textContent='The cloud runner is offline. This page will update when it’s ready.'
   $('record').disabled=busy || !available || !workspace.revision || (workspace.selected.custom && !device && !managedCustom) ||
     workspace.jobs.some(j=>!j.assembled && j.target===target && (!device || j.device===device) && !finished.includes(j.state))
   $('resource-inspect').disabled=!live || $('record').disabled
@@ -203,6 +204,25 @@ function row(job) {
   if (job.assembled && job.state==='interrupted') title.append(el('small','Open Assemble to create a new export.'))
   state.className=job.state
   article.append(title,state)
+  if (job.state==='interrupted' && job.target==='managed' && !job.assembled) {
+    const current=workspace.revision===job.revision
+    const note=el('div','')
+    note.className='interruption'
+    if (Number.isInteger(job.scene)) {
+      const label=current && workspace.scenes[job.scene]
+      note.append(el('b','Last reported scene '+(job.scene+1)+(label?' · '+label:'')))
+    }
+    note.append(el('p',job.live?
+      'No video was saved. Some actions may have finished. Check the app for changes before recording again.':
+      'No video was saved. Start a new recording when the cloud runner is online.'))
+    if (job.interactive) note.append(el('p','Open a new private browser if you need to sign in again.'))
+    if (workspace.selected.custom) {
+      const link=el('a',current?'Review steps in Studio':'Open current draft in Studio')
+      link.href='/studio#'+space+'/'+project
+      note.append(link)
+    }
+    article.append(note)
+  }
   const path='jobs/'+job.id+'/'
   const ready=job.state==='completed'
   if (ready || !finished.includes(job.state)) {
@@ -330,7 +350,7 @@ async function refresh() {
       $('scenes').replaceChildren(...next.scenes.map(s=>el('li',s || 'Untitled scene')))
     workspace=next
     renderRunners(next.runners)
-    const key=next.jobs.map(j=>[j.id,j.state,j.scene,j.percent,j.blockedSites].join('/')).join(',')
+    const key=next.revision+'|'+next.jobs.map(j=>[j.id,j.state,j.scene,j.percent,j.blockedSites].join('/')).join(',')
     if (key!==previous) {
       $('empty').hidden=!!next.jobs.length
       $('list').replaceChildren(...next.jobs.map(row))
