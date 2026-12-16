@@ -169,10 +169,11 @@ async function run(job,dir,files,entry,upload) {
 }
 
 // A runner can use Studio's existing worker without sharing its take database.
-// This adapter always uses a fresh browser and a private temporary directory.
-export async function runScriptedTake(draft,signal,onProgress,onComplete) {
-  const {files}=prepare(draft,'start')
-  const job={state:{phase:'starting',mode:'start'}}
+// A dedicated site profile requires explicit approval on the paired device.
+export async function runScriptedTake(draft,signal,onProgress,onComplete,mode='start') {
+  if (!['start','device','device-profile'].includes(mode)) throw Error('Unknown runner mode.')
+  const {files}=prepare(draft,mode)
+  const job={state:{phase:'starting',mode}}
   const cancel=()=>{job.cancelled=true;stop(job.child)}
   await mkdir(root,{recursive:true})
   const dir=await mkdtemp(join(root,'runner-'))

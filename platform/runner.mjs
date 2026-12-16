@@ -1,16 +1,24 @@
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { open } from 'node:fs/promises'
+import { open,copyFile,mkdir,mkdtemp,writeFile,rm } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { hashFile } from '../src/evidence.js'
+import { matchesTake } from '../web/public/evidence.mjs'
+import { customRevision,recordingOptions,stepsComplete } from './custom.mjs'
 import { createHash } from 'node:crypto'
 import { runScriptedTake } from '../web/local-takes.mjs'
 import { forma } from './forma.mjs'
 
-// The local preview only accepts the exact, built-in Forma revision. A real
-// managed runner requires isolated execution and a separate network policy.
+// The managed preview remains limited to the independently rebuilt sample.
 export function accept(job,origin,agent) {
-  const {draft,id:hash}=forma(origin,job.draft?.name,job.draft?.scenes?.[1]?.steps?.[2]?.input)
+  const revision=job.project==='studio'?customRevision(job.draft):
+    forma(origin,job.draft?.name,job.draft?.scenes?.[1]?.steps?.[2]?.input)
+  const {draft,id:hash}=revision
   const scope=agent.previewPool?/^[a-f0-9-]{36}$/.test(job.workspace):job.workspace===agent.workspace
-  if (job.protocol!==2 || job.kind!=='record' || job.project!=='forma' || !scope ||
+  if (job.protocol!==2 || job.kind!=='record' || job.project!==revision.project || !scope ||
+      !/^[a-f0-9-]{36}$/.test(job.id) || (revision.plan && agent.previewPool) ||
+      !recordingOptions(revision.plan,job.target,job.profile,job.storage??null) ||
       job.target!==agent.target || job.device!==(agent.target==='device'?agent.id:null) ||
       job.revision!==hash || JSON.stringify(job.draft)!==JSON.stringify(draft))
     throw Error('Unsupported recording request.')
@@ -53,7 +61,26 @@ export async function uploadRecording(send,report,path,signal) {
   } finally {await file.close()}
 }
 
-export async function listen({origin,token,agent,log=()=>{}},shutdown) {
+async function saveLocal(folder,job,report,file,signal) {
+  if (!await matchesTake(report,{draft:job.draft},'start') || report.status!=='complete' ||
+      report.settings?.profile!==job.profile || !stepsComplete(report,job.draft)) throw Error('Invalid recording.')
+  await mkdir(folder,{recursive:true,mode:0o700})
+  const dir=await mkdtemp(join(folder,job.id.slice(0,8)+'-'))
+  try {
+    const movie=join(dir,'movie.mp4')
+    await copyFile(file,movie)
+    if (await hashFile(movie)!==report.output.sha256) throw Error('Video verification failed.')
+    await writeFile(join(dir,'movie.run.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx',mode:0o600})
+    signal.throwIfAborted()
+    return dir
+  } catch (error) {
+    await rm(dir,{recursive:true,force:true})
+    throw error
+  }
+}
+
+export async function listen({origin,token,agent,log=()=>{},approveTake,
+  folder=join(homedir(),'.itsademo','recordings')},shutdown) {
   async function call(path,body={},lease,headers={},signal=shutdown) {
     const binary=Buffer.isBuffer(body)
     const timeout=path.endsWith('/finish')?300000:binary?45000:5000
@@ -66,7 +93,8 @@ export async function listen({origin,token,agent,log=()=>{}},shutdown) {
   async function perform(job) {
     const path=job.id+'/',controller=new AbortController()
     const progress=(state,scene)=>call(path+'progress',{state,scene},job.lease)
-    let state='preparing',scene,cancelling=false,heartbeat,pending
+    const custom=job.project==='studio'
+    let state=custom?'awaiting':'preparing',scene,cancelling=false,heartbeat,pending
     const signal=AbortSignal.any([shutdown,controller.signal])
     function update(phase,step) {
       if (phase==='recording' && state==='preparing') state='recording'
@@ -84,7 +112,6 @@ export async function listen({origin,token,agent,log=()=>{}},shutdown) {
       const draft=accept(job,origin,agent)
       await beat()
       signal.throwIfAborted()
-      log('Recording the Forma walkthrough in a fresh browser.')
       let missed=0
       function renew() {
         if (pending) return
@@ -93,17 +120,48 @@ export async function listen({origin,token,agent,log=()=>{}},shutdown) {
         }).finally(()=>{pending=null})
       }
       heartbeat=setInterval(renew,650)
+      if (custom) {
+        const approved=await approveTake?.(job,signal)
+        clearInterval(heartbeat)
+        await pending
+        signal.throwIfAborted()
+        if (approved!==true) {
+          const result=await progress('declined')
+          if (result.state==='cancelling') await progress('cancelled')
+          log('Recording declined. No browser opened.')
+          return
+        }
+        state='preparing'
+        await beat()
+        signal.throwIfAborted()
+        heartbeat=setInterval(renew,650)
+      }
+      log(custom?'Recording the approved Studio project.':'Recording the Forma walkthrough in a fresh browser.')
       await runScriptedTake(draft,signal,update,async(report,file)=>{
         clearInterval(heartbeat)
         await pending
         signal.throwIfAborted()
+        if (job.storage==='local') {
+          state='rendering'
+          await beat()
+          signal.throwIfAborted()
+          heartbeat=setInterval(renew,2500)
+          const dir=await saveLocal(folder,job,report,file,signal)
+          log('Saved on this computer in '+dir)
+          clearInterval(heartbeat)
+          await pending
+          signal.throwIfAborted()
+          const result=await progress('saved')
+          if (result.state==='cancelling') await progress('cancelled')
+          return
+        }
         state='uploading'
         await beat()
         log('Uploading the MP4 and report to the paired workspace.')
         heartbeat=setInterval(renew,2500)
         await uploadRecording((action,body,headers)=>call(path+action,body,job.lease,headers,signal),report,file,signal)
         log('Recording ready for review.')
-      })
+      },custom?(job.profile?'device-profile':'device'):'start')
     } catch {
       clearInterval(heartbeat)
       await pending

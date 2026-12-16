@@ -2,16 +2,62 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { systemStore } from './secrets.js';
+import { stat } from 'node:fs/promises';
+import { profilePath } from './profile.js';
+import { toScenario } from '../web/public/model.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const clean = value => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
 
-async function confirm(prompt, timeout) {
+async function question(prompt, timeout, signal) {
+  const closed = new AbortController();
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  terminal.once('close', () => closed.abort());
+  terminal.once('SIGINT', () => {
+    closed.abort();
+    if (signal) process.emit('SIGINT');
+  });
   try {
-    const answer = await terminal.question(prompt, { signal: AbortSignal.timeout(timeout) });
-    return answer.trim().toLowerCase() === 'yes';
-  } finally { terminal.close(); }
+    const deadline = AbortSignal.any([closed.signal, AbortSignal.timeout(timeout), ...(signal ? [signal] : [])]);
+    return (await terminal.question(prompt, { signal: deadline })).trim();
+  } catch (error) {
+    if (error.name === 'AbortError') return '';
+    throw error;
+  } finally {
+    terminal.close();
+    process.stdin.unref?.();
+  }
+}
+
+async function confirm(prompt, timeout) {
+  return (await question(prompt, timeout)).toLowerCase() === 'yes';
+}
+
+export async function approveRecording(job, signal) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    console.log('Custom recordings require an interactive terminal. Start itsademo device run in a terminal.');
+    return false;
+  }
+  const script = toScenario(job.draft);
+  const site = new URL(script.scenes[0].steps[0].url).origin;
+  if (job.profile && !await stat(profilePath(site)).then(s => s.isDirectory(), () => false)) {
+    console.log('No dedicated profile for ' + site + '. Sign in separately with itsademo login ' + site + ' or choose a fresh browser.');
+    return false;
+  }
+  // Keep typed values, private links and selector contents out of terminal logs.
+  console.log('\nStudio request ' + job.id.slice(0, 8) + ' · Workspace ' + job.workspace.slice(0, 8));
+  console.log('Project ' + JSON.stringify(clean(script.name)) + ' · Revision ' + job.revision.slice(0, 12));
+  for (const [index, scene] of script.scenes.entries()) {
+    console.log('Scene ' + (index + 1) + '  ' + scene.steps.map(step => step.action).join(' → '));
+  }
+  console.log('Check the steps in Studio before approving. Clicks and inputs can change live data.');
+  console.log('Site  ' + site);
+  console.log('Browser  ' + (job.profile ? 'Dedicated ItsaDemo Chrome profile with saved sign-in' : 'Fresh session'));
+  console.log('Files  ' + (job.storage === 'local' ? 'Only on this computer. Share job status with the workspace.' :
+    'Upload the MP4 and report to the workspace. Anything visible may be recorded.'));
+  const code = randomBytes(3).toString('hex');
+  const answer = await question('Type record ' + code + ' within two minutes, or press Enter to decline. ', 120000, signal);
+  return answer === 'record ' + code;
 }
 
 // Each local preview has its own credential. No browser session, auth secret
@@ -53,7 +99,7 @@ export async function deviceCommand(action, name, {
     }
     if (!link || Date.now() >= deadline) throw new Error('Pairing declined or expired. Start again to get a new code.');
     log('Pair ' + name + ' with “' + clean(link.name) + '” (' + link.workspace.slice(0, 8) + ')?');
-    log('While the runner is on, this workspace can record the Forma sample in a fresh browser and receive its MP4 and report.');
+    log('This workspace can record Forma automatically. Custom recordings require approval in this terminal for every take.');
     if (!await approve('Type yes to pair this computer. ', Math.max(1, deadline - Date.now()))) {
       return log('Pairing cancelled.');
     }
@@ -91,8 +137,8 @@ export async function deviceCommand(action, name, {
   process.once('SIGINT', abort);
   process.once('SIGTERM', abort);
   try {
-    log('Listening for Forma recordings. Press Ctrl+C to stop.');
-    await listen({ origin, token, agent: { id, workspace, target: 'device' }, log }, stop.signal);
+    log('Listening for recordings. Custom projects require your approval here. Press Ctrl+C to stop.');
+    await listen({ origin, token, agent: { id, workspace, target: 'device' }, log, approveTake: approveRecording }, stop.signal);
   } finally {
     process.off('SIGINT', abort);
     process.off('SIGTERM', abort);

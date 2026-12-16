@@ -13,6 +13,7 @@ import { providers } from './mail.mjs'
 import { workspaces } from './workspaces.mjs'
 import { databaseConfig,migrate,pool } from './database.mjs'
 import { devices } from './devices.mjs'
+import { recordingOptions } from './custom.mjs'
 import { mediaStore } from './media.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
@@ -106,7 +107,7 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
         await library.resolve(account,workspace,project)
         requireThat(await jobs.inProject(workspace,project,id),404)
         return await sendVideo(req,res,await jobs.movie(workspace,id),
-          action==='download'?'forma-'+id.slice(0,8)+'.mp4':null)
+          action==='download'?'recording-'+id.slice(0,8)+'.mp4':null)
       }
       const callback=req.method==='GET' && identity.settings.google && path.split('?')[0]==='/api/auth/callback/google'
       requireThat(callback || req.method==='POST',405)
@@ -179,21 +180,24 @@ export async function start({port=4175,folder=local,workers=true,authOptions,sto
       if (path==='/v1/workspaces/create') return reply(await library.create(user.id,body.name),201)
       if (writing) return reply(await library.write(scope,body,path.endsWith('/update')))
       if (path==='/v1/projects/open') return reply({workspace:active.name,version:selected.version,
-        recordable:!!revision,draft:scope.draft})
+        recordable:!!revision,custom:selected.custom,draft:scope.draft})
       if (path==='/v1/projects/version') return reply({version:selected.version})
       if (path==='/v1/workspace') {
         const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
         runners.push(...await links.list(user.workspace))
         return reply({account,spaces,projects,active,selected,revision:revision?.id??null,
-          scenes:scope.draft.scenes.map(s=>s.name),runners,jobs:await jobs.list(user.workspace,user.project)})
+          plan:revision?.plan,issue:scope.issue,scenes:scope.draft.scenes.map(s=>s.name),
+          runners,jobs:await jobs.list(user.workspace,user.project)})
       }
       if (path==='/v1/jobs') {
-        requireThat(revision,409,'Custom drafts require CLI export in this preview.')
-        requireThat(Object.keys(body).every(k=>['target','device','revision','request'].includes(k)))
+        requireThat(revision,409,scope.issue??'Finish the draft in Studio first.')
+        requireThat(Object.keys(body).every(k=>['target','device','revision','request','profile','storage'].includes(k)))
+        requireThat(recordingOptions(revision.plan,body.target,body.profile,body.storage??null),400,
+          'Select a paired device, browser and storage destination for a custom recording.')
         requireThat(body.revision===revision.id,409,'This project changed. Review the new version first.')
-        await validate(revision)
+        try {await validate(revision)} catch {requireThat(false,422,'The CLI could not validate this draft. Check the steps in Studio.')}
         await jobs.publish(user.workspace,revision)
-        return reply(await jobs.submit(user,body),202)
+        return reply(await jobs.submit(user,body,revision.plan),202)
       }
       const route=/^\/v1\/jobs\/([a-f0-9-]{36})\/(status|cancel|movie|report)$/.exec(path)
       requireThat(route,404)

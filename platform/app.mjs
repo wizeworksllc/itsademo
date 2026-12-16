@@ -6,7 +6,8 @@ const $=id=>document.getElementById(id)
 const form=$('recording'),dialog=$('review'),player=document.querySelector('video')
 const status={queued:'Queued',preparing:'Starting',recording:'Recording',rendering:'Rendering',uploading:'Checking video',
   completed:'Ready',failed:'Failed',interrupted:'Interrupted',cancelling:'Stopping',cancelled:'Cancelled'}
-const finished=['completed','failed','interrupted','cancelled']
+Object.assign(status,{awaiting:'Approve in the CLI',declined:'Declined',saved:'Saved on device'})
+const finished=['completed','failed','interrupted','cancelled','declined','saved']
 let workspace,busy=false,refreshId=0,previous,signedIn=false
 let space=sessionStorage.getItem('space'),project=sessionStorage.getItem('project')
 const changes=new BroadcastChannel('itsademo-platform')
@@ -64,7 +65,12 @@ function enable() {
   const available=workspace?.runners.some(r=>r.target===target && (!device || r.id===device) && r.online)
   $('destination').textContent=device?(available?'Keep the CLI running. The MP4 and report will be saved in this workspace.':
     'Start itsademo device run on this computer to record.'):'You can close this tab after recording starts.'
-  $('record').disabled=busy || !available || !workspace.revision ||
+  if (workspace?.plan && (!device || available)) {
+    $('destination').textContent=!device?'Choose a computer for this recording.':
+      'Approve this take in the CLI within two minutes. '+($('storage').value==='local'?
+        'Only job status returns to the workspace.':'Anyone with workspace access can review the recording.')
+  }
+  $('record').disabled=busy || !available || !workspace.revision || (workspace.selected.custom && !device) ||
     workspace.jobs.some(j=>j.target===target && (!device || j.device===device) && !finished.includes(j.state))
 }
 function renderRunners(runners) {
@@ -106,7 +112,7 @@ function resetDevice(note='') {
   $('device-confirm').hidden=true
   $('device-note').textContent=note
 }
-$('devices').onclick=$('pair-link').onclick=()=>{
+$('devices').onclick=$('pair-link').onclick=$('pair-custom').onclick=()=>{
   if (!workspace) return
   resetDevice()
   $('device-workspace').textContent=workspace.active.name+' · '+space.slice(0,8)
@@ -122,7 +128,7 @@ function reviewDevice(computer,revoke=false) {
   $('device-note').textContent=''
   $('device-question').textContent=(revoke?'Revoke access for ':'Pair ')+computer.name+'?'
   $('device-scope').textContent=revoke?'This stops active recordings on this computer and cancels its queued jobs. Saved videos stay in the workspace.':
-    'While the CLI is running, this workspace can record the Forma sample in a fresh browser on this computer and save the MP4 and report here. Saved browser profiles stay private.'
+    'While the CLI is running, this workspace can record Forma automatically. Custom projects require approval in the terminal for each site, browser and storage choice.'
   $('decline').textContent=revoke?'Keep device':'Decline'
   $('approve').textContent=revoke?'Revoke access':'Approve pairing'
   $('decline').focus()
@@ -158,6 +164,8 @@ function row(job) {
   const computer=workspace.runners.find(r=>r.id===job.device)
   const source=job.device==='studio-pc'?'Studio PC':computer?.name??'Device '+job.device?.slice(0,8)
   title.append(el('b',job.target==='device'?source:'Cloud runner'),el('small',time+(job.seconds?' · '+job.seconds.toFixed(1)+'s':'')))
+  if (job.storage) title.append(el('small',job.id.slice(0,8)+' · '+(job.profile?'Site profile':'Fresh browser')+
+    ' · '+(job.storage==='local'?'Device only':'Workspace')))
   const state=el('span',job.state==='recording' && job.scene!==null?'Scene '+(job.scene+1)+' of '+workspace.scenes.length:status[job.state])
   if (job.state==='uploading' && job.percent<100) state.textContent='Uploading '+(job.percent??0)+'%'
   state.className=job.state
@@ -176,7 +184,7 @@ function row(job) {
           return await refresh()
         }
         const media='/v1/media/'+space+'/'+project+'/'+job.id+'/'
-        const stem='forma-'+job.id.slice(0,8)
+        const stem='recording-'+job.id.slice(0,8)
         $('heading').textContent=title.querySelector('b').textContent+' · '+time
         $('download').download=stem+'.mp4'
         $('download').href=media+'download'
@@ -217,10 +225,32 @@ function showProjects(next) {
   $('identity').textContent=next.account.name
   $('identity').title=next.account.email
   $('project').textContent=next.selected.name
-  const custom=!next.revision
+  const custom=next.selected.custom
+  const setup=custom && (!next.plan || !next.runners.some(r=>r.target==='device'))
   $('kind').textContent=custom?'Studio project':'Forma sample'
-  $('edit').hidden=$('cover').hidden=form.hidden=custom
-  $('custom').hidden=$('outline').hidden=!custom
+  $('edit').hidden=$('cover').hidden=$('cloud').hidden=custom
+  $('outline').hidden=!custom
+  $('custom').hidden=!setup
+  form.hidden=setup
+  $('permissions').hidden=!custom
+  $('record-label').textContent=custom?'Request recording':'Start recording'
+  if (setup) {
+    $('custom-title').textContent=next.issue?'Finish your draft':'Record on a computer'
+    $('custom-help').textContent=next.issue?next.issue+' Open Studio to continue.':
+      'Pair the computer that will run this walkthrough. You’ll approve the site, browser and storage choice in its terminal.'
+    $('pair-custom').hidden=!!next.issue
+  }
+  if (!workspace || workspace.selected.id!==next.selected.id || workspace.revision!==next.revision) {
+    $('session-mode').value='fresh'
+    $('storage').value='local'
+    for (const radio of form.querySelectorAll('[name=target]')) radio.checked=!custom && radio.value==='managed'
+  }
+  if (next.plan) {
+    $('site').textContent=next.plan.site
+    $('session-mode').options[1].disabled=!next.plan.site.startsWith('https://')
+    $('plan').textContent=next.plan.steps+' steps · Revision '+next.revision.slice(0,12)+
+      (next.plan.inputs?' · Includes clicks or inputs that may change live data.':'')
+  }
   $('example').textContent=custom?next.scenes.length+(next.scenes.length===1?' scene':' scenes')+' · Version '+next.selected.version:
     'Creates “'+next.selected.example+'” in Forma.'
   $('studio').disabled=false
@@ -350,11 +380,15 @@ form.onsubmit=async event=>{
   const target=form.elements.target.value
   const body={revision:workspace.revision,request:crypto.randomUUID(),target}
   if (target==='device') body.device=selectedDevice()
+  if (workspace.plan) {
+    body.profile=$('session-mode').value==='profile'
+    body.storage=$('storage').value
+  }
   try {
     await post('jobs',body)
     await refresh()
     $('takes').scrollIntoView({block:'nearest'})
-  } catch {error('Recording request unconfirmed. Check recent recordings before trying again.')}
+  } catch (e) {error(e.status && e.status<500?e.message:'Recording request unconfirmed. Check recent recordings before trying again.')}
   finally {busy=false;enable()}
 }
 const accountLink=await access(async()=>{

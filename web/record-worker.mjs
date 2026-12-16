@@ -60,6 +60,7 @@ try {
     const intro=spec.presentation?.title?72:0
     await record(spec, 'movie.mp4', {
       profile, window:mode.endsWith('-window'), onEvidence,
+      deviceSite:mode.startsWith('device') ? new URL(spec.steps[0].url).origin : undefined,
       onSceneTime:ms=>starts.push(intro+Math.round(ms*30/1000)),
       onScene: step => notify({ phase:'recording', scene:step.index })
     })

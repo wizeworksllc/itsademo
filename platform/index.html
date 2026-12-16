@@ -51,20 +51,35 @@
       <ol id="scenes"></ol>
     </div>
     <div id="custom" hidden>
-      <h2>Record with the CLI</h2>
-      <p>Open Studio and choose Export script to record this draft. Preview runners only support the original Forma steps.</p>
+      <h2 id="custom-title">Record on a computer</h2>
+      <p id="custom-help"></p>
+      <button id="pair-custom" class="btn secondary">Pair a computer</button>
     </div>
     <form id="recording">
       <fieldset>
         <legend>Where to record</legend>
-        <label><input name="target" type="radio" value="managed" checked>
+        <label id="cloud"><input name="target" type="radio" value="managed" checked>
           <span><b>Cloud runner</b><small>Managed browser simulation</small></span>
           <span id="managed">Checking</span></label>
         <div id="computers"></div>
       </fieldset>
       <button type="button" id="pair-link">Pair a computer</button>
+      <section id="permissions" hidden>
+        <b id="site"></b>
+        <small id="plan"></small>
+        <label for="session-mode">Browser</label>
+        <select id="session-mode">
+          <option value="fresh">Fresh browser</option>
+          <option value="profile">Dedicated Chrome profile for this site</option>
+        </select>
+        <label for="storage">Save the MP4 and report</label>
+        <select id="storage">
+          <option value="local">On the paired computer only</option>
+          <option value="workspace">In this workspace</option>
+        </select>
+      </section>
       <p id="destination">You can close this tab after recording starts.</p>
-      <button class="btn primary" id="record" disabled><i data-icon="record"></i>Start recording</button>
+      <button class="btn primary" id="record" disabled><i data-icon="record"></i><span id="record-label">Start recording</span></button>
     </form>
   </section>
   <div id="error" role="alert" hidden></div>

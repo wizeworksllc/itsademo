@@ -10,6 +10,8 @@ import { localMedia,mediaStore,blobMedia,objectKey } from './media.mjs'
 import { fixture } from './fixtures.mjs'
 import { pool,migrate } from './database.mjs'
 import { devices } from './devices.mjs'
+import { customRevision } from './custom.mjs'
+import { blank } from '../web/public/model.mjs'
 
 const origin='http://127.0.0.1:4175'
 const revision=fixtureRevision(origin)
@@ -198,6 +200,38 @@ test('pairing requires both confirmations and revocation invalidates active and 
   assert.equal((await db.query('SELECT * FROM recording_files')).rowCount,0)
   for (let i=0;i<4;i++) await assert.rejects(links.review(user,'XXXXX-XXXXX'),{status:404})
   await assert.rejects(links.review(user,'XXXXX-XXXXX'),{status:429})
+})
+
+test('custom claims bind the dedicated profile and storage choice to a reviewed device revision',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  const jobs=queue(db)
+  const draft={...blank(),url:'https://demo.example/account'}
+  const custom=customRevision(draft)
+  await db.query('UPDATE projects SET draft=$1 WHERE id=$2',[JSON.stringify(draft),user.project])
+  await jobs.publish(user.workspace,custom)
+  const input={...request(),revision:custom.id,target:'device',device:machine.id,storage:'local',profile:true}
+  const submit=body=>jobs.submit(user,body,custom.plan)
+  await assert.rejects(submit({...input,target:'managed',device:null}),{status:400})
+  await assert.rejects(submit({...input,profile:'chrome'}),{status:400})
+  const {id}=await submit(input)
+  await assert.rejects(submit({...input,storage:'workspace'}),{status:409})
+  await assert.rejects(submit({...input,profile:false}),{status:409})
+  const claim=await jobs.claim(machine)
+  assert.equal(claim.profile,true)
+  assert.equal(claim.storage,'local')
+  assert.deepEqual(accept(claim,origin,machine),draft)
+  assert.throws(()=>accept({...claim,draft:{...draft,url:'https://other.example/'}},origin,machine))
+  assert.throws(()=>accept({...claim,storage:'elsewhere'},origin,machine))
+  assert.throws(()=>accept({...claim,target:'managed',device:null},origin,agent))
+  const progress=state=>jobs.progress(machine,id,claim.lease,{state})
+  assert.equal((await jobs.get('a',id)).state,'awaiting')
+  await assert.rejects(progress('recording'),{status:409})
+  await progress('preparing')
+  await progress('rendering')
+  await assert.rejects(progress('uploading'),{status:409})
+  await assert.rejects(jobs.begin(machine,id,claim.lease,{}),{status:409})
+  assert.equal((await progress('saved')).state,'saved')
 })
 
 test('a bad checksum or cancellation prevents release of both files',async t=>{

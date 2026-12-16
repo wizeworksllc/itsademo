@@ -1,6 +1,6 @@
 # ItsaDemo! recording platform
 
-Studio will run in a browser. Someone using the managed service on a phone should be able to create a walkthrough, start a recording, leave and come back to the result with no desktop setup. The local preview can send a Forma recording to a paired CLI. Independent CLI use stays available.
+Studio will run in a browser. Someone using the managed service on a phone should be able to create a walkthrough, start a recording, leave and come back to the result with no desktop setup. The local preview can send Forma and approved Studio projects to a paired CLI. Independent CLI use stays available.
 
 ## Try the local preview
 
@@ -28,7 +28,7 @@ The API and CLI run on the same computer in this preview. You can use a differen
 
 1. From the repository root, run `node bin/itsademo.js device pair "Studio laptop"`. On Windows you can also use `.\itsademo.cmd device pair "Studio laptop"`.
 2. In the preview select the intended workspace, open **Devices** and enter the code from your own terminal within five minutes. Choose **Review**. Check the computer name, workspace and capabilities before choosing **Approve pairing**. Use **Decline** to invalidate an unexpected request.
-3. Compare the workspace name and short ID in the terminal with the Devices panel. Type `yes` only if both match. The grant permits Forma recordings in a fresh browser and uploads the MP4 and report to this workspace.
+3. Compare the workspace name and short ID in the terminal with the Devices panel. Type `yes` only if both match. The grant allows automatic Forma recordings in a fresh browser. Custom requests require a separate decision in the terminal for every take.
 4. Run `node bin/itsademo.js device run`. Select the computer when it appears online, then start a recording. Keep the CLI running. Ctrl+C stops the listener and may interrupt active work.
 5. Check the saved pairing with `node bin/itsademo.js device status`. Use **Devices** → **Revoke** to stop a device from the browser. Active jobs become interrupted and queued jobs are cancelled. Completed videos stay available. Run `node bin/itsademo.js device unpair` to revoke and clear the local credential, including after browser revocation.
 
@@ -42,9 +42,19 @@ Each save checks the version you opened. If another tab saved first, choose **Sa
 
 To bring in an existing unbranded project, choose **Save project file** in local Studio. In the platform choose **New project** → **Import a Studio project file** and select that JSON. This creates a new copy. Drafts are limited to 2 MB. Brand artwork, backups, take history, assembly and sharing stay in local Studio. No browser library is uploaded automatically.
 
-Only a project matching the Forma template can use preview runners. Use **Edit project** on the dashboard to change its title and example together. Other edits can turn the project into a custom draft. **Export script** keeps CLI recording available for those drafts. The platform never sends a custom draft to a preview worker.
+### Record a custom Studio project
 
-**Development use only.** This is a loopback service on `127.0.0.1`. Keep it private. Each runner uses a separate local process, a fresh browser and FFmpeg. The managed simulation serves authenticated workspaces. Each paired device serves one workspace and never opens saved profiles. The only permitted scenario is the three-scene Forma template with two editable text fields.
+1. [Pair a computer](#pair-a-computer) and start `itsademo device run` in an interactive terminal. In Studio enter a complete HTTPS URL or an HTTP loopback URL. Use the final page address after redirects. Save the draft and choose **Done**.
+2. Select the paired computer. Review the site and steps, then choose a fresh browser or a dedicated Chrome profile for that exact HTTPS origin. For a dedicated profile, sign in separately on the device using `itsademo login https://your-app.example` and close the dedicated window first. A missing profile declines the request. The workspace cannot specify a profile directory.
+3. Choose where to save the take. **On the paired computer only** is the default. The CLI saves `movie.mp4` and `movie.run.json` under `~/.itsademo/recordings/` in a folder beginning with the job ID prefix and prints the path locally. Job status goes to the workspace. The draft already lives there. **In this workspace** uploads the video and report for authorized playback and download.
+4. Choose **Request recording**. Compare the job prefix, workspace ID, revision, site, action sequence, profile and destination with the terminal. Check all input values in Studio before approval. When the revision differs or you do not recognize the request, decline. Enter the displayed `record` phrase within two minutes to proceed. Press Enter to decline or cancel from the dashboard. Approval is valid for one take.
+5. Watch the dashboard for **Saved on device** or **Ready**. If the recording stops after interacting with a site, check for side effects before starting another take.
+
+Only approve trusted projects and websites. Typed values, selectors and full links stay out of terminal output. Anything visible in the browser may appear in the video. Keep passwords and private links out of drafts. This flow uses the portable Studio action set. Use the independent CLI for multi-site workflows, manual sign-in checkpoints and advanced scripts.
+
+Document navigation is limited to the approved origin. Redirects, popups and cross-origin frames can stop a take. Device capture blocks service workers following the [Playwright routing guidance](https://playwright.dev/docs/api/class-browsercontext#browser-context-route). Sites can still load external assets and make API calls. This restriction does not isolate network traffic.
+
+**Development use only.** The preview binds to `127.0.0.1`. Both recording paths run locally. The managed simulation only accepts the three-scene Forma template. Each paired device serves one workspace.
 
 ## Development database
 
@@ -142,10 +152,13 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/runner/{id}/part` | Send one binary block with `X-Upload-Id`, `X-Block-Index` and `X-Block-SHA256`. An exact duplicate returns the current position |
 | `/v1/runner/{id}/finish` | Send `{id,report}` with the upload ID and original report for verification and publication |
 
-An accepted claim includes `protocol`, `kind`, job `id`, `workspace`, `project`, `revision`, `draft`, `target`, `device`, `lease` and `leaseMs`. Progress and all three transfer requests also require the lease in `X-Job-Lease`. The revision is the SHA-256 of the precise CLI script bytes, including indentation and final newline. For this fixed sample, the runner also reconstructs the draft independently and compares it before opening a browser.
+An accepted claim includes `protocol`, `kind`, job `id`, `workspace`, `project`, `revision`, `draft`, `target`, `device`, `lease` and `leaseMs`. Progress and all three transfer requests also require the lease in `X-Job-Lease`. The revision is the SHA-256 of the precise CLI script bytes, including indentation and final newline. The runner independently reconstructs the sample or compiles the Studio editor fields before opening a browser. Custom jobs require `target=device`, a boolean `profile` and `storage` of `local` or `workspace`. Changing either choice requires a new request.
 
 ```text
 queued → preparing → recording → rendering → uploading → completed
+queued → awaiting → declined
+queued → awaiting → preparing → recording → rendering → saved (device only)
+queued → awaiting → preparing → recording → rendering → uploading → completed
 queued → cancelled
 active → cancelling → cancelled
 active → failed
@@ -161,6 +174,8 @@ The API checks report shape, expected script and step identities, successful ste
 ## Checks
 
 Run `npm test` from the root for CLI tests only. Run `npm run test:platform` with the Compose services running for platform integration tests. These also exercise concurrent project edits, simultaneous first visits, deduplicated submissions and independent queue consumers.
+
+Run `node platform/custom-check.mjs` for a disposable custom project, cancel and decline paths, a device-only save, private workspace playback and a blocked redirect. It uses a local test site and simulated approval decisions.
 
 The browser checks exercise the CLI with a temporary in-memory credential store. Run `node platform/device-check.mjs` for the optional OS integration check. It creates a disposable credential for a random loopback origin, launches separate CLI processes, revokes during capture and removes the test credential.
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { row,transaction } from './database.mjs'
 import { requireThat } from './jobs.mjs'
 import { forma } from './forma.mjs'
+import { customRevision } from './custom.mjs'
 import { readEditable } from '../web/public/model.mjs'
 
 // A null draft represents the original, strictly reconstructed runner sample.
@@ -57,10 +58,14 @@ export function workspaces(db,origin) {
       FROM projects WHERE workspace=$1 ORDER BY ordinal`,[active.id,project??null])
     const selected=project?projects.find(p=>p.id===project):projects[0]
     requireThat(selected,404,'Project unavailable.')
-    const revision=selected.custom?null:forma(origin,selected.name,selected.example)
+    let revision,issue
+    if (selected.custom) {
+      try {revision=customRevision(selected.body)}
+      catch (error) {issue=error.message}
+    } else revision=forma(origin,selected.name,selected.example)
     const draft=selected.body??revision.draft
     for (const p of projects) delete p.body
-    return {spaces,projects,active,selected,revision,draft}
+    return {spaces,projects,active,selected,revision,draft,issue}
   }
   async function write(scope,body,edit) {
     const {selected,active}=scope
@@ -83,7 +88,11 @@ export function workspaces(db,origin) {
         WHERE id=$4 AND workspace=$5 AND version=$6 RETURNING id`,name,example,json,id,active.id,body.version)
       requireThat(result,409,'This project has changed. Reload before saving.')
     } else await db.query('INSERT INTO projects(id,workspace,name,example,draft) VALUES($1,$2,$3,$4,$5)',[id,active.id,name,example,json])
-    return {project:id,version:edit?selected.version+1:1,recordable:json===null}
+    let recordable=json===null
+    if (json) {
+      try {customRevision(JSON.parse(json));recordable=true} catch {}
+    }
+    return {project:id,version:edit?selected.version+1:1,recordable,custom:!!json}
   }
   return {create:(user,name)=>transaction(db,client=>insert(client,user,name)),resolve,write}
 }

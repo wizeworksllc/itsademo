@@ -1,5 +1,6 @@
 import { row,transaction } from './database.mjs'
 import { createHash,randomUUID } from 'node:crypto'
+import { recordingOptions,stepsComplete } from './custom.mjs'
 import { matchesTake } from '../web/public/evidence.mjs'
 export { forma as fixtureRevision } from './forma.mjs'
 
@@ -13,9 +14,9 @@ async function stored(operation) {
   try {return await operation()}
   catch {requireThat(false,503,'Recording storage unavailable.')}
 }
-const stages=['preparing','recording','rendering','uploading']
-const terminal=['completed','cancelled','failed','interrupted']
-const view='id,revision,target,device,state,scene,created::float8,updated::float8,expires::float8,runner,seconds,checksum'
+const stages=['awaiting','preparing','recording','rendering','uploading']
+const terminal=['declined','saved','completed','cancelled','failed','interrupted']
+const view='id,revision,target,device,profile,storage,state,scene,created::float8,updated::float8,expires::float8,runner,seconds,checksum'
 export function requireThat(condition,code=400,message='Invalid request.') {
   if (!condition) throw Object.assign(Error(message),{status:code})
 }
@@ -47,7 +48,7 @@ export function queue(db,now=Date.now,media) {
   }
   async function uploading(client,agent,id,lease,lock=false) {
     const job=await owner(client,agent,id,lease,lock)
-    requireThat(job.state==='uploading',409,'Recording is not accepting files.')
+    requireThat(job.state==='uploading' && job.storage!=='local',409,'Recording is not accepting files.')
     return job
   }
   async function upload(client,agent,id,lease,key,lock=false) {
@@ -89,9 +90,10 @@ export function queue(db,now=Date.now,media) {
       await db.query('INSERT INTO revisions(workspace,id,project,draft) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
         [workspace,revision.id,revision.project,JSON.stringify(revision.draft)])
     },
-    async submit(user,input) {
+    async submit(user,input,plan) {
       const {workspace,id:author,project,version}=user
-      const {request,revision,target,device=null}=input
+      const {request,revision,target,device=null,profile=false,storage=null}=input
+      requireThat(recordingOptions(plan,target,input.profile,storage))
       requireThat(typeof request==='string' && /^[0-9a-f-]{36}$/.test(request) &&
         typeof revision==='string' && (target==='managed' && device===null ||
           target==='device' && typeof device==='string' && device.length>0))
@@ -102,22 +104,23 @@ export function queue(db,now=Date.now,media) {
           if (!linked || linked.last_seen===null || linked.last_seen<=now()-6000) {
             // An accepted submission is still the same job after a disconnect.
             const existing=await row(client,`SELECT id FROM jobs WHERE workspace=$1 AND author=$2
-              AND request=$3 AND project_id=$4 AND revision=$5 AND device=$6`,workspace,author,request,project,revision,device)
+              AND request=$3 AND project_id=$4 AND revision=$5 AND device=$6 AND profile=$7 AND storage IS NOT DISTINCT FROM $8`,
+              workspace,author,request,project,revision,device,profile,storage)
             if (existing) return existing.id
             requireThat(linked,404,'Device unavailable.')
             requireThat(false,409,'Device offline. Start the CLI runner and try again.')
           }
         }
-        const current=await row(client,'SELECT version FROM projects WHERE workspace=$1 AND id=$2 FOR SHARE',workspace,project)
+        const current=await row(client,'SELECT version,draft IS NOT NULL AS custom FROM projects WHERE workspace=$1 AND id=$2 FOR SHARE',workspace,project)
         requireThat(current,404,'Project unavailable.')
-        requireThat(current.version===version,409,'The project changed. Review the new version first.')
+        requireThat(current.custom===!!plan && current.version===version,409,'The project changed. Review the new version first.')
         requireThat(await row(client,'SELECT 1 FROM revisions WHERE workspace=$1 AND id=$2',workspace,revision),404,'Unknown revision.')
-        await client.query(`INSERT INTO jobs(id,workspace,author,request,revision,target,device,state,created,updated,project_id)
-          VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$8,$9) ON CONFLICT(workspace,author,request) DO NOTHING`,
-          [randomUUID(),workspace,author,request,revision,target,device,now(),project])
-        const job=await row(client,`SELECT id,revision,target,device,project_id FROM jobs
+        await client.query(`INSERT INTO jobs(id,workspace,author,request,revision,target,device,state,created,updated,project_id,profile,storage)
+          VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$8,$9,$10,$11) ON CONFLICT(workspace,author,request) DO NOTHING`,
+          [randomUUID(),workspace,author,request,revision,target,device,now(),project,profile,storage])
+        const job=await row(client,`SELECT id,revision,target,device,project_id,profile,storage FROM jobs
           WHERE workspace=$1 AND author=$2 AND request=$3`,workspace,author,request)
-        requireThat(job.project_id===project && job.revision===revision && job.target===target && job.device===device,409,'Request already used for another recording.')
+        requireThat(job.project_id===project && job.revision===revision && job.target===target && job.device===device && job.storage===storage && job.profile===profile,409,'Request already used for another recording.')
         return job.id
       })
       return get(workspace,id)
@@ -149,13 +152,14 @@ export function queue(db,now=Date.now,media) {
         if (target==='device') requireThat(await row(client,`SELECT 1 FROM device_links
           WHERE id=$1 AND workspace=$2 AND token_hash IS NOT NULL FOR SHARE`,id,agent.workspace),403)
         const lease=randomUUID(),at=now()
-        const job=await row(client,`UPDATE jobs SET runner=$1,lease=$2,expires=$3,state='preparing',updated=$4
+        const job=await row(client,`UPDATE jobs SET runner=$1,lease=$2,expires=$3,
+          state=CASE WHEN storage IS NULL THEN 'preparing' ELSE 'awaiting' END,updated=$4
           WHERE id=(SELECT id FROM jobs WHERE ($5::boolean OR workspace=$6) AND target=$7 AND (device IS NULL OR device=$1)
             AND state='queued' ORDER BY ordinal LIMIT 1 FOR UPDATE SKIP LOCKED)
-          RETURNING id,revision,target,device,workspace`,id,lease,at+leaseMs,at,target==='managed' && agent.previewPool===true,agent.workspace??null,target)
+          RETURNING id,revision,target,device,workspace,storage,profile`,id,lease,at+leaseMs,at,target==='managed' && agent.previewPool===true,agent.workspace??null,target)
         if (!job) return null
         const revision=await row(client,'SELECT project,draft FROM revisions WHERE workspace=$1 AND id=$2',job.workspace,job.revision)
-        return {protocol:2,kind:'record',...job,lease,leaseMs,project:revision.project,draft:revision.draft}
+        return {protocol:2,kind:'record',...job,lease,leaseMs,project:job.storage?'studio':'forma',draft:revision.draft}
       })
     },
     async progress(agent,id,lease,{state,scene=null}) {
@@ -163,7 +167,12 @@ export function queue(db,now=Date.now,media) {
         const job=await owner(client,agent,id,lease,true)
         if (job.state==='cancelling') {
           if (state!=='cancelled') return job
+        } else if (job.state==='awaiting') {
+          requireThat(['awaiting','declined','preparing','failed'].includes(state),409,'Approval required.')
+        } else if (state==='saved') {
+          requireThat(job.storage==='local' && job.state==='rendering',409)
         } else {
+          requireThat(state!=='uploading' || job.storage!=='local',409,'Device-only recording.')
           requireThat(state==='failed' || (stages.includes(state) && stages.indexOf(state)>=stages.indexOf(job.state)),409,'Invalid recording transition.')
         }
         if (scene!==null) {
@@ -184,7 +193,8 @@ export function queue(db,now=Date.now,media) {
       const valid=await matchesTake(report,{draft},'start').catch(()=>false)
       const output=report?.output
       requireThat(valid && report.status==='complete' && report.scenario.sha256===job.revision &&
-        report.steps.every(step=>step.status==='done') && Number.isInteger(output?.bytes) &&
+        (!job.storage || report.settings?.profile===job.profile) &&
+        stepsComplete(report,draft) && Number.isInteger(output?.bytes) &&
         output.bytes>8 && output.bytes<=maxMovie && typeof output.sha256==='string' && /^[a-f0-9]{64}$/.test(output.sha256) &&
         Number.isFinite(output.seconds) && output.seconds>0,422,'The video or report does not match the job.')
       const bytes=Buffer.from(JSON.stringify(report))
