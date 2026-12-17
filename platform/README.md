@@ -114,7 +114,7 @@ The pilot supports up to 10 scenes and 100 compiled steps with voice off. Each j
 
 The public [site connections guide](../web/public/site-connections.html) is available at [the local website](http://127.0.0.1:4174/site-connections) and [the workspace](http://127.0.0.1:4175/site-connections). Serve `/site-connections`, `/site-connections.css` and `/site-connections.mjs` on both hosts with the shared fonts, logo, favicon and `base.css`.
 
-For the local preview, apply migrations through [012](migrations/012_cloud_starts.sql) and rebuild the recorder. The preview runs migrations on startup. Enable the same options on the API and managed supervisor. Microsoft sign-in is independent and optional.
+For the local preview, apply migrations through [013](migrations/013_recording_trash.sql) and rebuild the recorder. The preview runs migrations on startup. Enable the same options on the API and managed supervisor. Microsoft sign-in is independent and optional.
 
 ```sh
 npm run build:record --prefix platform
@@ -192,7 +192,7 @@ For Google, use a [paired computer and dedicated Chrome profile](#record-a-custo
 
 #### Runner configuration for deployment
 
-The API and trusted recorder supervisor must use the same destination policy. Live access defaults to off. Use `--docker-record` and a freshly built image. Apply migrations through [012](migrations/012_cloud_starts.sql) and rebuild `itsademo-record:sandbox-v3` before switching workers. Avoid mixed versions. A live job pins its exact script revision and origin policy and fails if either no longer matches.
+The API and trusted recorder supervisor must use the same destination policy. Live access defaults to off. Use `--docker-record` and a freshly built image. Apply migrations through [013](migrations/013_recording_trash.sql) and rebuild `itsademo-record:sandbox-v3` before switching workers. Avoid mixed versions. A live job pins its exact script revision and origin policy and fails if either no longer matches.
 
 `ITSADEMO_LIVE_SITES` is a JSON map of exact starting origins to their required asset and API origins. Without `--live-public`, only the listed starting origins are eligible. With that flag, other eligible sites can contact their own starting origin plus any enabled [project site connections](#project-site-connections). A configured offline copy takes precedence for its matching revision. Example for PowerShell with an explicit allowlist only
 
@@ -307,7 +307,24 @@ The API assigns one upload ID per job and keeps the object names private. The ru
 
 The API assembles the accepted blocks, reads them back, verifies the complete movie and report against their SHA-256 hashes and checks the lease before publishing both files together. Startup and minute-by-minute cleanup retry removal of unpublished files after the lease ends. Completed videos support authenticated [HTTP byte ranges](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Range_requests). Seeking verifies only the blocks that overlap the request. Older videos without a block index keep their original whole-file verification.
 
-Completed recordings remain until separately removed. Back up the media directory or container together with the PostgreSQL database. Removing the database alone leaves files behind. Changing backends does not move existing files. Restore the original storage settings to access recordings from that backend. Never point a shared development setup at production media.
+Back up the media directory or container together with the PostgreSQL database. Removing the database alone leaves files behind. Changing backends does not move existing files. Restore the original storage settings to access recordings from that backend. Never point a shared development setup at production media.
+
+### Storage and trash
+
+Apply [migration 013](migrations/013_recording_trash.sql) before switching all API instances to this version. The preview applies it on startup. Workspace owners open **Storage & trash** beside **Recent recordings**. The [author guide](../web/public/recording-storage.html) is served at `/recording-storage` by both sites.
+
+- Videos stay available until an owner moves them to Trash. The video and report leave the dashboard and assembly library together. New playback and report requests fail immediately. Earlier downloads or already buffered data cannot be recalled.
+- The default recovery window is 30 days. Owners can choose 7, 30 or 90 days for future removals. Deadlines belong to individual items. The API checks the deadline again on restore. **Delete forever** ends recovery early.
+- Original recordings are protected by saved cuts, waiting and running exports, completed exports and exports in Trash. The final save, export submission and trash operations lock the same project. Unsaved browser edits do not protect recordings.
+- The API detaches expired files on startup and every minute. Permanent deletion attempts removal immediately. Unavailable storage or partial failure leaves a cleanup record for another attempt. Job history, request IDs, cloud start accounting and saved drafts remain. Review the storage provider’s separate backup, version and deletion settings before promising a physical erasure date.
+
+Set `ITSADEMO_WORKSPACE_MEDIA_BYTES` consistently across the API tier to a positive whole number of bytes to cap video and report storage per workspace. Leave it unset to disable this cap. New workspace uploads reserve both file sizes in PostgreSQL before sending any blocks. Concurrent uploads cannot spend the same remaining space. Trash, in-progress uploads and files awaiting cleanup still count. Brand kits, device-only saves, temporary processing files and provider backups are outside this figure.
+
+When storage is full the API rejects new workspace recordings and exports. The final size is known only after recording. An oversized result fails without publication and shows a storage warning. Check external actions before making another take. Existing downloads, recovery and file removal still work.
+
+All `/v1/storage/` actions use authenticated POSTs with the current workspace and project headers. `list` accepts `trash` and a `before` cursor, returns up to 20 workspace items, totals, the recovery period and a `next` cursor. `trash`, `restore` and `delete` require the item's `project`, `id` and `version`. Moving to Trash also requires the current `days`. `policy` takes `previous` and `days`. Reload on a conflict. The API never accepts an object path.
+
+Run `node platform/check.mjs --azurite` to check preview, source protection, restore, permanent deletion and removal of both objects in a disposable container. The platform tests cover expired restores, partial cleanup failures and simultaneous upload reservations.
 
 ### Test with Azurite
 
@@ -400,7 +417,7 @@ Run `npm run test:live:capacity --prefix platform` with local PostgreSQL and the
 
 Set `ITSADEMO_CLOUD_STARTS_24H` on every API instance to limit how often one signed-in person can start a cloud browser across all their workspaces. For example, use `ITSADEMO_CLOUD_STARTS_24H=20` for a staging test. This is a rolling 24-hour window. The setting accepts whole numbers from 1 through 999999. Leave it unset for unrestricted development. The separate workspace queue and worker limits still apply.
 
-Apply [migration 012](migrations/012_cloud_starts.sql) before starting this version. The preview applies it automatically. Use the same setting and version on every server and keep their clocks synchronized. PostgreSQL records the start time at worker claim even when the limit is off. Older takes with no recorded start time are excluded. Lowering a limit leaves accepted work in place and can delay the next available start.
+Start tracking uses [migration 012](migrations/012_cloud_starts.sql). The preview applies it automatically. Use the same setting and version on every server and keep their clocks synchronized. PostgreSQL records the start time at worker claim even when the limit is off. Older takes with no recorded start time are excluded. Lowering a limit leaves accepted work in place and can delay the next available start.
 
 - A waiting request reserves one start. Cancelling before a worker claims it returns that reservation. An abandoned private request releases it when it expires.
 - Once a worker claims a take, it counts for 24 hours, including setup failures, private previews, site checks, interruptions and cancellations. Continuing from sign-in into recording uses the same start. A repeated submission with the original request ID and details returns the original job.

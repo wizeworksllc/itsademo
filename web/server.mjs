@@ -14,6 +14,7 @@ const assets = new Map([
   ['/watch','public/player.html'], ['/embed','public/player.html'],
   ['/', 'public/index.html'], ['/studio', 'public/studio.html'], ['/your-ai', 'public/your-ai.html'],
   ['/site-connections','public/site-connections.html'],
+  ['/recording-storage','public/recording-storage.html'],
   ['/logo.png', '../images/logo-full.png'], ['/favicon.png', '../images/favicon-128.png'],
   ['/mark.png', '../images/logo-mark.png']
 ])

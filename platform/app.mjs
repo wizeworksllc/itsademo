@@ -2,6 +2,7 @@ import '/ui.mjs'
 import { endpoint } from '/private-channel.mjs'
 import { privatePanel } from '/private-panel.mjs'
 import { connections } from '/connections.mjs'
+import { storagePanel } from '/storage-panel.mjs'
 import { access,authenticate } from '/access.mjs'
 import { blank,readEditable } from '/model.mjs'
 
@@ -30,6 +31,8 @@ function signIn() {
   dialog.close()
   $('private-panel').close()
   $('resource-panel').close()
+  $('storage-confirm').close()
+  $('storage-panel').close()
   $('editor').close()
   $('device-panel').close()
   $('computers').replaceChildren()
@@ -122,6 +125,8 @@ function enable() {
         'Only job status returns to the workspace.':'Anyone with workspace access can review the recording.')
   }
   if (target==='managed' && !available) $('destination').textContent='The cloud runner is offline. This page will update when it’s ready.'
+  const noSpace=workspace?.storageFull && !(device && workspace.plan && $('storage').value==='local')
+  if (noSpace) $('destination').textContent='Video storage is full. Open Storage & trash to free space.'
   const exhausted=showUsage(target==='managed' && workspace?.cloudUsage)
   const {running,waiting,limit}=workspace?.recordingQueue??{}
   const full=target==='managed' && running+waiting>=limit
@@ -132,7 +137,7 @@ function enable() {
   if (queue.textContent!==message) queue.textContent=message
   const next=waitingProject()
   $('view-queue').hidden=target!=='managed' || !next.project || next.project===project || busy
-  $('record').disabled=busy || full || exhausted || !available || !workspace.revision || (workspace.selected.custom && !device && !managedCustom) ||
+  $('record').disabled=busy || full || exhausted || noSpace || !available || !workspace.revision || (workspace.selected.custom && !device && !managedCustom) ||
     workspace.jobs.some(j=>!j.assembled && j.target===target && (!device || j.device===device) && !finished.includes(j.state))
   $('resource-inspect').disabled=!live || $('record').disabled
 }
@@ -230,6 +235,8 @@ function row(job) {
   if (job.storage) title.append(el('small',job.id.slice(0,8)+' · '+(job.profile?'Site profile':'Fresh browser')+
     ' · '+(job.storage==='local'?'Device only':'Workspace')))
   if (job.snapshot) title.append(el('small','Offline copy · '+job.snapshot.slice(0,12)))
+  if (job.mediaFull) title.append(el('small',job.assembled?'Not enough storage for the export. Free space before exporting again.':
+    'Not enough storage to save this take. Check what the recording changed before repeating it.'))
   if (job.live) title.append(el('small',job.interactive?'Live site · Private sign-in':'Live site · Signed out'))
   if (job.blocked) title.append(el('small',job.live?'A page, window or download was blocked. For Google or a trusted browser, use a paired computer.':
     'The page requested something outside the approved copy. Check the included files or use a paired computer.'))
@@ -331,6 +338,7 @@ function showProjects(next) {
   signedIn=true
   select(next.active.id,next.selected.id)
   $('identity').textContent=next.account.name
+  $('manage-storage').hidden=next.active.role!=='owner'
   $('identity').title=next.account.email
   $('project').textContent=next.selected.name
   const custom=next.selected.custom
@@ -421,6 +429,7 @@ async function switchTo(spaceId,projectId) {
   $('edit').disabled=$('new-space').disabled=$('new-project').disabled=false
 }
 $('studio').onclick=()=>{if (workspace) location.assign('/studio')}
+$('manage-storage').onclick=()=>{if (workspace) storagePanel(workspace.active,post,refresh,()=>space)}
 $('assemble').onclick=()=>{if (workspace) location.assign('/studio#'+space+'/'+project+'/assemble')}
 $('spaces').onchange=()=>switchTo($('spaces').value,null)
 $('projects').onchange=()=>switchTo(space,$('projects').value)

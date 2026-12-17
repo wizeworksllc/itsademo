@@ -35,7 +35,31 @@ form p{margin:18px 0}
 #list .saved{color:#086747}
 #list .awaiting{color:var(--pressed)}
 .recent{margin-top:36px}
-.recent h2{margin-bottom:16px}
+.recent-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+#manage-storage{min-height:38px;font-size:13px;padding:0 12px}
+#storage-panel{width:min(94vw,680px)}
+#storage-panel h2{margin-bottom:4px}
+#storage-workspace,#storage-which,.storage-file{overflow-wrap:anywhere}
+.storage-overview{margin:18px 0;background:var(--fog);border-radius:12px;padding:16px}
+.storage-overview strong{font:700 20px var(--heading);letter-spacing:-.04em}
+#storage-breakdown{margin:4px 0 12px}
+#storage-policy{border-top:1px solid var(--line);font-size:13px}
+#storage-policy summary{cursor:pointer;padding-top:12px;font-weight:600}
+#trash-days{min-height:44px;padding:0 10px;background:var(--paper);border:1px solid var(--line);border-radius:9px}
+.storage-filter{display:flex;gap:20px;border-bottom:1px solid var(--line)}
+.storage-filter button{font-weight:700;font-size:14px;color:var(--muted);min-height:44px;border-bottom:3px solid transparent}
+.storage-filter [aria-pressed=true]{color:var(--ink);border-color:var(--red)}
+#storage-panel p,.storage-file{font-size:14px;line-height:1.5}
+.storage-file{padding:14px 0;border-top:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.storage-file>div:first-child{flex:1 1 245px;min-width:0}
+.storage-file .btn{font-size:13px;padding:0 12px;min-height:40px}
+.storage-file video{flex-basis:100%;min-width:0}
+.storage-file [data-action=delete],#storage-error,#storage-notice{color:var(--pressed)}
+#storage-notice.success{color:#086747}
+#storage-notice:empty{display:none}
+.storage-help{display:inline-block;padding-top:12px;font-size:13px;color:var(--pressed);font-weight:600}
+#storage-confirm{width:min(94vw,470px)}
+#storage-confirm .downloads{flex-wrap:wrap}
 #empty{border-block:1px solid var(--line);padding:20px 0}
 article{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:17px 0;border-top:1px solid var(--line);font-size:14px}
 article>div{margin-right:auto}

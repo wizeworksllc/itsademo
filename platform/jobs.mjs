@@ -18,6 +18,12 @@ export function cloudStartLimit(value) {
   return Number(value)
 }
 export const maxMovie=1024**3
+export function storageLimit(value) {
+  if (value===undefined) return null
+  if (!['string','number'].includes(typeof value) || !/^[1-9]\d*$/.test(String(value)) || !Number.isSafeInteger(Number(value)))
+    throw Error('ITSADEMO_WORKSPACE_MEDIA_BYTES must be a positive whole number of bytes.')
+  return Number(value)
+}
 export const blockSize=2*1024**2
 const count=file=>Math.ceil(file.movie_bytes/file.block_size)
 const size=(file,index)=>Math.min(file.block_size,file.movie_bytes-index*file.block_size)
@@ -27,14 +33,24 @@ async function stored(operation) {
 }
 const stages=['awaiting','preparing','recording','rendering','uploading']
 const terminal=['declined','saved','completed','cancelled','failed','interrupted']
-const view='id,revision,target,device,profile,storage,snapshot,live,controller IS NOT NULL AS interactive,(site_blocked OR live_blocked) AS blocked,assembly IS NOT NULL AS assembled,state,scene,created::float8,updated::float8,expires::float8,runner,seconds,checksum'
+const view='id,revision,target,device,profile,storage,snapshot,live,controller IS NOT NULL AS interactive,(site_blocked OR live_blocked) AS blocked,assembly IS NOT NULL AS assembled,state,scene,created::float8,updated::float8,expires::float8,runner,seconds,checksum,media_full AS "mediaFull"'
 export function requireThat(condition,code=400,message='Invalid request.') {
   if (!condition) throw Object.assign(Error(message),{status:code})
 }
 
 // Job ownership and publication are checked again at the database boundary.
-export function queue(db,now=Date.now,media,limitSetting) {
+export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
   const limit=cloudStartLimit(limitSetting)
+  const byteLimit=storageLimit(storageSetting)
+  async function fits(client,workspace,bytes=1) {
+    if (byteLimit===null) return true
+    const {used}=await row(client,`SELECT coalesce(sum(movie_bytes+report_bytes),0)::float8 AS used
+      FROM recording_files WHERE workspace=$1`,workspace)
+    return bytes<=byteLimit-used
+  }
+  async function requireSpace(client,workspace) {
+    requireThat(await fits(client,workspace),409,'Video storage is full. Open Storage & trash to free space.')
+  }
   // A waiting take changes from reserved to started in a single UPDATE.
   // Reading both states in one snapshot keeps a concurrent claim from
   // counting twice or leaving a gap for a new submission.
@@ -135,14 +151,21 @@ export function queue(db,now=Date.now,media,limitSetting) {
   }
   return {
     cloudUsage,
+    byteLimit,requireSpace,
+    storageFull:async workspace=>!await fits(db,workspace),
     recordingQueue:workspace=>capacity(db,workspace),
-    async cleanup() {
-      await expire()
+    async cleanup(onlyJob=null) {
+      if (!onlyJob) await expire()
+      // Detach expired objects before any I/O. Recovery and expiry compete on
+      // the same row. A failed removal stays in recording_files for retry.
+      if (!onlyJob) await db.query(`UPDATE jobs SET state='deleted',media_id=NULL,purge_at=NULL,media_version=media_version+1
+        WHERE state='trashed' AND purge_at<=$1`,[now()])
       const {rows}=await db.query(`SELECT f.id,f.workspace,f.job FROM recording_files f JOIN jobs j ON j.id=f.job
-        WHERE f.backend=$1 AND j.media_id IS DISTINCT FROM f.id AND j.lease IS NULL`,[media.id])
+        WHERE f.backend=$1 AND j.media_id IS DISTINCT FROM f.id AND j.lease IS NULL
+          AND ($2::text IS NULL OR j.id=$2)`,[media.id,onlyJob])
       let failed=0
       for (const ref of rows) if (!await discard(ref)) failed++
-      if (failed) console.warn('Incomplete recording uploads pending cleanup:',failed)
+      if (failed) console.warn('Recording files pending cleanup:',failed)
     },
     async publish(workspace,revision) {
       await db.query('INSERT INTO revisions(workspace,id,project,draft) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
@@ -185,6 +208,7 @@ export function queue(db,now=Date.now,media,limitSetting) {
         const inserted=await client.query(`INSERT INTO jobs(id,workspace,author,request,revision,target,device,state,created,updated,project_id,profile,storage,snapshot,live,controller)
           VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(workspace,author,request) DO NOTHING`,
           [randomUUID(),workspace,author,request,revision,target,device,now(),project,profile,storage,snapshot,live,controller])
+        if (inserted.rowCount && storage!=='local') await requireSpace(client,workspace)
         if (target==='managed' && inserted.rowCount) {
           const slots=await capacity(client,workspace)
           requireThat(slots.running+slots.waiting<=slots.limit,429,'This workspace’s cloud recording queue is full. Wait for a take to finish or cancel a waiting take.')
@@ -204,7 +228,7 @@ export function queue(db,now=Date.now,media,limitSetting) {
       return (await db.query('SELECT '+view+`,CASE WHEN state='uploading' THEN
         (SELECT least(movie_bytes,cardinality(block_hashes)*block_size)::bigint*100/movie_bytes
           FROM recording_files WHERE job=jobs.id AND block_size IS NOT NULL) END AS percent FROM jobs WHERE workspace=$1 AND ($2::text IS NULL OR project_id=$2)
-        ORDER BY ordinal DESC LIMIT 40`,[workspace,project])).rows
+        AND state NOT IN ('trashed','deleted') ORDER BY ordinal DESC LIMIT 40`,[workspace,project])).rows
     },
     get,
     async rendering(agent,id,lease) {
@@ -349,8 +373,19 @@ export function queue(db,now=Date.now,media,limitSetting) {
       const bytes=Buffer.from(JSON.stringify(report))
       requireThat(bytes.length<=256*1024,413)
       const hash=sha(bytes)
-      return transaction(db,async client=>{
+      const upload=await transaction(db,async client=>{
         await uploading(client,agent,id,lease,true)
+        if (byteLimit!==null) {
+          // Serialize reservations for all runners and exports. An upload
+          // retry already owns its bytes and must still be able to finish.
+          await client.query('SELECT pg_advisory_xact_lock(5,hashtext($1))',[agent.workspace])
+          const existing=await row(client,'SELECT 1 FROM recording_files WHERE job=$1 AND block_size IS NOT NULL',id)
+          if (!existing && !await fits(client,agent.workspace,output.bytes+bytes.length)) {
+            await client.query(`UPDATE jobs SET state='failed',media_full=true,updated=$1,lease=NULL,expires=NULL
+              WHERE id=$2 AND lease=$3 AND expires>$1`,[now(),id,lease])
+            return null
+          }
+        }
         await client.query(`INSERT INTO recording_files(id,workspace,job,backend,movie_bytes,report_bytes,
           report_sha,block_size,movie_sha) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`,
           [randomUUID(),agent.workspace,id,media.id,output.bytes,bytes.length,hash,blockSize,output.sha256])
@@ -358,6 +393,8 @@ export function queue(db,now=Date.now,media,limitSetting) {
         requireThat(file.backend===media.id && file.report_sha===hash,409,'This upload has changed.')
         return {id:file.id,blockSize:file.block_size,next:file.block_hashes.length}
       })
+      requireThat(upload,413,'Not enough video storage for this recording and report.')
+      return upload
     },
     async part(agent,id,lease,key,index,hash,bytes) {
       const file=await upload(db,agent,id,lease,key)
