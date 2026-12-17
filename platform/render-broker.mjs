@@ -47,7 +47,11 @@ export function renderBroker(jobs,brands,checked) {
         if (!job) return null
         const {id,workspace,project,lease}=job
         task={kind:'export',id,lease,agent:{...worker,workspace},user:{workspace,project}}
-        task.cut=await checked(task.user,job.plan)
+        if(job.plan.kind==='browser'){
+          task.kind='browser'
+          const source=job.plan.source
+          task.cut={plan:job.plan,selected:new Map([[source.checksum,source]])}
+        }else task.cut=await checked(task.user,job.plan)
       }
       task.worker=worker
       active.set(worker,task)
@@ -55,13 +59,13 @@ export function renderBroker(jobs,brands,checked) {
       const {kind,id,lease,user,cut:{plan,selected}}=task
       const sources=[]
       for (const [take,record] of selected) {
-        if (plan) {
+        if (plan && kind!=='browser') {
           const report=JSON.parse(await jobs.report(user.workspace,record.id))
           requireThat(plan.clips.every(c=>c.take!==take || c.finishedAt===report.finishedAt),422,'Source changed.')
         }
         sources.push({take,checksum:record.checksum})
       }
-      const style=plan && brandOf(plan.clips)
+      const style=kind==='browser'?plan.brand:plan && brandOf(plan.clips)
       const kit=style?await brands.get(user.workspace,style):undefined
       requireThat(!closed && active.get(worker)===task,409)
       if (task.agent) await jobs.rendering(task.agent,id,lease)
@@ -92,7 +96,7 @@ export function renderBroker(jobs,brands,checked) {
       const record=task.cut.selected.get(take)
       requireThat(record,404)
       if (agent) await jobs.rendering(agent,id,lease)
-      const movie=await jobs.movie(task.user.workspace,record.id)
+      const movie=kind==='browser'?await jobs.tabSource(agent,id,lease,record):await jobs.movie(task.user.workspace,record.id)
       requireThat(movie.checksum===record.checksum && active.get(worker)===task,409)
       return sendVideo(req,res,movie)
     }
@@ -128,7 +132,7 @@ export function renderBroker(jobs,brands,checked) {
         return reply({})
       } catch (error) {release(task,error);throw error}
     }
-    requireThat(kind==='export',409)
+    requireThat(kind==='export'||kind==='browser',409)
     const result=await upload(agent,id,lease,action)
     if (action==='finish') release(task)
     return reply(result)

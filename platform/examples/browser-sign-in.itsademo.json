@@ -1,0 +1,28 @@
+{
+  "name": "Browse products after private sign-in",
+  "url": "https://www.saucedemo.com/",
+  "voice": false,
+  "captions": false,
+  "scenes": [
+    {
+      "name": "Open the catalog",
+      "steps": [
+        { "action": "signIn" },
+        { "action": "assert", "by": "text", "value": "Products" },
+        { "action": "pause", "duration": 1300 }
+      ]
+    },
+    {
+      "name": "Find a product by price",
+      "steps": [
+        { "action": "highlight", "by": "css", "value": ".product_sort_container" },
+        { "action": "select", "by": "css", "value": ".product_sort_container", "input": "Price (low to high)" },
+        { "action": "pause", "duration": 1400 },
+        { "action": "click", "by": "text", "value": "Sauce Labs Bike Light" },
+        { "action": "assert", "by": "button", "value": "Back to products" },
+        { "action": "highlight", "by": "css", "value": ".inventory_details_price" },
+        { "action": "pause", "duration": 1800 }
+      ]
+    }
+  ]
+}

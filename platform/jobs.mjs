@@ -1,7 +1,7 @@
 import { row,transaction } from './database.mjs'
 import { createHash,randomUUID } from 'node:crypto'
 import { recordingOptions,stepsComplete } from './custom.mjs'
-import { matchesTake } from '../web/public/evidence.mjs'
+import { matchesTake,checkReport } from '../web/public/evidence.mjs'
 import { cuts } from '../web/public/cut-plan.mjs'
 export { forma as fixtureRevision } from './forma.mjs'
 
@@ -154,7 +154,7 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
   }
   return {
     cloudUsage,
-    byteLimit,requireSpace,
+    byteLimit,requireSpace,fits,
     storageFull:async workspace=>!await fits(db,workspace),
     recordingQueue:workspace=>capacity(db,workspace),
     async cleanup(onlyJob=null) {
@@ -164,7 +164,7 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
       if (!onlyJob) await db.query(`UPDATE jobs SET state='deleted',media_id=NULL,purge_at=NULL,media_version=media_version+1
         WHERE state='trashed' AND purge_at<=$1`,[now()])
       const {rows}=await db.query(`SELECT f.id,f.workspace,f.job FROM recording_files f JOIN jobs j ON j.id=f.job
-        WHERE f.backend=$1 AND j.media_id IS DISTINCT FROM f.id AND j.lease IS NULL
+        WHERE f.backend=$1 AND j.media_id IS DISTINCT FROM f.id AND j.lease IS NULL AND j.state<>'queued'
           AND ($2::text IS NULL OR j.id=$2)`,[media.id,onlyJob])
       let failed=0
       for (const ref of rows) if (!await discard(ref)) failed++
@@ -240,6 +240,16 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
     async rendering(agent,id,lease) {
       const job=await owner(db,agent,id,lease)
       requireThat(job.assembled && job.state==='rendering',409)
+    },
+    async tabSource(agent,id,lease,source){
+      await this.rendering(agent,id,lease)
+      const file=await row(db,`SELECT * FROM recording_files WHERE workspace=$1 AND job=$2 AND id=$3 AND backend=$4
+        AND block_size IS NULL AND movie_sha=$5`,agent.workspace,id,source.id,media.id,source.checksum)
+      requireThat(file&&file.movie_bytes===source.bytes,409)
+      file.block_size=512*1024
+      return {length:file.movie_bytes,checksum:file.movie_sha,async *read(){
+        for(let i=0;i<count(file);i++)yield await block(file,i)
+      }}
     },
     async inProject(workspace,project,id) {
       return !!await row(db,'SELECT 1 FROM jobs WHERE workspace=$1 AND project_id=$2 AND id=$3',workspace,project,id)
@@ -378,7 +388,10 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
       let valid=false
       if (job.assembled) {
         const {assembly}=await row(db,'SELECT assembly FROM jobs WHERE id=$1',id)
-        valid=JSON.stringify(cuts(assembly.clips,false))===JSON.stringify(report?.clips) &&
+        if(assembly.kind==='browser'){
+          valid=assembly.source.ready&&report?.kind==='imported'&&report.source?.sha256===assembly.source.checksum&&
+            report.source.bytes===assembly.source.bytes&&report.audio===false&&!!checkReport(report)
+        }else valid=JSON.stringify(cuts(assembly.clips,false))===JSON.stringify(report?.clips) &&
           await matchesTake(report,null,'assemble',assembly.clips,assembly.mix,assembly.captions).catch(()=>false)
       } else {
         const {draft}=await row(db,'SELECT draft FROM revisions WHERE workspace=$1 AND id=$2',agent.workspace,job.revision)
@@ -452,7 +465,8 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
       await stored(()=>media.put(file,'report',bytes))
       await verified(file,'report',file.report_bytes,file.report_sha)
       // A retry shares the same objects. Only cleanup can remove unpublished files.
-      const completed=await row(db,`UPDATE jobs SET state='completed',updated=$1,media_id=$2,seconds=$3,checksum=$4,lease=NULL,expires=NULL
+      const completed=await row(db,`UPDATE jobs SET state='completed',updated=$1,media_id=$2,seconds=$3,checksum=$4,lease=NULL,expires=NULL,
+        assembly=CASE WHEN assembly->>'kind'='browser' THEN NULL ELSE assembly END
         WHERE workspace=$5 AND id=$6 AND runner=$7 AND lease=$8 AND expires>$1 AND state='uploading' RETURNING `+view,
         now(),file.id,report.output.seconds,file.movie_sha,file.workspace,id,agent.id,lease)
       requireThat(completed,409,'The recording stopped before upload completed.')

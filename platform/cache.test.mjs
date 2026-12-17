@@ -97,6 +97,25 @@ test('two private relays share encrypted frames and consume each queued input on
   await assert.rejects(send(a,await screen.seal('late')),{status:409})
 })
 
+test('idle editor and worker on different replicas receive one input and its next frame',async t=>{
+  const [first,second]=await clients(t)
+  const jobs={controlRunner:()=>{},controlAuthor:()=> 'preparing'}
+  const a=controlRelay(jobs,Date.now,first),b=controlRelay(jobs,Date.now,second)
+  const id=randomUUID(),key=(await endpoint()).publicKey
+  const envelope=seq=>({seq,iv:'a'.repeat(16),box:'b'.repeat(24)})
+  await a.publish(null,id,null,{key,screen:envelope(1)})
+  const next=b.poll(null,id,{after:1,wait:true})
+  const listener=a.publish(null,id,null,{key,repeat:1,hold:250})
+  await new Promise(resolve=>setTimeout(resolve,15))
+  await b.poll(null,id,{after:1,input:envelope(1),sendOnly:true})
+  assert.deepEqual(await listener,{fast:true,inputs:[envelope(1)]})
+  assert.deepEqual(await a.publish(null,id,null,{key,screen:envelope(2)}),{inputs:[]})
+  assert.deepEqual(await next,{state:'preparing',fast:true,key,screen:envelope(2)})
+  await assert.rejects(a.publish(null,id,null,{key,repeat:1,hold:25}),{status:409})
+  await b.drop(id)
+  await assert.rejects(a.publish(null,id,null,{key,repeat:2,hold:25}),{status:409})
+})
+
 test('two API polls cannot enqueue the same action twice',async t=>{
   const [first,second]=await clients(t)
   const id=randomUUID(),key=(await endpoint()).publicKey

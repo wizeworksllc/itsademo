@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
-import { actions, locators, readDraft, toScenario } from '../web/public/model.mjs'
+import { tabActions, locators, readTabDraft, toScenario } from '../web/public/model.mjs'
 import { guide } from './guide.mjs'
 
 const draft = z.strictObject({
@@ -14,7 +14,7 @@ const draft = z.strictObject({
   scenes:z.array(z.strictObject({
     name:z.string().max(90), line:z.string().max(180).optional(),
     steps:z.array(z.strictObject({
-      action:z.enum(actions), by:z.enum(locators).optional(),
+      action:z.enum(tabActions), by:z.enum(locators).optional(),
       value:z.string().max(512).optional().describe('Accessible target name or selector'),
       input:z.string().max(2048).optional().describe('Demo text or option label. Never a secret.'),
       duration:z.number().int().optional().describe('Pause in milliseconds')
@@ -33,21 +33,23 @@ function tools() {
   }, () => result(guide))
   server.registerTool('compile_demo', {
     title:'Check and compile an ItsaDemo project',
-    description:'Convert a Studio draft into portable project and CLI JSON. Use only public test data. Never executes actions or fetches the URL. Save the project and script as separate files.',
+    description:'Check a Studio project. Use signIn without input or target for private login in the browser extension. These projects return no CLI script. Use only public test data. Never executes actions or fetches the URL.',
     inputSchema:z.strictObject({project:draft}), annotations
   }, ({project}) => {
     try {
-      const normalized = readDraft(project)
-      const script = toScenario(normalized)
-      const steps = script.scenes.flatMap(scene => scene.steps)
+      const normalized = readTabDraft(project)
+      const linked = normalized.scenes.some(scene=>scene.steps.some(s=>s.action==='signIn'))
+      const script = linked ? null : toScenario(normalized)
+      const scenes = (script??normalized).scenes
+      const steps = scenes.flatMap(scene => scene.steps)
       return result({
         project:normalized, script,
         review:{
           destination:new URL(normalized.url).origin,
-          scenes:script.scenes.length, steps:steps.length,
+          scenes:scenes.length, steps:steps.length,
           checks:steps.filter(s => s.action === 'assert').length,
           interactions:steps.filter(s => ['click','type','select'].includes(s.action)).map(s => s.action),
-          status:'Compiled only. Validate and review before running locally.'
+          status:linked?'Open the project in Studio and choose Use browser extension. The author signs in privately and resumes in that tab.':'Compiled only. Validate and review before running locally.'
         }
       })
     } catch (error) {

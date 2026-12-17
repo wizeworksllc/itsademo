@@ -222,6 +222,7 @@ export async function compose(tmp, draft, spec, camera, cues) {
         used = 0;
         input.putImageData(pixels, 0, 0);
         const ms = frames++ * 1000 / fps;
+        camera.drawHighlights?.(input, ms);
         const cue = spec.captions === 'burn' && cues.find(c => c.start <= ms && ms < c.end);
         body(source, camera, ms, cue);
         if (intro && ms < 300) {
@@ -247,7 +248,15 @@ export async function compose(tmp, draft, spec, camera, cues) {
   }
   const ffmpeg = process.env.ITSADEMO_FFMPEG || 'ffmpeg';
   const raw = ['-f', 'rawvideo', '-pix_fmt', 'rgba'];
-  const decoder = spawn(ffmpeg, ['-v', 'error', '-i', draft, ...raw, 'pipe:1'], { windowsHide: true });
+  // Extension uploads are untrusted variable-rate movies. Decode only local
+  // MOV-family video and bound both the decoded size and the output timeline.
+  const decode = camera.tabSource ? [
+    '-xerror', '-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0',
+    '-max_pixels', '2228224', '-threads', '2', '-noautorotate', '-i', draft,
+    '-map', '0:v:0', '-an', '-sn', '-dn', '-vf', 'fps=30,tpad=stop_mode=clone:stop_duration=1,scale=' + width + ':' + height,
+    '-frames:v', String(camera.tabSource.frames), '-threads', '2'
+  ] : ['-i', draft];
+  const decoder = spawn(ffmpeg, ['-v', 'error', ...decode, ...raw, 'pipe:1'], { windowsHide: true });
   const encoder = spawn(ffmpeg, ['-v', 'error', '-n', ...raw, '-s', width + 'x' + height,
     '-framerate', String(fps), '-i', 'pipe:0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
     '-threads', '4', '-preset', 'veryfast', '-crf', '15', '-movflags', '+faststart', file], { windowsHide: true });

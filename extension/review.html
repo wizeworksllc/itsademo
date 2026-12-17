@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review recording · ItsaDemo!</title>
+<link rel="stylesheet" href="review.css">
+<main>
+  <header><img src="48.png" alt="">ItsaDemo<span>!</span></header>
+  <h1>Preparing your recording</h1>
+  <p role="status">Keep this tab open. Your video stays on this device.</p>
+  <video hidden controls playsinline></video>
+  <footer hidden><button id="discard">Discard</button><a id="download">Download video</a></footer>
+  <section hidden id="cloud">
+    <h2>Render in Studio</h2>
+    <strong id="destination"></strong>
+    <p>Send this silent video, step times and target positions to your workspace. Studio uses the saved scenario and creates a private recording. The site will not run again.</p>
+    <form>
+      <fieldset>
+        <label><input name="embedded" type="checkbox"> Branded frame</label>
+        <label><input name="zoom" type="checkbox"> Camera zoom</label>
+        <label><input name="highlights" type="checkbox"> Highlights</label>
+        <label><input name="captions" type="checkbox"> Scene captions</label>
+      </fieldset>
+      <small>Zoom uses Focus and Wide steps. Captions use scene narration. Voice synthesis requires the CLI.</small>
+      <label><input type="checkbox" required id="consent"> I reviewed this video for private details and approve the upload.</label>
+      <div><button id="send">Upload and render</button> <button type="button" id="cancel" hidden>Cancel upload</button></div>
+    </form>
+    <p id="progress" role="status"></p>
+  </section>
+</main>
+<script src="upload.js"></script>
+<script src="review.js"></script>
+</html>

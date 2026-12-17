@@ -32,6 +32,14 @@ try {
   assert.ok((await compile({...project,review:'bad'})).isError)
   assert.ok((await compile({...project,scenes:[]})).isError)
   assert.equal((await compile({...project,captions:true})).structuredContent.script.captions,'burn')
+  const gated=structuredClone(project)
+  gated.scenes[0].steps.unshift({action:'signIn'})
+  const tab=(await compile(gated)).structuredContent
+  assert.equal(tab.script,null)
+  assert.equal(tab.project.scenes[0].steps[0].action,'signIn')
+  assert.match(tab.review.status,/browser extension/)
+  gated.scenes[0].steps[0].input='unexpected'
+  assert.ok((await compile(gated)).isError)
   console.log('HTTP MCP discovery, guide, compilation, CLI parsing, invalid input and origin checks passed')
 } finally {
   await client.close()

@@ -3,7 +3,7 @@ import { decode } from './private-channel.mjs'
 const $=name=>document.getElementById('private-'+name)
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 
-export async function privatePanel(post,job,session,site,provider,manageResources=false) {
+export async function privatePanel(post,job,session,site,provider,manageResources=false,approveLive=()=>true) {
   const panel=$('panel'),canvas=$('screen'),text=$('text'),hint=$('hint'),view=$('view')
   const path='jobs/'+job.id+'/'
   const events=new AbortController(),queue=[]
@@ -101,6 +101,7 @@ export async function privatePanel(post,job,session,site,provider,manageResource
   on($('back'),'click',()=>send({type:'back'}))
   on($('popup'),'click',()=>send({type:'closePopup'}))
   on($('resume'),'click',()=>{
+    if (!approveLive()) return
     if (!send({type:'resume',token:ready})) return
     starting=true
     hide()

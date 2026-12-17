@@ -4,12 +4,15 @@
 const utf8=new TextEncoder()
 const algorithm={name:'ECDH',namedCurve:'P-256'}
 export function encode(data) {
+  if (typeof Buffer!=='undefined' && Buffer.isBuffer(data)) return data.toString('base64')
   const bytes=new Uint8Array(data)
+  if (bytes.toBase64) return bytes.toBase64()
+  if (typeof Buffer!=='undefined') return Buffer.from(bytes).toString('base64')
   let text=''
   for (let i=0;i<bytes.length;i+=16384) text+=String.fromCharCode(...bytes.subarray(i,i+16384))
   return btoa(text)
 }
-export const decode=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0))
+export const decode=value=>Uint8Array.fromBase64?Uint8Array.fromBase64(value):Uint8Array.from(atob(value),c=>c.charCodeAt(0))
 
 export async function endpoint() {
   const pair=await crypto.subtle.generateKey(algorithm,false,['deriveKey'])

@@ -57,6 +57,31 @@ test('private preview expires when the tab stops polling and is erased on comple
   relay.close()
 })
 
+test('editor wakes both directions without republishing unchanged screens or duplicating input',async t=>{
+  const relay=controlRelay({controlAuthor:()=> 'preparing',controlRunner:()=>{}})
+  t.after(()=>relay.close())
+  const key=(await endpoint()).publicKey
+  const envelope=seq=>({seq,iv:'a'.repeat(16),box:'b'.repeat(24)})
+  const publish=packet=>relay.publish(null,'id','lease',{key,...packet})
+  const poll=body=>relay.poll(null,'id',body)
+  await publish({screen:envelope(1)})
+  const reading=poll({after:1,wait:true})
+  const listening=publish({repeat:1,hold:250})
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(await poll({after:1,input:envelope(1),sendOnly:true}),{state:'preparing'})
+  assert.deepEqual(await listening,{fast:true,inputs:[envelope(1)]})
+  assert.deepEqual(await publish({screen:envelope(2)}),{inputs:[]})
+  assert.deepEqual(await reading,{fast:true,state:'preparing',key,screen:envelope(2)})
+  await assert.rejects(publish({repeat:1,hold:100}),{status:409})
+  await assert.rejects(publish({repeat:2,hold:251}),{status:400})
+  const closed=assert.rejects(poll({after:2,wait:true}),{status:409})
+  const dropped=assert.rejects(publish({repeat:2,hold:250}),{status:409})
+  await new Promise(resolve=>setImmediate(resolve))
+  relay.drop('id')
+  await Promise.all([closed,dropped])
+  await assert.rejects(publish({repeat:2,hold:100}),{status:409})
+})
+
 test('temporary Microsoft destinations require a private session and a matching supervisor policy',async()=>{
   const extra=microsoftPolicy(policy),controller=(await endpoint()).publicKey
   const request={...job,controller,live:extra.id}
@@ -146,6 +171,26 @@ test('host refuses unknown destinations and nonpublic DNS answers before connect
     await run([frame(OPEN,1,[0]),frame(END)],async()=>['93.184.216.34',ip])
   }
   assert.equal(calls,0)
+})
+
+test('website traffic continues during a pending browser input request',async()=>{
+  const input=new PassThrough(),output=new PassThrough()
+  const pending=Promise.withResolvers(),opened=Promise.withResolvers()
+  const relay=collect(liveNetwork(input,output,policy,AbortSignal.timeout(3000),async()=>['93.184.216.34'],()=>{
+    const socket=new PassThrough()
+    socket.setTimeout=()=>{}
+    opened.resolve()
+    return socket
+  },()=>pending.promise))
+  input.write(frame(CONTROL,1,JSON.stringify({hold:180})))
+  input.write(frame(OPEN,1,[0]))
+  const timeout=setTimeout(()=>opened.reject(Error('Site traffic stalled')),1500)
+  try{await opened.promise}finally{clearTimeout(timeout)}
+  const response=once(output,'data')
+  pending.resolve({inputs:[]})
+  assert.equal((await response)[0][0],CONTROL)
+  input.end(frame(END))
+  await relay
 })
 
 test('host pins one public result per origin for the entire take and closes sockets on cancellation',async()=>{

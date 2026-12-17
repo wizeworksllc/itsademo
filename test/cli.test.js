@@ -21,6 +21,18 @@ async function workspace(t) {
   return dir;
 }
 
+test('validate checks Studio projects with a private browser checkpoint', async t => {
+  const path = join(await workspace(t), 'demo.itsademo.json');
+  const project = { name:'Tour', url:'https://example.org/', scenes:[{ name:'Home', steps:[
+    { action:'signIn' }, { action:'assert', by:'heading', value:'Dashboard' }
+  ] }] };
+  await writeFile(path, JSON.stringify(project));
+  assert.match((await cli('validate', path)).stdout, /2 steps · 1 private sign-in/);
+  project.scenes[0].steps[0].input = 'forbidden';
+  await writeFile(path, JSON.stringify(project));
+  await assert.rejects(cli('validate', path), /Private sign-in cannot contain/);
+});
+
 test('bundled YAML and init resolve paths relative to the script', async t => {
   const dir = await workspace(t);
   await cli('init', dir);

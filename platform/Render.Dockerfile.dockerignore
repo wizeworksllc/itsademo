@@ -2,6 +2,13 @@
 !package.json
 !package-lock.json
 !src/evidence.js
+!src/presentation.js
+!src/camera.js
+!src/brand.js
+!images/logo-full.png
+!images/logo-mark.png
+!brands/itsademo.yaml
+!platform/browser-render.mjs
 !src/redact.js
 !web/local-assembly.mjs
 !web/local-masks.mjs

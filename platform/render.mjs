@@ -20,6 +20,7 @@ async function renderMasked() {
 const stdio=process.argv[2]==='--stdio'
 const kind=stdio?await unpack(process.stdin,'.'):process.argv[2]
 const report=kind==='probe'?await probe('source.mp4',true):kind==='mask'?await renderMasked():
+  kind==='browser'?await (await import('./browser-render.mjs')).renderBrowser():
   await renderAssembly({workspace:true,preview:kind==='preview'})
 if (stdio) await pipeline(result(report,'.'),process.stdout)
 else await writeFile('report.json',JSON.stringify(report),{flag:'wx',mode:0o600})

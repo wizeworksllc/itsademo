@@ -1,0 +1,816 @@
+import { $,esc,ic,btn,options,tag,mark,notify,ask,flatten,nameOf,verbs } from './desk-ui.mjs'
+import { step,readEditable,readTabDraft,toScenario,tabActions,locators,effects } from './model.mjs'
+import { tabAuthoring } from './tab-authoring.mjs'
+
+// This surface only handles authoring. A worker receives the validated
+// scenario definition, never the inspector, preview DOM or overlays.
+export function scenarioEditor({data,restore,item,space,sites,preview,records,classic,setup,run,history,save,api}){
+ const root=$('#main'),controller=new AbortController(),sa=controller.signal
+ const on=(node,event,handler)=>node.addEventListener(event,handler,{signal:sa})
+ const clone=structuredClone
+ let d=clone(restore||data.draft),version=data.version,saved=JSON.stringify(data.draft)
+ let selected=preview&&item.name==='LinkedIn app review'?4:0,mode='Visual',code=null
+ let left=true,right=true,logOpen=true,pick=false,logs=[],busy=false
+ let browser,address,privateMode=false,zoomed=false
+ let review,scrolling=false,wheel=0,waitingForRun=false
+ let delayedHint
+ const past=[],future=[]
+ const dirty=()=>code!==null||JSON.stringify(d)!==saved
+ const usable=()=>preview||d.url===location.origin+'/forma.html'
+ const rocket=()=>preview&&d.url!==location.origin+'/forma.html'&&!d.url.includes('forma.')
+ const lookup=()=>flatten(d)[selected]
+ const log=(message,ok=true)=>{
+  logs.push({message,ok,time:new Date().toLocaleTimeString('en-GB')})
+  if(logs.length>100)logs.shift()
+  showLog()
+ }
+ function showLog(){
+  const out=$('#logArea')
+  if(!out)return
+  out.innerHTML=logs.map(e=>`<div>${e.ok?ic('check'):ic('close')}<time>${e.time}</time><span>${esc(e.message)}</span></div>`).join('')||'<p>Run a preview to check your steps.</p>'
+  out.scrollTop=out.scrollHeight
+ }
+ const snap=()=>({d:clone(d),selected})
+ function remember(){
+  past.push(snap());if(past.length>40)past.shift()
+  future.length=0
+ }
+ function change(fn,redraw=true){
+  remember()
+  fn()
+  if(redraw)paint()
+  else updateBar()
+ }
+ function travel(from,to){
+  if(!from.length)return
+  to.push(snap())
+  ;({d,selected}=from.pop())
+  code=null;paint()
+ }
+ function updateBar(){
+  $('#saved').textContent=tabs?.dirty?'Review captured steps':dirty()?'Unsaved changes':'Saved · v'+version
+  $('#saved').classList.toggle('pending',dirty()||!!tabs?.dirty)
+  for(const [key,stack] of [['undo',past],['redo',future]])$('[data-ed="'+key+'"]').disabled=!stack.length||code!==null
+  const linked=tabs?.state==='ready'||tabs?.state==='running'
+  const runButton=$('[data-ed=run]')
+  const title=linked?'Run in tab':!preview&&flatten(d).some(r=>r.item.action==='signIn')?'Connect tab':'Run scenario'
+  if(runButton.textContent!==title)runButton.innerHTML=ic('play')+title
+  for(const key of ['run','one','from','all']){
+   const button=$('[data-ed="'+key+'"]')
+   if(button)button.disabled=!!tabs?.active&&tabs.state!=='ready'
+  }
+  const tools=$('.bottomBar span')
+  if(tools)tools.textContent=linked?'Disconnect your tab to use the cloud browser.':
+   tabs?.active?'Pause before entering private information.':pick?'Choose an element in the preview.':
+   mode==='Record'?(usable()?'Capture sample actions only. Never enter credentials.':'Only confirmed actions are added. Use private mode to sign in.'):'Preview controls stay out of the video.'
+ }
+ const control=(k,t='',glyph='',cls='',tip='')=>btn(k,t,glyph,cls,tip).replace('data-act','data-ed')
+ const tabs=preview?null:tabAuthoring({signal:sa,control,getDraft:()=>d,report:log,
+  refresh(){
+   if(sa.aborted)return
+   updateBar()
+   if(!$('#web'))return
+   const pos=$('.tabAuthor:has([data-ed="ext:insert"]) ol')?.scrollTop||0
+   surface()
+   const list=$('.tabAuthor ol')
+   if(list)list.scrollTop=['ended','review'].includes(tabs.state)?pos:list.scrollHeight
+   const badge=$('.address .pill')
+   if(badge)badge.textContent=tabs.active?'Extension':usable()?'Sample':'Ready'
+  },
+  insert(steps){
+   const {scene,j}=lookup()
+   if(scene.steps.length+steps.length>100)throw Error('This scene can fit '+(100-scene.steps.length)+' more steps. Choose another scene or remove steps.')
+   change(()=>{scene.steps.splice(j+1,0,...steps);selected+=steps.length},false)
+   log('Added '+steps.length+(steps.length===1?' step':' steps')+' from your browser')
+  }
+ })
+ const field=(k,label,v,max=512,kind='text')=>`<label>${label}<input data-field="${k}" type="${kind}" value="${esc(v)}" maxlength="${max}" ${kind==='number'?'min="1" max="600000"':''}></label>`
+ const sel=(key,label,arr,v)=>`<label>${label}<select data-field="${key}">${options(arr,v)}</select></label>`
+ function outline(){
+  return flatten(d).map(({item:s,scene},j)=>`<button draggable="true" data-ed="choose:${j}" class="step ${selected===j?'selected':''}" aria-pressed="${selected===j}">
+  ${ic('grip')}<span>${j+1}</span>${ic(({click:'cursor',type:'type',assert:'check',pause:'clock',highlight:'target',wide:'expand',focus:'zoom'})[s.action]||'list')}
+  <span><strong>${esc(nameOf(s))}</strong><small>${esc(scene.name)}</small></span></button>`).join('')
+ }
+ function inspector(){
+  const {item:s,scene}=lookup()
+  const target=!['pause','wide','signIn'].includes(s.action)
+  return `<div class="cap"><h3>${ic('cursor')} ${verbs[s.action]}${target?' element':''}</h3>${control('right','','panel','plain','Collapse inspector')}</div>
+  <div class="config">
+  ${sel('action','Action',tabActions.map(a=>[a,verbs[a]]),s.action)}
+  ${s.action==='signIn'?'<p>Use the browser extension. Place this step before opening sign-in. Wait for Capture off, sign in yourself, then continue from the extension on the same site.</p>':''}
+  ${target?`<div class="target">${field('value','Target',s.value)}${control('pick',pick?'Cancel':'Pick element','target',pick?'accent':'')}</div>
+  ${sel('by','Find element by',locators.map(x=>[x,x==='css'?'CSS selector':x==='testId'?'Test ID':x[0].toUpperCase()+x.slice(1)]),s.by)}`:''}
+  ${['type','select'].includes(s.action)?field('input',s.action==='type'?'Text to enter':'Option label',s.input,2048):''}
+  ${s.action==='pause'?field('duration','Duration (ms)',s.duration,6,'number'):control('wait','Add wait after step','clock','plain redText')}
+  <hr>${field('scene','Scene name',scene.name,90)}
+  <label>Scene narration<textarea data-field="line" maxlength="180" rows="3">${esc(scene.line)}</textarea></label>
+  <small>Applies to every step in this scene.</small>
+  <div class="row">${control('up','','up','','Move up')}${control('down','','down','','Move down')}${control('remove','Delete step','delete')}</div>
+  <details><summary>Scenario settings</summary>${field('name','Scenario name',d.name,90)}${field('url','Starting URL',d.url,2048)}
+  ${effects.map(k=>`<label class="check"><input type="checkbox" data-field="${k}" ${d[k]?'checked':''}>${k[0].toUpperCase()+k.slice(1)}</label>`).join('')}
+  </details></div>`
+ }
+ function paint(){
+  clearReview()
+  if(browser&&d.url!==address)void disconnect()
+  root.className='editor'
+  const all=flatten(d)
+  selected=Math.max(0,Math.min(selected,all.length-1))
+  const origin=URL.parse(d.url)?.origin
+  const site=sites.find(s=>s.origin===origin||(s.origin==='forma'&&item.sample&&d.url===data.draft.url))
+  const names=[...new Set(sites.map(s=>s.name))]
+  const app=site?.name||origin||'Choose application'
+  const tab=(k,glyph)=>control('mode:'+k,k,glyph,mode===k?'on':'')
+  const scroll=$('.outline')?.scrollTop||0
+  const screen=$('.screenScroll'),sx=screen?.scrollLeft,sy=screen?.scrollTop
+  root.innerHTML=`<div class="editTop"><div><h2>${esc(d.name||'Untitled scenario')}</h2><small>${esc(app)}</small></div>
+  <span id="saved"></span><div class="row">${control('undo','','undo','','Undo')}${control('redo','','redo','','Redo')}${control('versions','','clock','','Version history')}${control('validate','Validate','check')}${control('save','Save','save')}${control('run','Run scenario','play','primary')}</div></div>
+  <div class="selectors">
+  ${sel('app','Application',names.includes(app)?names:[app,...names],app)}
+  ${sel('env','Environment',site?sites.filter(x=>x.name===app).map(x=>[x.origin,x.environment+' · '+(URL.parse(x.origin)?.host||x.origin)]):[['','Unassigned']],site?.origin)}
+  <div class="tabs">${tab('Visual','list')}${tab('Script','code')}${tab('Record','circle')}${tab('Runs','clock')}</div></div>
+  ${mode==='Script'?`<section class="panel script"><div class="cap"><h3>Scenario JSON</h3>${control('apply','Apply script','check','primary')}</div>
+  <textarea id="json" aria-label="Scenario JSON" spellcheck="false"></textarea><p role="alert" class="error"></p></section>`:
+  mode==='Runs'?`<section class="panel"><div class="cap"><h3>Execution history</h3>${control('versions','Versions','clock')}</div>${records()}</section>`:
+  `<div class="panes ${left?'':'noLeft'} ${right?'':'noRight'}">
+  <section class="panel left"><div class="cap"><h3>Steps (${all.length})</h3>${control('add','Add step','plus','accent')}${control('left','','panel','plain','Collapse steps')}</div>
+  <div class="outline">${outline()}</div></section>
+  <div role="separator" tabindex="0" aria-label="Resize steps" aria-orientation="vertical" data-resize="left"></div>
+  <div class="center"><section class="panel view">
+  <div class="cap"><h3>${ic('screen')} Browser preview</h3>
+  <div class="row">${!left?control('left','Steps','list'):''}${!right?control('right','Inspector','panel'):''}${control('refresh','','repeat','','Reset preview')}${control('expand','','expand','','Focus browser')}</div></div>
+  <div class="address">${ic('lock')}<span>${esc(d.url||'Choose a starting URL')}</span>${browser?'<span id="liveTime"></span>'+control('close','Close browser','close'):tag(tabs?.active?'Extension':usable()?'Sample':'Ready')}</div>
+  <div id="web"></div></section>
+  <div role="separator" tabindex="0" aria-label="Resize log" aria-orientation="horizontal" data-resize="log"></div>
+  <section class="panel log ${logOpen?'':'folded'}"><div class="cap"><h3>${ic('terminal')} Execution log</h3>${control('clear','Clear')}${control('log','','down','plain',logOpen?'Collapse log':'Show log')}</div>
+  <div class="row runBar">${control('one','Run step','play')}${control('from','Run from here','play')}${control('all','Preview all','repeat')}</div><div id="logArea" role="log"></div></section></div>
+  <div role="separator" tabindex="0" aria-label="Resize inspector" aria-orientation="vertical" data-resize="right"></div>
+  <section class="panel right">${inspector()}</section></div>`}
+  <div class="bottomBar"><span></span><div class="row">${control('setup','Recording options','settings','plain')}${control('advanced','Open Studio tools','northeast','plain')}</div></div>`
+  if(mode==='Script'){
+   const {brand,...fields}=d
+   $('#json').value=code??JSON.stringify(fields,null,2)
+  }
+  if($('.outline')){
+   $('.outline').scrollTop=scroll
+   const row=$('.step.selected'),container=$('.outline')
+   if(row.offsetTop+row.offsetHeight>scroll+container.clientHeight||row.offsetTop<scroll)container.scrollTop=row.offsetTop-80
+   surface()
+   if(screen&&$('.screenScroll'))$('.screenScroll').scrollTo(sx,sy)
+   showLog()
+  }
+  updateBar()
+ }
+
+ async function disconnect(){
+  clearTimeout(delayedHint)
+  delayedHint=undefined
+  clearReview()
+  wheel=0
+  const open=browser
+  browser=null;privateMode=pick=zoomed=false
+  if(open)await open.close().catch(()=>notify('Could not confirm browser closure. The preview will time out.'))
+ }
+ async function connect(){
+  if(tabs?.active)throw Error('Finish and review your tab capture before using the cloud browser.')
+  const url=URL.parse(d.url)
+  if(url?.protocol!=='https:'||url.username||url.password)throw Error('Enter a public HTTPS address in Scenario settings first.')
+  const needsSave=JSON.parse(saved).url!==d.url
+  const ok=await ask('Open live browser?',`<p>Visit <strong>${esc(url.origin)}</strong> for up to three minutes. This uses one cloud start. Closing the preview cancels that job without making a video.</p>
+    <p>${needsSave?'Save this version first. ':''}Steps run on the real site. Use private mode for sign-in. Only add test data to a scenario.</p>`,needsSave?'Save and open':'Open browser')
+  if(!ok||sa.aborted)return false
+  if(needsSave){validate();await persist()}
+  const w=await api('workspace')
+  if(w.selected.version!==version)throw Error('This scenario changed. Reopen it before previewing.')
+  if(!w.live||!w.revision||w.plan?.site!==url.origin)throw Error(w.issue||'Save a valid scenario with voice off and check public site access in Recording options.')
+  if(!w.runners.some(r=>r.target==='managed'&&r.online))throw Error('The cloud browser is offline. Check Workers.')
+  const {openBrowser}=await import('./editor-browser.mjs')
+  if(sa.aborted)return false
+  address=d.url
+  const opened=await openBrowser(api,w,updateLive,message=>{
+   browser=null;pick=privateMode=false
+   if(!sa.aborted){paint();log(message,false);notify(message)}
+  })
+  if(sa.aborted||address!==d.url){await opened.close();return false}
+  browser=opened
+  paint()
+  log('Opening '+url.origin)
+  return true
+ }
+ function liveSurface(){
+  const web=$('#web')
+  web.className='liveWeb'
+  if(!browser){
+   web.innerHTML=tabs.active?tabs.render():tabs.intro()
+   return
+  }
+
+  const recording=mode==='Record'
+  web.innerHTML=`<div class="liveControls">
+    <div class="liveTools">
+     ${privateMode?control('private','Exit private','lock','accent')+control('text','Type','type')+control('key:Tab','Tab')+control('key:Enter','Enter'):
+     control('mode:'+(recording?'Visual':'Record'),recording?'Pause':'Record','circle',recording?'capturing':'')+control('private','Private','lock','','Sign in without adding steps')}
+     ${control('zoom',zoomed?'Fit':'Zoom','zoom')}
+     ${control('scroll:-1','','up','','Scroll up')}${control('scroll:1','','down','','Scroll down')}
+    </div><div id="liveHint" role="status"></div>
+   </div>
+   <form id="liveAction" autocomplete="off" hidden></form>
+   <div class="screenScroll ${zoomed?'magnified':''}"><div class="screenImage"><i id="pointerBox" hidden></i></div></div>`
+  $('.screenImage').prepend(browser.canvas)
+  updateLive()
+ }
+ function updateLive(){
+  const hint=$('#liveHint')
+  if(!browser||!hint)return
+  const f=browser.frame
+  if(review&&(review.epoch!==f?.epoch||(review.field&&review.field!==f?.focus?.id))){
+   clearReview()
+   notify('The page changed. Choose the control again.')
+  }
+  const time=f?'Live · '+Math.floor(f.seconds/60)+':'+String(f.seconds%60).padStart(2,'0'):'Opening…'
+  if($('#liveTime').textContent!==time)$('#liveTime').textContent=time
+  const textButton=$('[data-ed=text]')
+  if(textButton)textButton.disabled=!f?.focus||f.focus.kind==='Control'
+  // Avoid flashing a loading message for an interaction that finishes in
+  // a few frames. Keep the canvas in place while scrolling.
+  if(busy||review||scrolling)$('#pointerBox').hidden=true
+  browser.canvas.setAttribute('aria-busy',String(busy||scrolling))
+  if(!busy||review){
+   clearTimeout(delayedHint)
+   delayedHint=undefined
+  }else if(f&&delayedHint===undefined){
+   delayedHint=setTimeout(()=>{
+    delayedHint=null
+    if(!sa.aborted)updateLive()
+   },220)
+  }
+  const status=!f?(waitingForRun?'Opening the website to run your steps…':'Waiting for the browser…'):
+   busy&&delayedHint===null?'Waiting for the website…':
+   privateMode?'Private · Select a field to type. No steps will be added.':
+   pick?'Choose a target for step '+(selected+1)+'. Esc cancels.':
+   mode==='Record'?'Recording actions · New steps go after step '+(selected+1)+'.':'Paused · Try actions here without adding steps.'
+  const next=!busy&&f?.notice&&(privateMode||f.notice.includes('error'))?f.notice:status
+  if(hint.textContent!==next)hint.textContent=next
+ }
+ function clearReview(){
+  if(!review)return
+  review=null
+  browser?.clear()
+  const form=$('#liveAction')
+  if(form){
+   form.hidden=true;form.replaceChildren()
+   $('.liveControls').hidden=false
+  }
+ }
+ function showReview(next){
+  review=next
+  const form=$('#liveAction')
+  const {field,privateClick,target,choices,recording}=next
+  const kind=target?.kind
+  const entry=kind==='type'||kind==='select'
+  const methods=entry?[kind,'click','assert','hover']:['click','assert','hover']
+  const verb=field?'Send privately':privateClick?'Confirm click':recording?'Run & add':'Run once'
+  const inputHTML=choices?.length?`<select name="input" aria-label="Option" required>
+   <option value="">Choose an option</option>${options(choices)}</select>`:
+   `<input name="input" aria-label="${field?'Private text':'Test value'}" placeholder="${field?'Private '+next.label.toLowerCase():kind==='type'?'Enter test text':'Exact option label'}" type="${field?'password':'text'}" maxlength="${field?1024:2048}" required autocomplete="${field?'new-password':'off'}">`
+  form.innerHTML=`<div class="liveTools">
+   ${target?`<select name="method" aria-label="Browser action">${options(methods.map(k=>[k,k==='type'?'Type':verbs[k]]),kind)}</select>`:ic('lock')}
+   ${entry||field?inputHTML:''}
+   <button type="submit" class="primary">${esc(verb)}</button>
+   ${control('cancelReview','','close','','Cancel action (Esc)')}
+   </div><div class="actionNote"></div>`
+  $('.liveControls').hidden=true
+  form.hidden=false
+  const {input,method}=form.elements
+  const sync=()=>{
+   const needsInput=entry&&method?.value===kind
+   if(input)input.disabled=input.hidden=!(field||needsInput)
+   const note=field?'Private text stays out of your steps.':
+    method?.value==='assert'?'Check that this element is visible.':
+    recording&&needsInput?'Runs now and saves this value. Use test data only.':
+    'Runs now and may submit a form or change the site.'
+   $('.actionNote').textContent=note
+   if(input&&!input.disabled)input.focus({preventScroll:true})
+  }
+  if(method)method.onchange=sync
+  sync()
+  if(!input)form.querySelector('button[type=submit]').focus({preventScroll:true})
+ }
+ function privateInput(){
+  const {focus,epoch}=browser.frame
+  if(!focus||focus.kind==='Control')throw Error('Choose a text field first.')
+  showReview({field:focus.id,epoch,label:focus.kind})
+  if(zoomed)centerBox(focus.box)
+ }
+ function centerBox(box){
+  const view=$('.screenScroll')
+  if(!box||!view)return
+  view.scrollTo(box.x+Math.min(box.width,view.clientWidth)/2-view.clientWidth/2,
+   box.y+box.height/2-view.clientHeight/2)
+ }
+ async function commitReview(){
+  if(!review||!browser)return
+  const {target,recording,epoch,field,privateClick,row}=review
+  const form=$('#liveAction')
+  const value=form.elements.input?.disabled?'':form.elements.input?.value||''
+  const method=form.elements.method?.value
+  if(!field&&['type','select'].includes(method)&&!value.trim())throw Error('Enter a test value first.')
+  if(row&&row.item!==lookup().item)throw Error('Select the control again.')
+  const open=browser
+  clearReview()
+  updateLive()
+  if(field){
+   await open.send({type:'text',field,value},epoch)
+   return
+  }
+  if(privateClick)return open.send({type:'studio',op:'privateClick'},epoch)
+  const item=step(method,target.value,target.by,value)
+  await open.send({type:'studio',op:'run',item,picked:true},epoch)
+  if(sa.aborted||browser!==open)return
+  if(recording){
+   add(item)
+   log('Added step '+(selected+1)+' · '+verbs[method])
+  }else log(verbs[method]+' · Tried once')
+  open.canvas.focus({preventScroll:true})
+ }
+ function coordinates(event){
+  const canvas=browser.canvas,rect=canvas.getBoundingClientRect()
+  return {
+   x:Math.min(canvas.width-1,Math.max(0,Math.floor((event.clientX-rect.left)*canvas.width/rect.width))),
+   y:Math.min(canvas.height-1,Math.max(0,Math.floor((event.clientY-rect.top)*canvas.height/rect.height)))
+  }
+ }
+ async function hit(event){
+  if(review?.field||$('#liveAction [name=input]:enabled')?.value){
+   notify('Send or cancel the current input first.')
+   return
+  }
+  clearReview()
+  const open=browser,epoch=open.frame.epoch,row=lookup()
+  if(!open.frame.editor)throw Error('Update the recording worker to use live browser controls.')
+  updateLive()
+  const result=await open.send({type:'studio',op:privateMode?'privatePick':'pick',...coordinates(event)},epoch)
+  if(sa.aborted||browser!==open||row.item!==lookup().item)return
+  if(epoch!==open.frame.epoch)throw Error('The page changed. Pick the control again.')
+  if(privateMode){
+   if(result.field)return privateInput()
+   return showReview({privateClick:true,epoch})
+  }
+  const {target,choices}=result
+  if(pick){
+   pick=false
+   change(()=>Object.assign(row.item,{value:target.value,by:target.by}))
+   log('Updated target for step '+(selected+1))
+   return
+  }
+  const recording=mode==='Record'
+  if(recording&&row.scene.steps.length>=100)throw Error('This scene has 100 steps. Start another scene in Script.')
+  showReview({row,epoch,target,choices,recording})
+ }
+ async function liveRun(range){
+  const fresh=!browser
+  if(fresh&&!await connect())return
+  if(privateMode)throw Error('Exit private mode before running scenario steps.')
+  if(!browser.frame){
+   const open=browser,requested=JSON.stringify(snap())
+   waitingForRun=true
+   try{
+    if(!await open.ready||sa.aborted||browser!==open||requested!==JSON.stringify(snap()))return
+   }finally{waitingForRun=false}
+  }
+  const start=range==='all'?0:selected
+  const steps=flatten(d).slice(start,range==='one'?start+1:undefined).map(row=>clone(row.item))
+  const site=browser.frame.origin,epoch=browser.frame.epoch
+  if(steps.some(s=>['click','type','select','hover'].includes(s.action))){
+   const ok=await ask('Run on '+site+'?',`<p>${range==='all'?'Reload the starting page.':'Start on the current page.'} These actions may submit forms, publish content or change an account.</p>
+    <ol class="reviewSteps" start="${start+1}">${steps.map(s=>`<li>${esc(nameOf(s))}</li>`).join('')}</ol>`,'Confirm and run')
+   if(!ok||!browser)return
+  }
+  if(!browser||epoch!==browser.frame?.epoch)throw Error('The page changed. Review the site again.')
+  root.inert=true
+  try{
+   if(range==='all'&&!fresh)await browser.send({type:'studio',op:'reset'})
+   for(const [i,item] of steps.entries()){
+    if(sa.aborted||!browser)return
+    selected=start+i
+    paint()
+    const result=await browser.send({type:'studio',op:'run',item})
+    if(sa.aborted)return
+    if(zoomed)centerBox(result.box)
+    log('Step '+(selected+1)+' · '+verbs[item.action]+' · Passed')
+   }
+  }catch(e){
+   if(!sa.aborted)log('Step '+(selected+1)+' · '+e.message,false)
+  }finally{root.inert=false}
+ }
+ let stage='start',input='',connected=false
+ const mock=(target,t,cls='')=>`<button class="${cls}" data-sample="${esc(target)}">${t}</button>`
+ function surface(){
+  if(!usable()||tabs?.active){
+   liveSurface()
+   return
+  }
+  const r=rocket()
+  const menu=['Posts','Analytics','Settings']
+  $('#web').innerHTML=r?`<div class="mockhead">${mark('RocketEase')}<b>RocketEase</b>${menu.map(t=>mock(t,t,t==='Settings'?'active':'')).join('')}<i>JD</i></div>
+  <div class="mockbody"><aside>${['Profile','Team','Billing','Integrations'].map(t=>mock(t,t,t==='Integrations'?'active':'')).join('')}</aside><section>
+  <h3>Integrations</h3><p>Connect your accounts to publish and manage content.</p>
+  ${['LinkedIn','Instagram','Facebook'].map(t=>`<div class="service">${mark(t)}<strong>${t}</strong>${mock('Connect '+t,connected===t?'Connected':ic('link')+' Connect')}</div>`).join('')}
+  </section></div>`:
+  `<div class="mockhead"><b>// Forma</b></div><div class="gallery"><div class="between"><h3 data-heading="Projects">Projects</h3>${mock('New project','+ New project')}</div>
+  ${stage==='form'?`<label>Project name<input data-sample="Project name" autocomplete="off" value="${esc(input)}"></label>${mock('Create project','Create project')}`:
+  `${stage==='done'?'<h3 data-heading="'+esc(input)+'">'+esc(input)+'</h3>':''}<div class="swatches"><b>Solstice</b><b>Studio Index</b><b>Field Notes</b></div>`}</div>`
+  if(pick)$('#web').classList.add('picking')
+  else $('#web').classList.remove('picking')
+  const s=lookup().item
+  target(s)?.classList.add('targeted')
+ }
+ function target(s){
+  const nodes=[...$('#web').querySelectorAll('[data-sample],[data-heading]')]
+  if(s.by==='css'){
+   try{return nodes.find(el=>el.matches(s.value))}catch{return}
+  }
+  return nodes.find(el=>(el.dataset.sample??el.dataset.heading)===s.value)
+ }
+ function interact(value){
+  if(value==='New project'){input='';stage='form'}
+  if(value==='Create project')stage='done'
+  if(value.startsWith('Connect '))connected=value.slice(8)
+ }
+ function record(el){
+  if(!el)return
+  const value=el.dataset.sample??el.dataset.heading
+  const by=el.tagName==='INPUT'?'label':el.dataset.heading?'heading':'button'
+  if(pick){
+   pick=false;change(()=>Object.assign(lookup().item,{value,by}))
+   return
+  }
+  if(by==='heading')return
+  if(by==='label')input=el.value
+  else interact(value)
+  if(mode==='Record'){
+   add(step(by==='label'?'type':'click',value,by,by==='label'?input:''))
+   log('Captured '+value)
+  }else if(by!=='label')surface()
+ }
+ function add(s){
+  if(lookup().scene.steps.length>=100)throw Error('This scene has 100 steps. Start another scene in Script.')
+  change(()=>{const {scene,j}=lookup();scene.steps.splice(j+1,0,s);selected++})
+ }
+ function move(a,b){
+  const rows=flatten(d)
+  if(!rows[b]||a===b)return
+  const from=rows[a],to=rows[b]
+  if(from.scene!==to.scene&&from.scene.steps.length===1){
+   // Move the scene with its last step so the narration follows it.
+   change(()=>{
+    d.scenes.splice(from.i,1)
+    d.scenes.splice(to.i,0,from.scene)
+    selected=flatten(d).findIndex(row=>row.item===from.item)
+   })
+   return
+  }
+  if(from.scene!==to.scene&&to.scene.steps.length>=100)throw Error('This scene is full.')
+  change(()=>{from.scene.steps.splice(from.j,1);to.scene.steps.splice(to.j,0,from.item);selected=b})
+ }
+ function apply(){
+  if(code===null)return
+  const input=readEditable(JSON.parse(code))
+  if(d.brand)input.brand=d.brand
+  change(()=>{d=input;selected=0;code=null},false)
+ }
+ function validate(){
+  apply()
+  const {brand,...fields}=d
+  toScenario({...readEditable(fields),brand})
+ }
+ async function persist(){
+  apply()
+  const {brand,...fields}=d
+  readEditable(fields)
+  if(URL.parse(d.url)?.username||URL.parse(d.url)?.password)throw Error('Remove credentials from the website address.')
+  if(dirty()){
+   root.inert=true
+   try{version=await save(clone(d),version);saved=JSON.stringify(d)}finally{root.inert=false}
+  }
+  paint()
+ }
+ async function rehearse(range){
+  if(flatten(d).slice(range==='all'?0:selected,range==='one'?selected+1:undefined).some(r=>r.item.action==='signIn'))
+   throw Error('Use the browser extension for private sign-in steps.')
+  if(!usable())return liveRun(range)
+  const rows=flatten(d),start=range==='all'?0:selected
+  if(range==='all'){stage='start';input='';connected=false;surface()}
+  root.inert=true
+  try{
+   for(let n=start;n<(range==='one'?start+1:rows.length);n++){
+    const {item:s}=rows[n],el=target(s)
+    if(!['pause','wide'].includes(s.action)&&!el){log('Step '+(n+1)+' · Target unavailable in this preview',false);break}
+    if(s.action==='click')interact(el.dataset.sample||'')
+    if(s.action==='type')input=s.input
+    if(s.action==='select'){log('Step '+(n+1)+' · No menu in this fixture',false);break}
+    selected=n
+    surface()
+    log('Step '+(n+1)+' · '+nameOf(s)+' · Preview')
+    await new Promise(resolve=>setTimeout(resolve,s.action==='pause'?Math.min(1500,Math.max(0,s.duration)):280))
+    if(sa.aborted)return
+   }
+  }finally{root.inert=false;if(!sa.aborted)paint()}
+ }
+ function playInTab(range,video=false){
+  apply()
+  const start=range==='all'?0:selected
+  const steps=flatten(d).slice(start,range==='one'?start+1:undefined).map(({item:s})=>{
+   const {action,value,by,input,duration}=s
+   if(action==='pause')return {action,duration}
+   if(action==='wide'||action==='signIn')return {action}
+   return ['type','select'].includes(action)?{action,value,by,input}:{action,value,by}
+  })
+  // Validate just the requested range, allowing unfinished steps elsewhere.
+  if(video&&steps.every(s=>s.action==='signIn'))throw Error('Add at least one step to record after sign-in.')
+  const scenes=[]
+  for(let i=0;i<steps.length;i+=100)scenes.push({name:'Playback',steps:steps.slice(i,i+100)})
+  readTabDraft({name:d.name,url:d.url,scenes})
+  if(mode==='Script'||mode==='Runs'){mode='Visual';paint()}
+  const cloud=video&&!dirty()?{workspace:space,project:item.id,workspaceName:data.workspace,name:d.name,
+    version,embedded:d.embedded,zoom:d.zoom,highlights:d.highlights,captions:d.captions,
+    hasLines:d.scenes.some(s=>s.line?.trim())}:undefined
+  tabs.play({url:d.url,reset:range==='all',first:start+1,steps,video,cloud})
+ }
+ async function action(a,t,index){
+  if(tabs?.state==='ready'){
+   if(a==='video')return playInTab('all',true)
+   if(['run','all','one','from'].includes(a))return playInTab(a==='run'?'all':a)
+   if(a==='save'){await persist();return notify('Scenario saved · v'+version)}
+   if(['advanced','setup','pick','refresh'].includes(a))throw Error('Disconnect your tab to use the cloud browser and recording tools.')
+  }
+  if(tabs?.active&&['run','advanced','setup','pick','refresh','all','one','from','save'].includes(a))
+   throw Error('Finish and review your tab capture first.')
+  switch(a){
+   case 'ext':
+    await tabs.action(t,index)
+    if(['insert','start','discard','disconnect','stop'].includes(t)&&!sa.aborted)paint()
+    return
+   case 'mode':apply();mode=t;pick=false;paint();return
+   case 'cancelReview':clearReview();browser.canvas.focus({preventScroll:true});return
+   case 'choose':selected=Number(t);pick=false;paint();return
+   case 'add':{
+    const v=await ask('Add step',`<label>Action<select name="kind">${options(tabActions.map(a=>[a,verbs[a]]))}</select></label>`,'Add step')
+    if(v)add(step(v.kind))
+    return
+   }
+   case 'left':left=!left;break
+   case 'right':right=!right;break
+   case 'log':logOpen=!logOpen;break
+   case 'expand':left=right=!(left||right);break
+   case 'wait':add(step('pause'));return
+   case 'pick':if(!usable()&&!browser&&!await connect())return
+    privateMode=false;pick=!pick;break
+   case 'open':return connect()
+   case 'close':await disconnect();break
+   case 'private':privateMode=!privateMode;pick=false;break
+   case 'zoom':
+    zoomed=!zoomed;paint()
+    if(zoomed)centerBox(browser.frame?.focus?.box)
+    browser.canvas.focus({preventScroll:true})
+    return
+   case 'text':return privateInput()
+   case 'scroll':return browser.send({type:'scroll',direction:Number(t)})
+   case 'key':
+    if(t==='Enter'&&!confirm('Press Enter on this website? This may submit a form or change the account.'))return
+    await browser.send({type:'key',key:t})
+    if(t==='Tab'&&browser.frame?.focus&&browser.frame.focus.kind!=='Control')privateInput()
+    return
+   case 'up':return move(selected,selected-1)
+   case 'down':return move(selected,selected+1)
+   case 'remove':{
+    const {scene,i,j}=lookup()
+    if(scene.steps.length===1&&d.scenes.length===1)throw Error('Keep at least one step in the scenario.')
+    change(()=>{
+     if(scene.steps.length===1)d.scenes.splice(i,1)
+     else scene.steps.splice(j,1)
+     selected=Math.max(0,selected-1)
+    })
+    return
+   }
+   case 'undo':return travel(past,future)
+   case 'redo':return travel(future,past)
+   case 'save':await persist();return notify('Scenario saved · v'+version)
+   case 'run':
+    apply()
+    if(tabs&&flatten(d).some(r=>r.item.action==='signIn')){
+     if(browser)throw Error('Close the cloud browser before connecting your tab.')
+     mode='Visual'
+     paint()
+     return tabs.action('start')
+    }
+    validate();await persist();await disconnect();paint();return run()
+   case 'advanced':await persist();return classic()
+   case 'setup':await persist();return setup()
+   case 'apply':apply();mode='Visual';break
+   case 'validate':{
+    apply()
+    const {brand,...fields}=d
+    readTabDraft(fields)
+    notify('Scenario structure is valid. Targets are checked during execution.');break
+   }
+   case 'versions':return history()
+   case 'clear':logs=[];return showLog()
+   case 'refresh':
+    if(!usable())return browser?browser.send({type:'studio',op:'reset'}):connect()
+    stage='start';input='';connected=false;break
+   case 'all':case 'one':case 'from':return rehearse(a)
+  }
+  paint()
+ }
+ on(root,'submit',async e=>{
+  if(e.target.id!=='liveAction')return
+  e.preventDefault()
+  if(busy||scrolling)return
+  busy=true
+  try{await commitReview()}catch(error){notify(error.message)}
+  finally{busy=false;updateLive()}
+ })
+ on(root,'pointermove',event=>{
+  const ring=$('#pointerBox')
+  if(!ring)return
+  ring.hidden=true
+  if(event.target!==browser?.canvas||busy||scrolling||review||event.pointerType==='touch')return
+  const {x,y}=coordinates(event)
+  const rect=browser.frame?.boxes?.find(([a,b,w,h])=>x>=a&&x<a+w&&y>=b&&y<b+h)
+  if(!rect)return
+  const [a,b,w,h]=rect
+  const {width,height}=browser.canvas
+  Object.assign(ring.style,{left:a/width*100+'%',top:b/height*100+'%',width:w/width*100+'%',height:h/height*100+'%'})
+  ring.hidden=false
+ })
+ on(root,'pointerout',event=>{
+  if(event.target===browser?.canvas&&$('#pointerBox'))$('#pointerBox').hidden=true
+ })
+ // Coalesce trackpad events while the last frame is in flight. Never
+ // apply buffered movement to a new page or replay a click after scrolling.
+ async function scrollSite(delta,point){
+  if(!browser?.frame||busy||review)return
+  wheel=Math.max(-810,Math.min(810,wheel+Math.round(delta)))
+  if(scrolling||!wheel)return
+  scrolling=true
+  updateLive()
+  const open=browser,epoch=open.frame.epoch
+  try{
+   while(wheel&&browser===open&&epoch===open.frame?.epoch){
+    const distance=wheel
+    wheel=0
+    await open.send({type:'wheel',delta:distance,...point},epoch)
+   }
+  }catch(error){if(browser===open)notify(error.message)}
+  finally{wheel=0;scrolling=false;updateLive()}
+ }
+ root.addEventListener('wheel',e=>{
+  if(e.target!==browser?.canvas||!browser.frame?.editor||zoomed||e.ctrlKey||!e.deltaY)return
+  e.preventDefault()
+  void scrollSite(e.deltaY*(e.deltaMode===1?32:e.deltaMode===2?720:1),coordinates(e))
+ },{passive:false,signal:sa})
+ let swipe
+ on(root,'touchstart',e=>{
+  swipe=e.target===browser?.canvas&&browser.frame?.editor&&!zoomed&&e.touches.length===1?e.touches[0]:null
+ })
+ root.addEventListener('touchmove',e=>{
+  if(!swipe||e.touches.length!==1||e.target!==browser?.canvas){swipe=null;return}
+  const dy=swipe.clientY-e.touches[0].clientY
+  if(Math.abs(dy)<6)return
+  e.preventDefault()
+  void scrollSite(dy*browser.canvas.width/browser.canvas.clientWidth,coordinates(swipe))
+  swipe=e.touches[0]
+ },{passive:false,signal:sa})
+ on(root,'click',async e=>{
+  const sample=e.target.closest('[data-sample],[data-heading]')
+  if(waitingForRun&&e.target.closest('[data-ed=close]')){await disconnect();if(!sa.aborted)paint();return}
+  if(busy||scrolling)return
+  try{
+   if(sample && (pick||sample.tagName!=='INPUT'))return record(sample)
+   if(e.target===browser?.canvas){
+    busy=true
+    await hit(e)
+    return
+   }
+   const button=e.target.closest('[data-ed]')
+   if(!button)return
+   if(review&&button.dataset.ed!=='cancelReview')clearReview()
+   busy=true
+   await action(...button.dataset.ed.split(':'))
+  }catch(error){
+   if($('#json'))$('.script .error').textContent=error.message
+   else notify(error.message)
+  }finally{busy=false;updateLive()}
+ })
+ on(root,'input',e=>{
+  const el=e.target,k=el.dataset.field
+  if(el.dataset.testText!==undefined){
+   tabs.edit(Number(el.dataset.testText),el.value)
+   el.removeAttribute('aria-invalid')
+   return
+  }
+  if(el.id==='json'){code=el.value;updateBar();return}
+  if(!k||el.tagName==='SELECT')return
+  const obj=['line','scene'].includes(k)?lookup().scene:['name','url',...effects].includes(k)?d:lookup().item
+  const v=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value
+  change(()=>{obj[k==='scene'?'name':k]=v},false)
+  if(k==='name')$('.editTop h2').textContent=v
+  if(k==='url'){
+   if(browser){void disconnect();$('.address').innerHTML=ic('lock')+'<span></span>'+tag('Offline')}
+   $('.address span').textContent=v
+   if(!usable())surface()
+  }
+  if(['value','duration','scene'].includes(k))$('.outline').innerHTML=outline()
+ })
+ on(root,'change',e=>{
+  const el=e.target,k=el.dataset.field
+  if(el.matches('input[data-sample]')){
+   if(!pick)try{record(el)}catch(err){notify(err.message)}
+   return
+  }
+  if(el.tagName!=='SELECT'||!k)return
+  if(code!==null){
+   try{apply()}catch(err){$('.script .error').textContent=err.message;return}
+  }
+  if(k==='env'||k==='app'){
+   const v=k==='env'?sites.find(s=>s.origin===el.value):sites.find(s=>s.name===el.value)
+   if(!v||!v.origin){paint();return}
+   const url=URL.parse(d.url)
+   const next=v.origin==='forma'?location.origin+'/forma.html':v.origin+(k==='env'&&url?url.pathname:'/')
+   if(confirm('Change the starting address to '+next+'? Review your steps before running.'))change(()=>{d.url=next})
+   else paint()
+  }else change(()=>{
+    if(k==='action'&&el.value==='signIn')Object.assign(lookup().item,step('signIn'))
+    else lookup().item[k]=el.value
+  })
+ })
+ let drag=null
+ on(root,'dragstart',e=>{
+  const node=e.target.closest('.step')
+  if(node){drag=Number(node.dataset.ed.split(':')[1]);e.dataTransfer.setData('text/plain',String(drag))}
+ })
+ on(root,'dragover',e=>{if(drag!==null&&e.target.closest('.step'))e.preventDefault()})
+ on(root,'dragend',()=>{drag=null})
+ on(root,'drop',e=>{
+  const node=e.target.closest('.step')
+  if(!node||drag===null)return
+  e.preventDefault()
+  try{move(drag,Number(node.dataset.ed.split(':')[1]))}catch(err){notify(err.message)}
+  drag=null
+ })
+ function resize(el,width){
+  const side=el.dataset.resize
+  if(side==='log'){
+   const height=Math.max(162,Math.min(width,$('.center').clientHeight-240))
+   root.style.setProperty('--log',height+'px')
+   el.setAttribute('aria-valuenow',Math.round(height))
+   return
+  }
+  const other=$('.panes .panel.'+(side==='left'?'right':'left')).offsetWidth
+  const size=Math.max(220,Math.min(width,$('.panes').clientWidth-other-350))
+  root.style.setProperty('--'+side,size+'px')
+  el.setAttribute('aria-valuenow',Math.round(size))
+ }
+ on(root,'pointerdown',e=>{
+  const el=e.target
+  if(!el.dataset.resize)return
+  el.setPointerCapture(e.pointerId)
+  if(el.dataset.resize==='log'){
+   const start=e.clientY,h=$('.log').offsetHeight
+   el.onpointermove=ev=>resize(el,h+start-ev.clientY)
+   el.onlostpointercapture=()=>{el.onpointermove=null}
+   return
+  }
+  const start=e.clientX,side=el.dataset.resize,w=$('.panes .panel.'+side).offsetWidth
+  el.onpointermove=ev=>resize(el,w+(ev.clientX-start)*(side==='left'?1:-1))
+  el.onlostpointercapture=()=>{el.onpointermove=null}
+ })
+ on(root,'keydown',e=>{
+  const el=e.target
+  if(e.key==='Escape'&&!busy&&(review||pick)){
+   e.preventDefault()
+   if(review){clearReview();browser.canvas.focus({preventScroll:true})}
+   else{pick=false;paint()}
+   return
+  }
+  if(el===browser?.canvas&&!zoomed&&!review&&browser.frame?.editor){
+   const delta={ArrowDown:100,ArrowUp:-100,PageDown:680,PageUp:-680}[e.key]
+   if(delta){e.preventDefault();void scrollSite(delta,{x:720,y:405});return}
+  }
+  if(el.dataset.resize==='log'){
+   if(['ArrowUp','ArrowDown'].includes(e.key)){
+    e.preventDefault()
+    resize(el,$('.log').offsetHeight+(e.key==='ArrowUp'?20:-20))
+   }
+   return
+  }
+  if(!el.dataset.resize||!['ArrowLeft','ArrowRight'].includes(e.key))return
+  e.preventDefault()
+  const side=el.dataset.resize
+  resize(el,$('.panes .panel.'+side).offsetWidth+(e.key==='ArrowRight'?20:-20)*(side==='left'?1:-1))
+ })
+ paint()
+ on(window,'pagehide',()=>void disconnect())
+ return {dirty:()=>dirty()||!!tabs?.dirty,dispose(){controller.abort();void disconnect();root.className='';root.inert=false}}
+}

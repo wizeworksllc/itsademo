@@ -48,7 +48,7 @@ async function render(dir,kind,signal) {
 }
 
 async function prepare(dir,{kind,sources,kit,plan:input,masks},request,signal,image) {
-  const plan=kind==='probe' || kind==='mask'?null:normalize(input)
+  const plan=['probe','mask','browser'].includes(kind)?null:normalize(input)
   const expected=new Map()
   if (plan) for (const clip of plan.clips) if (!clip.card) expected.set(clip.take,clip.sha256)
   check(Array.isArray(sources) && sources.length===(plan?expected.size:1))
@@ -73,13 +73,18 @@ async function prepare(dir,{kind,sources,kit,plan:input,masks},request,signal,im
     await pipeline(response.body,createWriteStream(path,{flags:'wx',mode:0o600}),{signal})
     check(await hashFile(path)===checksum)
   }
-  if (!plan) return
   const write=(name,value)=>writeFile(join(dir,name+'.json'),JSON.stringify(value),{mode:0o600})
-  await write('assembly',plan.clips)
-  if (plan.mix) await write('mix',plan.mix)
-  const captions=captionRange(plan.captions,0,totalFrames(plan.clips))
-  if (captions) await write('captions',captions)
-  const style=brandOf(plan.clips)
+  if(kind==='browser'){
+    check(input.kind==='browser'&&sources[0].checksum===input.source.checksum)
+    await write('browser',input)
+  }else{
+    if (!plan) return
+    await write('assembly',plan.clips)
+    if (plan.mix) await write('mix',plan.mix)
+    const captions=captionRange(plan.captions,0,totalFrames(plan.clips))
+    if (captions) await write('captions',captions)
+  }
+  const style=kind==='browser'?input.brand:brandOf(plan.clips)
   if (style) {
     const {images,id}=artwork(kit)
     check(id===style)
@@ -111,9 +116,9 @@ export async function listen({origin,token,folder=tmpdir(),image},shutdown) {
   }
   async function perform(job) {
     const {id,kind,lease}=job
-    check(['export','preview','probe','mask'].includes(kind) && [id,lease].every(s=>typeof s==='string' && /^[a-f0-9-]{36}$/.test(s)))
+    check(['export','preview','probe','mask','browser'].includes(kind) && [id,lease].every(s=>typeof s==='string' && /^[a-f0-9-]{36}$/.test(s)))
     const stop=new AbortController()
-    const signal=AbortSignal.any([shutdown,stop.signal,AbortSignal.timeout(kind==='export'?3600000:300000)])
+    const signal=AbortSignal.any([shutdown,stop.signal,AbortSignal.timeout(['export','browser'].includes(kind)?3600000:300000)])
     const request=(action,data,headers)=>send(id+'/'+action,data,lease,signal,headers)
     const call=async(...args)=>(await request(...args)).json()
     let state='rendering',pending,dir

@@ -1,0 +1,439 @@
+import {chromium} from 'playwright'
+import {randomUUID} from 'node:crypto'
+import {mkdtemp,mkdir,cp,readFile,writeFile} from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import {start} from './dev.mjs'
+import {fixture} from './fixtures.mjs'
+
+import {resolve} from 'node:path'
+import {setTimeout as wait} from 'node:timers/promises'
+import {execFileSync} from 'node:child_process'
+
+const db=await fixture()
+let browser,server,container
+try{
+ await mkdir('platform/.local',{recursive:true})
+ const folder=await mkdtemp('platform/.local/desk-')
+ const storage={}
+ if(process.argv.includes('--azurite')){
+  storage.ITSADEMO_MEDIA_BACKEND='azurite'
+  storage.ITSADEMO_MEDIA_CONTAINER='qa-'+randomUUID()
+  const {BlobServiceClient}=await import('@azure/storage-blob')
+  container=BlobServiceClient.fromConnectionString('UseDevelopmentStorage=true').getContainerClient(storage.ITSADEMO_MEDIA_CONTAINER)
+ }
+ server=await start({database:db.config,port:0,folder,storage,dockerRender:process.argv.includes('--docker-render')})
+ const {origin}=server
+ // Pin Studio to this test server only. No extra site permissions.
+ const extension=resolve(folder,'extension')
+ await cp('extension',extension,{recursive:true})
+ for(const name of ['worker.js','studio.js']){
+  const file=resolve(extension,name)
+  await writeFile(file,(await readFile(file,'utf8')).replaceAll('http://127.0.0.1:4175',origin))
+ }
+ browser=await chromium.launchPersistentContext('',{channel:'chromium',headless:true,chromiumSandbox:true,
+  viewport:{width:1440,height:900},args:['--enable-unsafe-extension-debugging','--disable-extensions-except='+extension,'--load-extension='+extension]})
+ const worker=browser.serviceWorkers()[0]||await browser.waitForEvent('serviceworker')
+ const errors=[]
+ browser.on('page',tab=>tab.on('pageerror',e=>errors.push(e.message)))
+ const id=new URL(worker.url()).hostname
+ const root=await browser.browser().newBrowserCDPSession()
+ const page=await browser.newPage()
+ page.setDefaultTimeout(5000)
+ page.on('console',m=>{if(m.text().includes('Content Security Policy'))errors.push(m.text())})
+ const email='studio@example.com',password=randomUUID()
+ const auth=(action,data)=>page.request.post(origin+'/api/auth/'+action,{headers:{origin},data})
+ await page.goto(origin+'/workspace')
+ assert.equal(page.url(),origin+'/')
+ assert.ok((await auth('sign-up/email',{name:'Sam',email,password})).ok())
+ await db.db.query('UPDATE "user" SET "emailVerified"=true WHERE email=$1',[email])
+ assert.ok((await auth('sign-in/email',{email,password})).ok())
+ const act=k=>page.locator('[data-act="'+k+'"]').first().click()
+ const edit=k=>page.locator('[data-ed="'+k+'"]').first().click()
+ const submit=()=>page.click('#prompt button.primary')
+ await page.goto(origin)
+ await page.click('a[href="/workspace"]')
+ await page.waitForSelector('.resume')
+ await act('nav:Applications')
+ await act('add')
+ await page.fill('[name=name]','Store')
+ await page.fill('[name=url]','https://shop.example')
+ await submit()
+ await page.waitForSelector('#detail:has-text("Store")')
+ await act('create')
+ await page.fill('[name=title]','Check store')
+ await submit()
+ await page.waitForSelector('.step')
+
+ let requests=0
+ page.on('request',r=>{if(r.url().endsWith('/v1/jobs'))requests++})
+ await page.waitForSelector('[data-ed="ext:start"].primary')
+ await page.screenshot({path:'platform/.local/extension-start.png'})
+ await edit('ext:start')
+ await page.waitForSelector('.tabAuthor:has-text("Choose a tab")')
+ const site=await browser.newPage()
+ site.setDefaultTimeout(5000)
+ const example=`<body style="background:lime"><h1>Store</h1><label for="name">Name</label><input id="name"><input type="password" id="password" hidden>
+   <select data-testid="color"><option>Red</option><option>Blue</option></select>
+   <button id="favorite" onclick="this.textContent='Clicked'">Favorite</button>
+   <a id="next" href="/next">Next page</a><a href="https://other.example/">Leave site</a>`
+ await site.route('https://shop.example/**',r=>r.fulfill({contentType:'text/html',body:example}))
+ await site.goto('https://shop.example/')
+ const targets=async type=>(await root.send('Target.getTargets',{filter:[{type}]})).targetInfos
+ async function press(label){
+  await site.bringToFront()
+  const tab=(await targets('tab')).find(t=>t.url===site.url())
+  await root.send('Extensions.triggerAction',{id,targetId:tab.targetId})
+  for(let n=0;n<30;n++){
+   await wait(60)
+   if(!(await targets('page')).some(t=>t.url.endsWith('/popup.html')))continue
+   break
+  }
+  const popup=(await targets('page')).find(t=>t.url.endsWith('/popup.html'))
+  assert.ok(popup,'No toolbar popup')
+  const {sessionId}=await root.send('Target.attachToTarget',{targetId:popup.targetId,flatten:false})
+  let seq=0
+  async function evaluate(expression){
+   const command={id:++seq,method:'Runtime.evaluate',params:{expression,returnByValue:true}}
+   const response=new Promise(resolve=>{
+    const receive=e=>{
+     const message=JSON.parse(e.message)
+     if(e.sessionId===sessionId&&message.id===command.id){
+      root.off('Target.receivedMessageFromTarget',receive)
+      resolve(message.result?.result?.value)
+     }
+    }
+    root.on('Target.receivedMessageFromTarget',receive)
+   })
+   await root.send('Target.sendMessageToTarget',{sessionId,message:JSON.stringify(command)})
+   return response
+  }
+  let text
+  for(let i=0;i<30;i++){
+   text=await evaluate('document.body?.innerText')
+   if(text&&!text.includes('Connecting'))break
+   await wait(80)
+  }
+  if(!text?.includes(label))throw Error('Expected '+label+' in '+text)
+  await evaluate('setTimeout(()=>Array.from(document.querySelectorAll("button")).find(el=>el.textContent==='+JSON.stringify(label)+').click(),10)')
+  for(let n=0;n<40;n++){
+   await wait(65)
+   if(!(await targets('page')).some(t=>t.targetId===popup.targetId))return
+  }
+  throw Error('Popup remained open. '+await evaluate('document.body.innerText'))
+ }
+ await press('Capture actions')
+ await page.waitForSelector('.tabAuthor:has-text("Recording in your tab")')
+ const secret=randomUUID()
+ await site.click('#name')
+ await site.keyboard.type(secret)
+ await site.locator('#name').press('Tab')
+ await site.locator('select').press('ArrowDown')
+ await site.locator('select').press('Tab')
+ await site.click('#favorite')
+ const captured=async n=>page.waitForFunction(n=>document.querySelectorAll('.tabAuthor li').length===n,n,{polling:100}).catch(async e=>{
+  console.log('Expected',n,await page.locator('.tabAuthor').innerText(),errors)
+  throw e
+ })
+ await captured(3)
+ assert.ok(!(await page.content()).includes(secret))
+ await press('Pause recording')
+ await site.click('#favorite')
+ await press('Resume recording')
+ await site.locator('#password').evaluate(el=>el.hidden=false)
+ await site.click('#favorite')
+ await site.locator('#password').evaluate(el=>el.hidden=true)
+ await site.click('#next')
+ await site.waitForURL('https://shop.example/next')
+ await captured(4)
+ await wait(300)
+ await site.click('#favorite')
+ await captured(5)
+ await press('Pick an element to verify')
+ await site.click('#next')
+ await captured(6)
+ assert.equal(site.url(),'https://shop.example/next')
+ await press('Finish in Studio')
+ await page.waitForSelector('[data-ed="ext:insert"]')
+ await page.screenshot({path:'platform/.local/extension-review.png'})
+ await edit('ext:insert')
+ await page.waitForSelector('[data-test-text][aria-invalid=true]')
+ await page.fill('[data-test-text]','Demo text')
+ await edit('ext:remove:4')
+ await edit('ext:insert')
+ await page.waitForSelector('.step:nth-child(6)')
+ await edit('undo')
+ assert.equal(await page.locator('.step').count(),1)
+ await edit('redo')
+ await edit('mode:Script')
+ const json=await page.inputValue('#json')
+ assert.ok(!json.includes(secret))
+ const steps=JSON.parse(json).scenes[0].steps
+ assert.deepEqual(steps.map(s=>s.action),['pause','type','select','click','click','assert'])
+ assert.equal(steps[1].input,'Demo text')
+ assert.equal(steps[2].input,'Blue')
+ assert.equal(steps[2].by,'testId')
+ await edit('save')
+ await page.waitForSelector('#saved:has-text("v2")')
+ await edit('mode:Visual')
+ const ready=()=>page.waitForSelector('[data-ed="ext:disconnect"]')
+ const play=async (key,n,accept=true)=>{
+  await page.bringToFront()
+  await page.waitForSelector('[data-ed=run]:enabled:has-text("Run in tab")')
+  await edit(key)
+  await page.waitForSelector('#playbackApproval[open]')
+  assert.equal(await page.locator('#playbackApproval li').count(),n)
+  if(key==='run')await page.screenshot({path:'platform/.local/extension-approval.png'})
+  const previous=await page.locator('.tabAuthor [role=status]').textContent()
+  await page.click('#playbackApproval button'+(accept?'.primary':':first-child'))
+  await page.waitForFunction(previous=>document.querySelector('.tabAuthor [role=status]')?.textContent!==previous,previous,{polling:35})
+ }
+ const result=async text=>{
+  await page.waitForSelector('.tabAuthor:has([data-ed="ext:disconnect"]) [role=status]:has-text("'+text+'")',{timeout:12000})
+   .catch(async e=>{console.log(await page.locator('.tabAuthor').innerText(),errors);throw e})
+ }
+ await ready()
+ await edit('choose:1')
+ await play('one',1,false)
+ await result('cancelled')
+ assert.equal(await site.inputValue('#name'),'')
+ await play('one',1)
+ await result('complete through step 2')
+ assert.equal(await site.inputValue('#name'),'Demo text')
+ assert.equal(site.url(),'https://shop.example/next')
+ await site.locator('#password').evaluate(el=>el.hidden=false)
+ await play('one',1)
+ await result('Sign-in')
+ await site.locator('#password').evaluate(el=>el.hidden=true)
+ await site.evaluate(()=>document.body.append(document.querySelector('#name').cloneNode()))
+ await play('one',1)
+ await result('More than one')
+ await site.locator('#name').last().evaluate(el=>el.remove())
+ const visited=[]
+ site.on('framenavigated',f=>visited.push(f.url()))
+ await page.bringToFront()
+ await edit('choose:2')
+ await play('from',4)
+ await result('complete through step 6')
+ assert.deepEqual(visited,['https://shop.example/next'])
+ await play('run',6)
+ await result('complete through step 6')
+ assert.deepEqual(visited.slice(1),['https://shop.example/','https://shop.example/next'])
+ assert.equal(await page.locator('.step').count(),6)
+ await page.bringToFront()
+ await page.screenshot({path:'platform/.local/extension-replay.png'})
+ const reviewTab=()=>browser.pages().find(p=>p.url().startsWith('chrome-extension://'+id+'/review.html'))
+ const videoDraft=JSON.parse(json)
+ videoDraft.scenes[0].line='A walkthrough from this browser.'
+ videoDraft.scenes[0].steps=[{action:'pause',duration:500},{action:'signIn'},steps[1],steps[3]]
+ await edit('mode:Script')
+ await page.fill('#json',JSON.stringify(videoDraft))
+ await edit('mode:Visual')
+ await edit('save')
+ await page.waitForSelector('#saved:has-text("v3")')
+ await play('video',4,false)
+ await result('cancelled')
+ assert.ok(!reviewTab())
+ await play('video',4)
+ const checkPrivate=()=>page.waitForSelector('.tabAuthor:has-text("Capture off")',{timeout:18000})
+   .catch(async e=>{console.log(await page.locator('.tabAuthor').innerText(),errors);throw e})
+ await checkPrivate()
+ assert.ok(reviewTab())
+ const capturing=()=>worker.evaluate(async()=> (await chrome.tabCapture.getCapturedTabs()).some(t=>t.status==='active'))
+ assert.equal(await capturing(),false)
+ await site.route('https://auth.example/**',r=>r.fulfill({contentType:'text/html',body:'<body style="background:red"><input type="password">'}))
+ await site.goto('https://auth.example/')
+ await wait(1800)
+ await site.goto('https://shop.example/next')
+ await site.evaluate(()=>document.body.style.background='blue')
+ await press('Continue after sign-in')
+ await result('Video ready')
+ assert.equal(await site.inputValue('#name'),'Demo text')
+ assert.equal(await site.innerText('#favorite'),'Clicked')
+ const review=reviewTab()
+ await review.waitForSelector('video:visible')
+ await review.waitForFunction(()=>document.querySelector('video').readyState>=2,null,{timeout:8000})
+ await review.screenshot({path:'platform/.local/extension-video.png'})
+ const download=review.waitForEvent('download',{timeout:5000})
+ await review.click('#download')
+ const film=await download
+ assert.match(film.suggestedFilename(),/\.mp4$/)
+ const moviePath=resolve(folder,'walkthrough.mp4')
+ await film.saveAs(moviePath)
+ const probe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',moviePath]))
+ assert.deepEqual(probe.streams.map(s=>s.codec_name),['h264'])
+ const colors=execFileSync('ffmpeg',['-v','error','-i',moviePath,'-vf','scale=1:1','-fps_mode','passthrough','-enc_time_base','1:10000','-f','rawvideo','-pix_fmt','rgb24','-'])
+ const channels=[0,0,0]
+ for(let i=0;i<colors.length;i+=3){
+  const rgb=[...colors.subarray(i,i+3)]
+  if(Math.max(...rgb)>125)channels[rgb.indexOf(Math.max(...rgb))]++
+ }
+ console.log('Local MP4 duration',probe.format.duration,'frames by color',channels)
+ assert.ok(channels[1]>0&&channels[2]>0&&channels[0]===0)
+ assert.equal(await capturing(),false)
+ assert.equal((await db.db.query('select count(*)::int as n from jobs')).rows[0].n,0)
+ await review.check('#consent')
+ for(const name of ['embedded','zoom','highlights','captions'])await review.check('[name='+name+']')
+ await review.screenshot({path:'platform/.local/extension-cloud.png'})
+ await review.click('#send')
+ await review.waitForSelector('#progress:has-text("Submitted")',{timeout:12000}).catch(async e=>{
+  console.log(await review.innerText('#progress'),errors);throw e
+ })
+ let render
+ for(let i=0;i<180;i++){
+  render=(await db.db.query('SELECT id,workspace,project_id,state,share_id,cloud_started,assembly FROM jobs')).rows[0]
+  if(['completed','interrupted','failed'].includes(render.state))break
+  await wait(500)
+ }
+ console.log('Browser render',render.state)
+ assert.equal(render.state,'completed')
+ assert.equal(render.share_id,null)
+ assert.equal(render.assembly,null)
+ assert.equal(render.cloud_started,null)
+ const link=origin+'/v1/media/'+render.workspace+'/'+render.project_id+'/'+render.id+'/download'
+ const finished=await page.request.get(link)
+ assert.equal(finished.status(),200)
+ const renderedPath=resolve(folder,'rendered.mp4')
+ await writeFile(renderedPath,await finished.body())
+ const details=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',renderedPath]))
+ assert.equal(details.streams[0].r_frame_rate,'30/1')
+ assert.ok(Math.abs(Number(details.format.duration)-Number(probe.format.duration))<0.1)
+ console.log('Rendered private MP4',renderedPath)
+ await review.close()
+ await page.bringToFront()
+ await play('video',4)
+ await checkPrivate()
+ await press('Stop and discard video')
+ await result('Video discarded')
+ assert.equal(await capturing(),false)
+ assert.ok(!reviewTab())
+ await page.bringToFront()
+ await edit('mode:Script')
+ await page.fill('#json',json)
+ await edit('mode:Visual')
+ await edit('ext:disconnect')
+ await edit('ext:start')
+ await page.waitForSelector('.tabAuthor:has-text("Choose a tab")')
+ await press('Link for playback or video')
+ await play('all',6)
+ await page.waitForSelector('.tabAuthor:has-text("Step 1 is running")')
+ await press('Stop playback')
+ await result('Playback stopped')
+ assert.equal(await site.inputValue('#name'),'')
+ await page.bringToFront()
+ await edit('mode:Script')
+ const draft=JSON.parse(json)
+ draft.scenes=[{name:'Start',steps:[
+  {action:'assert',by:'heading',value:'Store'},
+  {action:'type',by:'label',value:'Name',input:'Second take'},
+  {action:'select',by:'testId',value:'color',input:'Blue'}
+ ]},{name:'End',steps:[
+  {action:'hover',by:'link',value:'Next page'},
+  {action:'click',by:'button',value:'Favorite'},
+  {action:'assert',by:'text',value:'Clicked'},
+  {action:'click',by:'link',value:'Leave site'}
+ ]}]
+ await page.fill('#json',JSON.stringify(draft))
+ await play('run',7)
+ await result('Step 7 · Links and forms')
+ assert.equal(site.url(),'https://shop.example/')
+ assert.equal(await site.inputValue('#name'),'Second take')
+ assert.equal(await site.inputValue('select'),'Blue')
+ assert.equal(await site.innerText('#favorite'),'Clicked')
+ await press('Record more actions')
+ await page.waitForSelector('.tabAuthor:has-text("Recording in your tab")')
+ await site.route('https://other.example/**',r=>r.fulfill({contentType:'text/html',body:example}))
+ await site.goto('https://other.example/')
+ await page.waitForSelector('.tabAuthor:has-text("Review captured steps")')
+ await site.click('#favorite')
+ await edit('ext:discard')
+ await page.waitForSelector('[data-ed=open]')
+ await page.bringToFront()
+ page.once('dialog',dialog=>dialog.accept())
+ await act('nav:Scenarios')
+ await act('import')
+ videoDraft.name='Imported walkthrough'
+ videoDraft.scenes[0].steps.shift()
+ await page.setInputFiles('#prompt input[type=file]',{name:'demo.itsademo.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(videoDraft))})
+ await submit()
+ await page.waitForSelector('.editTop:has-text("Imported walkthrough")')
+ await page.waitForSelector('[data-ed=run]:has-text("Connect tab")')
+ await site.goto('https://shop.example/')
+ await edit('run')
+ await page.waitForSelector('.tabAuthor:has-text("Choose a tab")')
+ await press('Link for playback or video')
+ await play('video',3)
+ await checkPrivate()
+ assert.equal(await capturing(),false)
+ assert.ok(!reviewTab())
+ await press('Continue after sign-in')
+ await result('Video ready')
+ await reviewTab().close()
+ await page.bringToFront()
+ await edit('ext:disconnect')
+ if(process.argv.includes('--live')){
+  // A public sample form, with only GETs allowed. Never press Submit.
+  await site.route('https://httpbin.org/**',r=>r.request().method()==='GET'?r.continue():r.abort())
+  draft.url='https://httpbin.org/forms/post'
+  draft.scenes=[{name:'Try the form',line:'Start with the customer name.',steps:[
+   {action:'type',by:'css',value:'input[name=custname]',input:'Studio example'},
+   {action:'focus',by:'css',value:'input[name=custname]'},
+   {action:'pause',duration:900}
+  ]},{name:'Choose a size',line:'Select a small pizza and verify the choice.',steps:[
+   {action:'click',by:'css',value:'input[type=radio][value=small]'},
+   {action:'assert',by:'css',value:'input[type=radio]:checked'},
+   {action:'highlight',by:'css',value:'input[type=radio]:checked'},
+   {action:'wide'},
+   {action:'pause',duration:800}
+  ]}]
+  await page.bringToFront()
+  await edit('mode:Script')
+  await page.fill('#json',JSON.stringify(draft))
+  await edit('mode:Visual')
+  await edit('save')
+  await page.waitForSelector('#saved:has-text("v2")')
+  await edit('ext:start')
+  await page.waitForSelector('.tabAuthor:has-text("Choose a tab")')
+  const response=await site.goto(draft.url,{timeout:25000})
+  assert.ok(response.ok())
+  await press('Link for playback or video')
+  await play('one',1)
+  await result('complete through step 1')
+  assert.equal(await site.inputValue('input[name=custname]'),'Studio example')
+  await play('video',8)
+  await result('Video ready')
+  const live=reviewTab()
+  await live.waitForFunction(()=>document.querySelector('video').readyState>=2,null,{timeout:8000})
+  const downloaded=live.waitForEvent('download',{timeout:5000})
+  await live.click('#download')
+  const video=await downloaded
+  assert.match(video.suggestedFilename(),/\.mp4$/)
+  await video.saveAs(resolve(folder,'HTTPBin.mp4'))
+  console.log('Public form MP4',resolve(folder,'HTTPBin.mp4'))
+  await live.check('#consent')
+  for(const name of ['embedded','zoom','highlights','captions'])await live.check('[name='+name+']')
+  await live.click('#send')
+  await live.waitForSelector('#progress:has-text("Submitted")',{timeout:12000})
+  for(let i=0;i<180;i++){
+   render=(await db.db.query('SELECT id,workspace,project_id,state FROM jobs ORDER BY ordinal DESC LIMIT 1')).rows[0]
+   if(['completed','interrupted','failed'].includes(render.state))break
+   await wait(500)
+  }
+  assert.equal(render.state,'completed')
+  const output=await page.request.get(origin+'/v1/media/'+render.workspace+'/'+render.project_id+'/'+render.id+'/download')
+  assert.equal(output.status(),200)
+  await writeFile(resolve(folder,'HTTPBin-Studio.mp4'),await output.body())
+  await live.close()
+  assert.ok(await site.isChecked('input[value=small]'))
+  assert.equal(site.url(),draft.url)
+  await edit('ext:disconnect')
+  console.log('Live extension single step and full video passed on the unsubmitted HTTPBin sample form.')
+ }
+ assert.deepEqual(errors,[])
+ assert.equal(requests,0)
+ console.log('Capture, review, save, single, range and full tab playback, approval, cancellation, private fields and origin isolation passed. No cloud starts.')
+}finally{
+ await browser?.close()
+ await server?.close()
+ await db.close()
+ await container?.deleteIfExists()
+}

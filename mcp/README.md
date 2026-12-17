@@ -10,10 +10,12 @@ Two separate file types cross the handoff.
 
 | File | Use |
 | --- | --- |
-| `demo.itsademo.json` | Save the `project` object here, then open it with **Projects → Import project**. A new editable draft opens for review. |
+| `demo.itsademo.json` | Save the `project` object here, then open it with **Scenarios → Import**. A new editable draft opens for review. |
 | `demo.json` | Save the `script` object here to validate with `node bin/itsademo.js validate demo.json`. Check actions and targets before recording. |
 
 Use only test values. Leave voice off for model-free recording. The CLI has an optional local speech model. When using full CLI scenarios with advanced actions, review rules or supervised capture, follow [the CLI guide](../docs/SCENARIOS.md) directly.
+
+For [private sign-in in the extension](../docs/BROWSER-EXTENSION.md), put `{"action":"signIn"}` before any login interaction. Add a visibility check after the checkpoint. The author signs in privately and resumes in their application tab. For these projects, `compile_demo` returns `script: null`. Validate the project with `node bin/itsademo.js validate demo.itsademo.json`, import it and use **Record video** in the linked tab.
 
 ## Streamable HTTP service
 

@@ -142,6 +142,8 @@ aside h2{font-size:23px;margin:34px 0 10px;line-height:1.2}
 .sample span{position:absolute;bottom:-10px;left:12px;display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;padding:8px 14px;background:#202124;color:white;border-radius:24px}
 .sample .icon{color:#ff8688}
 #account{display:flex;align-items:center;gap:18px;min-width:0;margin-left:12px}
+#account a{color:var(--pressed)}
+@media(max-width:510px){#identity{display:none}header:has(#account:not([hidden])) img{width:min(24vw,105px)}}
 #identity{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #logout,#devices,#new-space{flex:none}
 #pair-link{margin-top:14px;color:var(--pressed);font-size:13px;font-weight:600}

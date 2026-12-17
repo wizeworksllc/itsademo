@@ -582,12 +582,15 @@ form.onsubmit=async event=>{
     const provider=body.live && $('private-start').checked && $('private-provider').value==='microsoft'?workspace.microsoft:null
     if (provider) body.live=provider.id
     const session=body.live && $('private-start').checked?await endpoint():null
+    const approveLive=()=>!body.live || !opened.plan?.inputs ||
+      confirm('Run live actions on '+site+'?\n\nThis scenario includes '+opened.plan.inputs+' click or input actions. They may change accounts, publish content or submit forms. Continue only if you approve these changes.')
     if (session) body.controller=session.publicKey
+    else if (!approveLive()) return
     const job=await post('jobs',body)
     $('visibility').value='private'
     let review
     if (session) {
-      try {review=await privatePanel(post,job,session,site,provider?.signin[0],opened.manageResources)}
+      try {review=await privatePanel(post,job,session,site,provider?.signin[0],opened.manageResources,approveLive)}
       catch {error('The private browser disconnected or timed out. Check recent recordings before starting another take.')}
     }
     await refresh()

@@ -10,13 +10,14 @@ export async function* liveNetwork(input,output,policy,signal,resolve,dial=conne
   const temporary=new Set()
   let signing=!!policy.signin
   const link=channels(output,()=>input.destroy(Error('Live transfer limit exceeded.')))
-  let last=0,finished=false,nextScene=0
+  let last=0,finished=false,nextScene=0,listening=false
   try {
     for await (const packet of frames(input)) {
       signal.throwIfAborted()
       if (finished) {yield packet;continue}
       const {type,id,data}=packet
       if (type===END) {
+        check(!listening)
         finished=true
         link.close()
         output.end()
@@ -26,15 +27,23 @@ export async function* liveNetwork(input,output,policy,signal,resolve,dial=conne
         check(data[0]===nextScene && nextScene<10)
         onScene(nextScene++)
       } else if (type===CONTROL) {
-        check(typeof control==='function')
+        check(typeof control==='function' && !listening)
         const message=JSON.parse(data.toString('utf8'))
         if (message.done===true && signing) {
           signing=false
           for (const stream of temporary) link.sockets.get(stream)?.destroy()
           temporary.clear()
         }
-        const reply=await control(message)
-        link.send(CONTROL,1,Buffer.from(JSON.stringify(reply)))
+        const respond=reply=>link.send(CONTROL,1,Buffer.from(JSON.stringify(reply)))
+        if(message.hold){
+          // Do not stall the site's TLS streams while waiting for input.
+          // The browser's proxy allows only one outstanding exchange.
+          listening=true
+          Promise.resolve(control(message)).then(reply=>{
+            listening=false
+            if(!signal.aborted)respond(reply)
+          }).catch(()=>input.destroy(Error('Private preview disconnected.')))
+        }else respond(await control(message))
       } else if (type===OPEN) {
         check(id===++last)
         const index=data[0],extra=index>=policy.origins.length

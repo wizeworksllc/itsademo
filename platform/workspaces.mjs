@@ -108,10 +108,20 @@ export function workspaces(db,origin,brands) {
     if (edit) {
       requireThat(body.version===selected.version,409,'This project has changed. Reload before saving.')
       const site=json?URL.parse(JSON.parse(json).url)?.origin:null
-      const result=await row(db,`UPDATE projects SET name=$1,example=$2,draft=$3,version=version+1,presentation=$7,
+      await transaction(db,async client=>{
+        const saved=await row(client,`UPDATE projects SET name=$1,example=$2,draft=$3,version=version+1,presentation=$7,
         resource_origins=CASE WHEN resource_origins[1]=$8 THEN resource_origins END
         WHERE id=$4 AND workspace=$5 AND version=$6 RETURNING id`,name,example,json,id,active.id,body.version,style,site)
-      requireThat(result,409,'This project has changed. Reload before saving.')
+        requireThat(saved,409,'This project has changed. Reload before saving.')
+        // Retain explicit editor checkpoints only. The existing autosave
+        // path must not keep a copy of every intermediate keystroke.
+        if (body.checkpoint===true) {
+          await client.query('INSERT INTO studio_versions(workspace,project,version,draft) VALUES($1,$2,$3,$4)',
+            [active.id,id,selected.version,JSON.stringify(scope.draft)])
+          await client.query('DELETE FROM studio_versions WHERE workspace=$1 AND project=$2 AND version < $3',
+            [active.id,id,selected.version-19])
+        }
+      })
     } else await db.query('INSERT INTO projects(id,workspace,name,example,draft,presentation) VALUES($1,$2,$3,$4,$5,$6)',[id,active.id,name,example,json,style])
     let recordable=json===null
     if (json) {
