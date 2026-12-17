@@ -304,13 +304,13 @@ function row(job) {
           await post(path+'cancel')
           return await refresh()
         }
-        const media='/v1/media/'+space+'/'+project+'/'+job.id+'/'
+        const media='/v1/media/'+encodeURIComponent(space)+'/'+encodeURIComponent(project)+'/'+encodeURIComponent(job.id)+'/'
         const stem='recording-'+job.id.slice(0,8)
         $('heading').textContent=title.querySelector('b').textContent+' · '+time
         $('download').download=stem+'.mp4'
         $('download').href=media+'download'
         player.src=media+'movie'
-        $('edit-take').onclick=()=>location.assign('/studio#'+space+'/'+project+'/review/'+job.id)
+        $('edit-take').onclick=()=>location.assign('/studio#'+encodeURIComponent(space)+'/'+encodeURIComponent(project)+'/review/'+encodeURIComponent(job.id))
         $('report').onclick=async()=>{
           try {
             const link=el('a','')
@@ -466,7 +466,7 @@ async function switchTo(spaceId,projectId) {
 }
 $('studio').onclick=()=>{if (workspace) location.assign('/studio')}
 $('manage-storage').onclick=()=>{if (workspace) storagePanel(workspace.active,post,refresh,()=>space)}
-$('assemble').onclick=()=>{if (workspace) location.assign('/studio#'+space+'/'+project+'/assemble')}
+$('assemble').onclick=()=>{if (workspace) location.assign('/studio#'+encodeURIComponent(space)+'/'+encodeURIComponent(project)+'/assemble')}
 $('spaces').onchange=()=>switchTo($('spaces').value,null)
 $('projects').onchange=()=>switchTo(space,$('projects').value)
 $('view-queue').onclick=async()=>{

@@ -30,5 +30,5 @@ const source=['web/public/ui.mjs','web/public/model.mjs','platform/desk-ui.mjs',
  .replace(/const thumb=j=>.*$/m,()=>thumb)
  .replaceAll('/logo.png',image('logo-full.png')).replaceAll('/mark.png',image('favicon-128.png'))
 const html=str('platform/desk.html').replace(/<link .*\n<link .*/,()=>'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; form-action \'none\'"><style>'+css+style+'</style>')
- .replace(/<script .*<\/script>/,()=>'<script type="module">'+source+'</script>')
+ .replace('<script type="module" src="/desk.mjs"></script>',()=>'<script type="module">'+source+'</script>')
 write(out+'/Workspace.html',html)

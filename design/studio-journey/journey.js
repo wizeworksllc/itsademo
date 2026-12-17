@@ -16,7 +16,7 @@ const paths={
  play:'M7 4v16l13-8Z',video:'M3 6h13v12H3ZM16 10l5-3v10l-5-3',x:'M5 5l14 14M5 19 19 5'
 }
 const i=(key,w=18)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="${key==='play'?'currentColor':'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`
-const html=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+const html=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const btn=(a,text,c='bare',extra='')=>`<button class="${c}" data-do="${a}" ${extra}>${text}</button>`
 const logo=`<img class="logo" alt="ItsaDemo!" src="${assets.logo}">`
 const demos={

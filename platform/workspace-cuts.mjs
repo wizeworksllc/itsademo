@@ -104,7 +104,7 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
   document.head.append(css)
   const assemble=$('assemble'),review=document.querySelector('.review-link'),status=$('cut-save')
   const items=new Map(),entry={}
-  const media=(id,action='movie')=>'/v1/media/'+space+'/'+project+'/'+id+'/'+action
+  const media=(id,action='movie')=>'/v1/media/'+encodeURIComponent(space)+'/'+encodeURIComponent(project)+'/'+encodeURIComponent(id)+'/'+encodeURIComponent(action)
   async function post(path,data={},signal,binary=false) {
     const res=await fetch('/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Itsademo':'preview',
       'X-Workspace':space,'X-Project':project},body:JSON.stringify(data),signal:signal??AbortSignal.timeout(120000)})

@@ -24,7 +24,7 @@ const loadVersions=id=>api('catalog/versions',{},id)
 const label=state=>state?terminal.includes(state)?state[0].toUpperCase()+state.slice(1):state==='queued'?'Queued':'Running':'Draft'
 const heading=(title,sub)=>`<div class="title"><h2>${esc(title)}</h2><p>${esc(sub)}</p></div>`
 const panel=(title,body,tool='')=>`<section class="panel"><div class="cap"><h3>${esc(title)}</h3>${tool}</div>${body}</section>`
-const media=(job,action)=>`/v1/media/${space}/${job.project}/${job.id}/${action}`
+const media=(job,action)=>'/v1/media/'+encodeURIComponent(space)+'/'+encodeURIComponent(job.project)+'/'+encodeURIComponent(job.id)+'/'+encodeURIComponent(action)
 const host=o=>o==='forma'?'Forma sample':URL.parse(o)?.host||'No website'
 const config=o=>sites.find(s=>s.origin===o)??{name:host(o),environment:o==='forma'||/^http:/.test(o)?'Local development':o?'Production':'Unassigned',origin:o}
 const duration=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')
@@ -167,7 +167,7 @@ function render(){
 function classic(id=current,studio=false){
  if(preview)return notify('The offline preview stays on this device. Sign in to Studio to use the recorder.')
  sessionStorage.setItem('space',space);sessionStorage.setItem('project',id)
- location.assign(studio?'/studio#'+space+'/'+id:'/')
+ location.assign(studio?'/studio#'+encodeURIComponent(space)+'/'+encodeURIComponent(id):'/')
 }
 async function go(next,id,restore,extra={}){
  if(editor?.dirty()&&!confirm('Leave without saving changes to this scenario?'))return
@@ -297,7 +297,7 @@ async function act(action){
    if(!j)return
    if(preview)return ask(j.title||find(j.project).name,thumb(j)+'<p>This is a sample still. Workspace recordings play the actual MP4.</p>','Close')
    if(editor?.dirty()&&!confirm('Leave this draft without saving?'))return
-   location.assign('/studio#'+space+'/'+j.project+'/review/'+id)
+   location.assign('/studio#'+encodeURIComponent(space)+'/'+encodeURIComponent(j.project)+'/review/'+encodeURIComponent(id))
    return
   }
   case 'classic':return classic(activeId)

@@ -22,7 +22,7 @@ export function controlRelay(jobs,now=Date.now,cache) {
           map.delete(id)
           resolve(ok)
         }
-        map.set(id,finish)
+        map.set(id,{finish})
       })
       requireThat(active,409)
       result=await read()
@@ -30,8 +30,8 @@ export function controlRelay(jobs,now=Date.now,cache) {
     return result
   }
   function drop(id) {
-    workers.get(id)?.(false)
-    readers.get(id)?.(false)
+    workers.get(id)?.finish(false)
+    readers.get(id)?.finish(false)
     if (shared) return shared.drop(id)
     clearTimeout(slots.get(id)?.timer)
     slots.delete(id)
@@ -45,7 +45,7 @@ export function controlRelay(jobs,now=Date.now,cache) {
   return {
     drop,
     close(){
-      for(const map of [workers,readers])for(const finish of map.values())finish(false)
+      for(const map of [workers,readers])for(const waiter of map.values())waiter.finish(false)
       for (const id of slots.keys()) drop(id)
     },
     async publish(agent,id,lease,packet) {
@@ -75,7 +75,7 @@ export function controlRelay(jobs,now=Date.now,cache) {
           }
           reply={inputs:slot.inputs.splice(0)}
         }
-        if(writing)readers.get(id)?.()
+        if(writing)readers.get(id)?.finish()
         return reply
       }
       if(!hold)return take()
@@ -104,7 +104,7 @@ export function controlRelay(jobs,now=Date.now,cache) {
       }
       if(input){
         const reply=await read()
-        workers.get(id)?.()
+        workers.get(id)?.finish()
         return body.sendOnly===true?{state}:reply
       }
       if(body.wait!==true)return read()

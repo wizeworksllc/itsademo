@@ -1,6 +1,6 @@
 import {icon} from './ui.mjs'
 export const $=s=>document.querySelector(s)
-export const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const more={
  home:'M2 11 12 2l10 9M5 9v12h5v-7h4v7h5V9',
  layers:'m2 7 10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5',
