@@ -17,6 +17,8 @@ import { customRevision } from './custom.mjs'
 import { livePolicy } from './live-sites.mjs'
 import { liveProxy } from './live-proxy.mjs'
 import { endpoint } from './private-channel.mjs'
+import { controlRelay } from './control-relay.mjs'
+import { previewFixture,storeLogin } from './preview-fixture.mjs'
 import { orchestrator } from './aks-orchestrator.mjs'
 import { podAdmission } from './aks-identity.mjs'
 import { take } from './aks-browser.mjs'
@@ -281,21 +283,58 @@ test('one TLS browser per trial, no claims on polls, verified upload and no repl
 })
 
 // Opt-in smoke test. Docker has no network. Its only pipe forwards opaque
-// TLS bytes to the local relay. Only the relay can reach the public example.
-if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS relay',{timeout:165000},async t=>{
+// TLS bytes to the local relay. The author uses a separate disposable tab.
+const store=process.argv.includes('--store')
+if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS relay'+(store?' with private sign-in':''),{timeout:165000},async t=>{
   const tls=await certificate(t),token=randomBytes(32).toString('hex'),workspace=randomUUID()
-  const revision=customRevision(readEditable(JSON.parse(await readFile(new URL('./examples/live-uuid.json',import.meta.url)))))
+  const example=store?'./examples/live-store.json':'./examples/live-uuid.json'
+  const revision=customRevision(readEditable(JSON.parse(await readFile(new URL(example,import.meta.url)))))
   const job={protocol:2,kind:'record',id:randomUUID(),workspace,target:'managed',device:null,project:'studio',
     revision:revision.id,draft:revision.draft,live:livePolicy([],revision,true).id,storage:null,profile:false,lease:randomUUID()}
   const blocks=[]
-  let state,report
+  let state='queued',report,control,approved=false,authorize
+  if (store) {
+    assert.equal(job.draft.url,'https://www.saucedemo.com/inventory.html')
+    const { chromium }=await import('playwright')
+    const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
+    control=controlRelay({controlRunner:()=>{},controlAuthor:()=>state})
+    t.after(async()=>{control.close();await browser.close()})
+    const {phone,controller}=await previewFixture(browser,{id:job.id,revision:job.revision,
+      site:new URL(job.draft.url).origin,relay:control,timeout:35000,
+      clean:data=>assert.ok(!data.includes('"value"'),'Unsealed input in preview request')})
+    job.controller=controller
+    authorize=async()=>{
+      await phone.waitForSelector('#private-screen:visible')
+      assert.equal(state,'preparing')
+      const verify=await storeLogin(browser,phone)
+      await phone.tap('#private-check')
+      await phone.tap('#private-resume')
+      await phone.waitForSelector('#private-panel',{state:'hidden'})
+      assert.ok(approved)
+      assert.equal(await phone.evaluate(()=>document.querySelector('#private-screen').width),0)
+      await phone.close()
+      return verify
+    }
+  }
   const api=createServer(async(req,res)=>{
     const body=Buffer.concat(await Array.fromAsync(req))
     const reply=value=>res.end(JSON.stringify(value))
-    if (req.url.endsWith('/claim')) return reply(job)
+    if (req.headers.authorization!=='Bearer '+token) return res.writeHead(403).end()
+    if (req.url==='/v1/runner/trial/claim') {
+      if (req.headers['x-recording-workspace']!==workspace) return res.writeHead(403).end()
+      return reply(job)
+    }
+    if (req.headers['x-job-lease']!==job.lease) return res.writeHead(403).end()
+    if (control && req.url.endsWith('/control')) {
+      const packet=JSON.parse(body)
+      if (packet.done) approved=true
+      try {return reply(await control.publish(null,job.id,job.lease,packet))}
+      catch {return res.writeHead(409).end()}
+    }
     if (req.url.endsWith('/resources')) return reply([])
     if (req.url.endsWith('/progress')) {
       state=JSON.parse(body).state
+      if (store && state==='recording' && !approved) return res.writeHead(409).end()
       return reply({state})
     }
     if (req.url.endsWith('/begin')) return reply({id:'movie',blockSize:512*1024,next:0})
@@ -314,9 +353,12 @@ if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS
       import { createServer } from 'node:net'
       import { once } from 'node:events'
       import { take } from '/app/platform/aks-browser.mjs'
+      import { verifySandbox } from '/app/platform/aks-sandbox.mjs'
+      import { createRequire } from 'node:module'
       import { recordStream } from '/app/platform/record.mjs'
       console.log=()=>{}
       setTimeout(()=>process.exit(1),145000).unref()
+      await verifySandbox(createRequire('/app/package.json')('playwright').chromium)
       const bridge=createServer(socket=>{
         process.stdin.pipe(socket).pipe(process.stdout)
         bridge.close()
@@ -330,13 +372,22 @@ if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS
   child.stdin.on('error',()=>socket.destroy())
   child.stderr.resume()
   child.stdout.pipe(socket).pipe(child.stdin)
-  const [code]=await once(child,'close')
+  t.after(()=>socket.destroy())
+  const [[code],verify]=await Promise.all([once(child,'close'),authorize?.()])
   assert.equal(code,0,'Browser stopped during '+state)
   await until(()=>report || state==='failed')
   assert.ok(report,'No completed upload')
   const bytes=Buffer.concat(blocks)
   assert.equal(createHash('sha256').update(bytes).digest('hex'),report.output.sha256)
   assert.equal(report.live.policy,job.live)
+  assert.equal(!!report.live.privateStart,store)
+  let compared
+  if (store) {
+    assert.equal(report.scenario.sha256,job.revision)
+    assert.ok(report.steps.every(s=>s.status==='done'))
+    assert.deepEqual(report.steps.filter(s=>s.step===1).map(s=>s.scene),job.draft.scenes.map(s=>s.name))
+    compared=verify(bytes,JSON.stringify({report,job}))
+  }
   const dir=await mkdtemp(join(tmpdir(),'itsademo-aks-video-'))
   t.after(()=>rm(dir,{recursive:true,force:true}))
   const movie=join(dir,'movie.mp4')
@@ -344,5 +395,6 @@ if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS
   const details=JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries',
     'stream=width,height,duration,nb_frames','-of','json',movie],{windowsHide:true})).streams[0]
   assert.ok(Number(details.duration)>0 && Number(details.nb_frames)>0)
+  if (store) assert.equal(compared,Number(details.nb_frames))
   t.diagnostic(JSON.stringify(details))
 })

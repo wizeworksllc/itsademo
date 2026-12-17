@@ -9,6 +9,7 @@ import { chromium } from 'playwright'
 import { start } from './dev.mjs'
 import { cacheConfig,openCache } from './session-cache.mjs'
 import { fixture } from './fixtures.mjs'
+import { storeLogin } from './preview-fixture.mjs'
 import { readEditable } from '../web/public/model.mjs'
 import { sha } from './jobs.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -157,80 +158,6 @@ async function interruptTakes(phone,home,post,headers,origin) {
       await phone.waitForSelector('#record:enabled')
     }
     console.log(preview?'Private preview':'Active take','interrupted, cleaned up and replaced without replay.')
-  }
-}
-
-async function storeLogin(phone) {
-  // Use the public sample values displayed by the demo itself. Never accept
-  // a user account or reuse a browser profile for this test.
-  const page=await browser.newPage()
-  const root='https://www.saucedemo.com/'
-  await page.goto(root)
-  await page.waitForSelector('#login_credentials')
-  assert.equal(page.url(),root)
-  const samples=await Promise.all(['#login_credentials','.login_password'].map(async selector=>
-    (await page.innerText(selector)).split('\n')[1]?.trim()))
-  await page.close()
-  assert.ok(samples.every(value=>value?.length>4))
-  const screen=phone.locator('#private-screen')
-  const tap=async y=>{
-    const {width,height}=await screen.boundingBox()
-    await screen.tap({position:{x:width/2,y:height*y/810}})
-  }
-  if (await phone.isVisible('#private-home')) {
-    await phone.click('#private-home')
-    await phone.waitForSelector('#private-home',{state:'hidden'})
-  }
-  await phone.waitForSelector('#private-check:enabled')
-  // Compare the unfilled training form with every decoded frame. Never
-  // save the private preview or sample a screen after entering login data.
-  const form=await screen.evaluate(canvas=>{
-    const sample=document.createElement('canvas')
-    sample.width=64
-    sample.height=36
-    const ctx=sample.getContext('2d')
-    ctx.imageSmoothingQuality='high'
-    ctx.drawImage(canvas,0,0,64,36)
-    return Array.from(ctx.getImageData(0,0,64,36).data).filter((_,i)=>i%4!==3)
-  })
-  for (const [index,value] of samples.entries()) {
-    if (!index) {
-      await tap(174)
-      await phone.waitForSelector('#private-text:focus')
-      await phone.tap('#private-zoom')
-      await phone.tap('[data-key=Tab]')
-      await phone.getByText('Password field selected',{exact:true}).waitFor()
-      await phone.tap('[data-key="Shift+Tab"]')
-      await phone.getByText('Username field selected',{exact:true}).waitFor()
-      await phone.tap('#private-zoom')
-    } else await phone.tap('[data-key=Tab]')
-    await phone.getByText((index?'Password':'Username')+' field selected',{exact:true}).waitFor()
-    const ring=await phone.locator('#private-ring').boundingBox(),area=await screen.boundingBox()
-    assert.ok(ring && ring.x<area.x+area.width/2 && ring.x+ring.width>area.x+area.width/2)
-    const y=area.y+area.height*(index?225:174)/810
-    assert.ok(ring.y<=y && ring.y+ring.height>=y)
-    assert.equal(await phone.evaluate(()=>document.querySelector('#private-panel').scrollWidth<=document.querySelector('#private-panel').clientWidth),true)
-    await phone.fill('#private-text',value)
-    await phone.tap('#private-send')
-    await phone.waitForSelector('#private-send:enabled')
-    assert.equal(await phone.inputValue('#private-text'),'')
-  }
-  await phone.tap('[data-key=Enter]')
-  await phone.waitForSelector('#private-home:visible')
-  console.log('Signed in through the touch panel. Checking the protected start.')
-  return (movie,metadata)=>{
-    for (const sample of samples)
-      assert.ok(!movie.includes(sample) && !metadata.includes(sample),'Sample sign-in data found in output.')
-    const pixels=execFileSync(process.env.ITSADEMO_FFMPEG || 'ffmpeg',
-      ['-v','error','-i',folder+'/movie.mp4','-vf','scale=64:36','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],
-      {windowsHide:true,maxBuffer:32*1024*1024})
-    assert.ok(pixels.length && pixels.length%form.length===0)
-    for (let offset=0;offset<pixels.length;offset+=form.length) {
-      let distance=0
-      for (let i=0;i<form.length;i++) distance+=Math.abs(form[i]-pixels[offset+i])
-      assert.ok(distance/form.length>8,'Possible login screen in frame '+offset/form.length)
-    }
-    console.log('Compared',pixels.length/form.length,'decoded frames against the public sign-in form.')
   }
 }
 
@@ -523,7 +450,7 @@ async function run() {
     // Check the approval flow on the phone layout.
     assert.ok(await phone.evaluate(()=>document.querySelector('#private-panel').scrollWidth<=document.querySelector('#private-panel').clientWidth))
     assert.equal((await home()).jobs[0].state,'preparing')
-    if (store) clean=await storeLogin(phone)
+    if (store) clean=await storeLogin(browser,phone)
     else await phone.screenshot({path:folder+'/private.png'})
     await phone.click('#private-check')
     await phone.waitForSelector('#private-resume:visible')

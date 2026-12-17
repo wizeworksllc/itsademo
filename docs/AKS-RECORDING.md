@@ -50,7 +50,7 @@ The shared cluster now has Cilium enforcement, managed KEDA and a separate Kata 
 
 ## Reproduce the local checks
 
-Run from the repository root with Node 24, both sets of npm dependencies, OpenSSL on PATH and the local PostgreSQL fixture available. The optional browser check also requires Docker Desktop, FFprobe and public HTTPS access to HTTPBin.
+Run from the repository root with Node 24, both sets of npm dependencies, OpenSSL on PATH and the local PostgreSQL fixture available. The optional browser checks also require Docker Desktop, FFprobe and public HTTPS access. The private sign-in check uses local Chrome and FFmpeg.
 
 ```sh
 npm run test:aks --prefix platform
@@ -58,9 +58,12 @@ node platform/browser-sandbox.mjs
 docker build -t itsademo-platform:aks-check -f platform/Dockerfile .
 docker build -t itsademo-record:aks-check -f platform/Record.Dockerfile .
 npm run test:aks:browser --prefix platform
+npm run test:aks:store --prefix platform
 ```
 
 The [tests](../platform/aks.test.mjs) exercise actual TLS and HTTP/2 with simulated Kubernetes admission and runner responses. They check rejection of a mismatched certificate, one-use pod identity, duplicate capacity, private control handoff, interruption, cancellation, block upload and checksum. The hosted API tests use disposable PostgreSQL databases. The optional smoke test runs real Chromium without a Docker network, bridges only TLS bytes to the local relay, and records the [HTTPBin UUID walkthrough](../platform/examples/live-uuid.json). It verifies the received file with FFprobe and removes it. A local pass does not establish AKS isolation.
+
+The optional `test:aks:store` check runs [Find a product by price](../platform/examples/live-store.json) through the TLS relay. A disposable, phone-sized Studio panel uses the public sample account shown by the SauceDemo training store. The test checks focus, zoom and navigation, approves the protected start, closes the author tab and verifies the four scenes and MP4 checksum. It checks for sample values in the output and compares decoded frames against the empty sign-in form. This visual check only detects similar frames. It cannot rule out arbitrary personal information. The test simulates the Kubernetes and API endpoints locally and leaves the hosted trial unchanged.
 
 ## Running another supervised trial
 
