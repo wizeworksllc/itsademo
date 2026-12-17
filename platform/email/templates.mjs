@@ -31,6 +31,13 @@ const reasons={
   interrupted:['Export stopped','The renderer stopped before the export finished.'],
   failed:['Export stopped','The renderer couldn’t finish this export.']
 }
+const takeReasons={
+  storage:['Not enough video storage','This workspace had no space left to save the take.'],
+  interrupted:['Recording stopped','The cloud browser stopped before the take finished.'],
+  blocked:['Blocked by the recorder','The page asked for something outside what this recording may open.'],
+  failed:['Recording stopped','A step in the script couldn’t finish.']
+}
+const jobLabel=job=>'JOB '+String(job).slice(0,8).toUpperCase()
 
 export const templates={
   verify:({name,url,origin})=>({
@@ -79,13 +86,14 @@ export const templates={
     why:'You got this email because you created an ItsaDemo! account.',
     links:links(origin)
   }),
-  // {project, seconds, finished (ms), url: where the export opens in Studio}
-  ready:({name,origin,project,seconds,finished,url})=>{
+  // {project, seconds, finished (ms), url: where the export opens in Studio,
+  //  image?: the public preview picture}
+  ready:({name,origin,project,seconds,finished,url,image})=>{
     const time=length(seconds)
     return {
       subject:'Your demo is ready: '+String(project).slice(0,60),
       preheader:'That’s a wrap. '+time.words+', ready to watch and share.',
-      hero:{scene:'RENDER COMPLETE',clock:time.clock,poster:{title:project,length:time.clock,url},
+      hero:{scene:'RENDER COMPLETE',clock:time.clock,poster:{title:project,length:time.clock,url,image},
         headline:{lines:['That’s a'],accent:'wrap.'},
         lede:quoted(project)+' is rendered and ready. Watch it, download the MP4, or share it with your team.',
         timeline:{at:1,steps:[{label:'Record',done:true},{label:'Render',done:true},{label:'Share',current:true}]}},
@@ -119,6 +127,51 @@ export const templates={
           secondary:{label:'Open in Studio',url}}],
       note:'Your project, recordings and earlier exports are safe. Nothing was deleted.',
       why:'You got this email because an export you started at itsademo.app stopped.',
+      links:links(origin)
+    }
+  },
+  // A cloud take nobody watched live. {project, seconds, finished (ms),
+  //  url: the take in Studio, studio: the project in Studio, image?}
+  recording:({name,origin,project,seconds,finished,url,studio,image})=>{
+    const time=length(seconds)
+    return {
+      subject:'Your recording is ready: '+String(project).slice(0,60),
+      preheader:'Got the shot. '+time.words+' recorded in the cloud, ready to review.',
+      hero:{scene:'TAKE RECORDED',clock:time.clock,poster:{title:project,length:time.clock,url,image},
+        headline:{lines:['Got the'],accent:'shot.'},
+        lede:quoted(project)+' was recorded in the cloud. Review the take, then cut it into your demo.',
+        timeline:{at:1,steps:[{label:'Script',done:true},{label:'Record',done:true},{label:'Edit',current:true}]}},
+      greeting:greeting(name),
+      blocks:[{type:'p',text:'Your cloud recording of '+quoted(project)+' finished. Here are the details:'},
+        {type:'details',rows:[['Project',project],['Length',time.words],['Recorded on','Cloud browser'],['Finished',when(finished)]]},
+        {type:'buttons',primary:{label:'Review the take',url,icon:'play'},secondary:{label:'Open in Studio',url:studio}}],
+      note:'Next: open Assemble to trim the take, add a voice and captions, and export an MP4.',
+      why:'You got this email because a cloud recording you started at itsademo.app finished. Recordings you watch live don’t send email.',
+      links:links(origin)
+    }
+  },
+  // {project, job (id), reason: storage | interrupted | blocked | failed,
+  //  finished (ms), live: the take used a live site, url: the project in Studio}
+  recordingFailed:({name,origin,project,job,reason,finished,live,url})=>{
+    const [title,text]=takeReasons[reason]??takeReasons.failed
+    const storage=reason==='storage'
+    return {
+      subject:'Your recording didn’t finish: '+String(project).slice(0,60),
+      preheader:storage?'There wasn’t enough video storage. Your script is safe.':'Cut! Your script is safe. Check it, then record again.',
+      pill:'CUT',
+      hero:{scene:'TAKE STOPPED',clock:jobLabel(job),
+        headline:{lines:['Cut! Take it','from the'],accent:'top.'},
+        lede:quoted(project)+' didn’t finish recording. Your script and earlier takes are safe.',
+        timeline:{at:0.5,steps:[{label:'Script',done:true},{label:'Record',failed:true,current:true},{label:'Edit'}]}},
+      greeting:greeting(name),
+      blocks:[{type:'p',text:'Your cloud recording of '+quoted(project)+' didn’t finish. Here is what happened:'},
+        {type:'status',title,text,meta:jobLabel(job)+' · '+when(finished).toUpperCase()},
+        {type:'p',text:storage?'Free some space in Storage & trash, then record again.':
+          'Open the project in Studio and check the step where it stopped. Most stops come from a step that waited for something that never appeared.'},
+        ...(live?[{type:'p',text:'This take used a live site. Check what it already changed there before you record again.'}]:[]),
+        {type:'buttons',primary:{label:storage?'Free up space':'Open the project',url,icon:storage?undefined:'retry'}}],
+      note:'Your script, earlier takes and exports are safe. Nothing was deleted.',
+      why:'You got this email because a cloud recording you started at itsademo.app stopped. Recordings you watch live don’t send email.',
       links:links(origin)
     }
   }

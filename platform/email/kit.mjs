@@ -71,21 +71,21 @@ function headline({lines,accent,size=46,own=false},top=18) {
 
 const lede=text=>`<p style="margin:0;font-family:${sans};font-size:16px;line-height:25px;color:${brand.soft}">${esc(text)}</p>`
 
-// The video stand-in: a dark 16:9 screen with a play button. image, when a
-// template has a public thumbnail, replaces the drawn screen.
+// The video screen: a frame from the video when there is one, or a drawn dark
+// 16:9 screen with a play button. The frame has its play button drawn in.
 function poster({title,length,image,url}) {
   const screen=image?
-    `<img src="${href(image)}" width="516" alt="${esc(title)}" style="display:block;width:100%;height:auto;border:0;border-radius:8px">`:
-    `${full('background:'+brand.screen+';border-radius:8px;border-collapse:separate')}
-<tr><td align="center" height="226" style="height:226px;vertical-align:middle">${table(' style="border-collapse:separate"')}<tr>
+    `<tr><td style="padding:0"><img src="${href(image)}" width="516" alt="${esc('Play '+title)}" style="display:block;width:100%;height:auto;border:0;border-radius:8px 8px 0 0"></td></tr>`:
+    `<tr><td align="center" height="226" style="height:226px;vertical-align:middle">${table(' style="border-collapse:separate"')}<tr>
 <td width="76" height="76" align="center" style="width:76px;height:76px;background:${brand.red};border-radius:38px;font-family:${sans};font-size:28px;line-height:76px;color:${brand.white}">${icons.play}</td>
-</tr></table></td></tr>
-<tr><td style="padding:0 14px 12px">${full()}<tr>
+</tr></table></td></tr>`
+  return `<a href="${href(url)}" target="_blank" style="text-decoration:none;display:block">${full('background:'+brand.screen+';border-radius:8px;border-collapse:separate')}
+${screen}
+<tr><td style="padding:${image?'12px':'0'} 14px 12px">${full()}<tr>
 <td style="font-family:${mono};font-size:12px;line-height:16px;color:${brand.dim}">${esc(title)}</td>
 <td align="right">${table(' style="border-collapse:separate"')}<tr><td style="background:${brand.ink};border-radius:4px;padding:4px 8px;font-family:${mono};font-size:12px;line-height:14px;color:${brand.white}">${esc(length)}</td></tr></table></td>
 </tr></table></td></tr>
-</table>`
-  return `<a href="${href(url)}" target="_blank" style="text-decoration:none;display:block">${screen}</a>`
+</table></a>`
 }
 
 function timeline({steps,at}) {
