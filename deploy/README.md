@@ -1,6 +1,6 @@
 # Deploying ItsaDemo!
 
-ItsaDemo runs on the shared WizeWorks AKS cluster (`aks-sparx-prod-cus`) in namespace `itsademo`. [The workflow](../.github/workflows/deploy.yml) builds three images on every push to `main` and deploys them.
+ItsaDemo runs on the shared WizeWorks AKS cluster (`aks-sparx-prod-cus`) in namespace `itsademo`. [The workflow](../.github/workflows/deploy.yml) builds four images on each push to `main`. The browser image stays outside the normal rollout.
 
 | Host | Service | Source |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ The database, vault, storage, routes, DNS and deploy identity live in `wizeworks
 
 ## How a release works
 
-1. Build `itsademo-platform`, `itsademo-site` and `itsademo-mcp`. Each Dockerfile runs an import check. Pull requests build without pushing.
+1. Build `itsademo-platform`, `itsademo-site`, `itsademo-mcp` and `itsademo-record`. Each Dockerfile runs an import check. Pull requests build without pushing.
 2. Read secrets from `kv-itsademo-prod-cus`. A missing required secret stops the release.
 3. A Job creates the `itsademo_app` role and gives it the `itsademo` database. The API runs its own migrations at startup as that owner, like the local preview.
 4. Apply [deploy/k8s](k8s/) with every image pinned to the commit SHA.
@@ -42,7 +42,7 @@ Mail is required: without it nobody can verify an account, so the API refuses to
 
 ## Recording and review
 
-The API applies migrations through 013 on startup. Roll out the matching API and render image together. The render worker handles video inspection, assembly exports and interactive privacy masks. Masked copies return directly to the browser for review and download. They do not replace originals. The static site serves the guides at `/site-connections` and `/recording-storage`.
+The API applies migrations through 014 on startup. Roll out the matching API and render image together. The render worker handles video inspection, assembly exports and interactive privacy masks. Masked copies return directly to the browser for review and download. They do not replace originals. The static site serves the guides at `/site-connections` and `/recording-storage`.
 
 The optional API settings `ITSADEMO_CLOUD_STARTS_24H` and `ITSADEMO_WORKSPACE_MEDIA_BYTES` are unset by default. See [workspace storage](../platform/README.md#storage-and-trash) and [account starts](../platform/README.md#account-cloud-starts). The settings do not start a recording worker.
 
@@ -59,7 +59,13 @@ The API supports [on-demand recording workers](../platform/README.md#external-re
 
 With the full pool off, an operator can set `ITSADEMO_RECORD_TRIAL` on the API deployment to `workspace-uuid:expires-unix-ms:sha256-hex`. Generate a fresh 32-byte random key locally, give the trusted supervisor its lowercase hex form and compute the fingerprint over that hex string. Keep the key in process memory. Use an expiry within one hour. The API limits visibility, submissions, demand, claims and lease access to that workspace and rejects the key after expiry. Finish or cancel test jobs before stopping the worker and removing the setting. Never set this alongside `ITSADEMO_RUNNER_TOKEN`.
 
-## Not here yet
+## Recording isolation trial
 
-- **Azure recorder runtime.** The current release builds the site, platform and MCP images. An isolated Azure browser runtime and a live phone acceptance test remain outstanding.
+Use [Recording isolation trial](../.github/workflows/recording.yml) on the deployed main revision. It shares the production deployment lock. Start with `verify` to run a blank, credential-free Chromium pod and network checks on the Spot pool. The temporary Jobs are removed after the check. A positive result still needs a real Studio test.
+
+For an approved session, choose `start` and the UUID of the designated workspace. This repeats the checks, enables a 45-minute trial, and starts a single relay. The API automatically expires access. Drain the queue and choose `stop` to pause KEDA, scale down the relay and remove the trial setting and credentials. Stop before a normal release. Never run this alongside the full external scheduler.
+
+## Remaining checks
+
+- **Phone acceptance.** Verify public and signed-in capture on a phone with the author's computer offline.
 - **Automated tests in CI.** Run `npm test` and `npm run test:platform` locally before merging.

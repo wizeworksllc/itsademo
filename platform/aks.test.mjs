@@ -20,8 +20,35 @@ import { endpoint } from './private-channel.mjs'
 import { orchestrator } from './aks-orchestrator.mjs'
 import { podAdmission } from './aks-identity.mjs'
 import { take } from './aks-browser.mjs'
+import { checkCluster,render,probes } from '../deploy/aks-recording/control.mjs'
 
 const image='ghcr.io/wizeworksllc/itsademo-record@sha256:'+'1'.repeat(64)
+
+test('isolation checks cannot start a real browser job or mount a credential',()=>{
+  const options={platform:'a'.repeat(64),record:'b'.repeat(64),ip:'10.0.3.1',kedaLabels:{app:'keda-operator'}}
+  const set=render(options)
+  assert.throws(()=>render({...options,ip:'203.0.113.1'}))
+  assert.throws(()=>render({...options,record:'latest'}))
+  assert.doesNotMatch(JSON.stringify(set.docs),/__RELAY_IP__|__BROWSER_DIGEST__|__PLATFORM_DIGEST__/)
+  const checks=probes(set,{ip:options.ip,api:'10.0.0.1',studio:'10.0.1.1',external:'192.0.2.1'})
+  for (const job of checks) {
+    const pod=job.spec.template.spec
+    assert.equal(pod.automountServiceAccountToken,false)
+    assert.equal(pod.serviceAccountName,undefined)
+    assert.deepEqual(pod.volumes.map(v=>v.name),['scratch'])
+    assert.doesNotMatch(JSON.stringify(pod),/secretKeyRef|aks-browser\.mjs|RUNNER_TOKEN/)
+  }
+  assert.equal(checks[1].spec.template.spec.runtimeClassName,'kata-vm-isolation')
+  assert.equal(set.scaled.spec.jobTargetRef.template.spec.serviceAccountName,'browser')
+  const aks={provisioningState:'Succeeded',networkProfile:{networkPolicy:'cilium',networkDataplane:'cilium'},
+    workloadAutoScalerProfile:{keda:{enabled:true}},agentPoolProfiles:[{name:'recspot',provisioningState:'Succeeded',
+      scaleSetPriority:'Spot',spotMaxPrice:0.06,minCount:0,maxCount:1,enableAutoScaling:true,
+      workloadRuntime:'KataVmIsolation',osSku:'AzureLinux',vmSize:'Standard_D4ads_v7'}]}
+  checkCluster(aks)
+  assert.throws(()=>checkCluster({...aks,networkProfile:{networkPolicy:'none'}}))
+  for (const update of [{spotMaxPrice:-1},{spotMaxPrice:0.07},{minCount:1},{maxCount:2},{workloadRuntime:'OCIContainer'}])
+    assert.throws(()=>checkCluster({...aks,agentPoolProfiles:[{...aks.agentPoolProfiles[0],...update}]}))
+})
 
 test('trial template is off by default and keeps runner credentials out of the sandbox and scaler',async()=>{
   const base=new URL('../deploy/',import.meta.url)
