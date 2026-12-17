@@ -86,7 +86,9 @@ async function prepare(dir,{kind,sources,kit,plan:input},request,signal,image) {
 // Only the broker knows database identities, object names and storage credentials.
 export async function listen({origin,token,folder=tmpdir(),image},shutdown) {
   const url=new URL(origin)
-  check(url.origin===origin && url.protocol==='http:' && url.hostname==='127.0.0.1' && hex(token))
+  // Loopback for the preview, a cluster Service name or HTTPS for the hosted worker.
+  const local=url.protocol==='http:' && (url.hostname==='127.0.0.1' || url.hostname.endsWith('.svc.cluster.local'))
+  check(url.origin===origin && (local || url.protocol==='https:') && hex(token))
   async function send(path,data,lease,signal,headers={}) {
     const stream=headers['Content-Type']==='video/mp4',binary=Buffer.isBuffer(data)
     const timeout=path.endsWith('/finish') || stream || path.endsWith('/source')?300000:binary?45000:12000

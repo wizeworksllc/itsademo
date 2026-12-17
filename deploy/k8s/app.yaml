@@ -1,0 +1,70 @@
+# API and Studio (platform/serve.mjs). One replica: the job queue and leases
+# live in PostgreSQL, but the render worker slot and cleanup timer assume one
+# API process.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app.kubernetes.io/name: app }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: app }
+      annotations: {}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets: [{ name: ghcr-pull }]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: itsademo-platform
+          args: [node, platform/serve.mjs]
+          ports: [{ name: http, containerPort: 4175 }]
+          env:
+            - { name: ITSADEMO_PUBLIC_ORIGIN, value: https://studio.itsademo.app }
+            - { name: ITSADEMO_INTERNAL_HOST, value: app.itsademo.svc.cluster.local }
+            - { name: ITSADEMO_DATA_DIR, value: /tmp/itsademo }
+            - { name: ITSADEMO_MEDIA_CONTAINER, value: itsademo-private }
+          envFrom:
+            - secretRef: { name: itsademo-env }
+          resources:
+            requests: { cpu: 100m, memory: 320Mi }
+            limits: { memory: 1Gi }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 2Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+spec:
+  selector: { app.kubernetes.io/name: app }
+  ports:
+    - { name: http, port: 80, targetPort: http }

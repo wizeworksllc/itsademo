@@ -1,0 +1,13 @@
+**
+!package.json
+!package-lock.json
+!deploy/site/nginx.conf
+!web/public/*.html
+!web/public/*.css
+!web/public/*.mjs
+!web/public/*.png
+!web/public/*.mp4
+!images/logo-full.png
+!images/logo-mark.png
+!images/favicon-128.png
+!images/favicon.ico
