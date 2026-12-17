@@ -181,7 +181,7 @@ async function storeLogin(phone) {
     await phone.click('#private-home')
     await phone.waitForSelector('#private-home',{state:'hidden'})
   }
-  await phone.waitForSelector('#private-send:enabled')
+  await phone.waitForSelector('#private-check:enabled')
   // Compare the unfilled training form with every decoded frame. Never
   // save the private preview or sample a screen after entering login data.
   const form=await screen.evaluate(canvas=>{
@@ -194,7 +194,22 @@ async function storeLogin(phone) {
     return Array.from(ctx.getImageData(0,0,64,36).data).filter((_,i)=>i%4!==3)
   })
   for (const [index,value] of samples.entries()) {
-    await tap(index?225:174)
+    if (!index) {
+      await tap(174)
+      await phone.waitForSelector('#private-text:focus')
+      await phone.tap('#private-zoom')
+      await phone.tap('[data-key=Tab]')
+      await phone.getByText('Password field selected',{exact:true}).waitFor()
+      await phone.tap('[data-key="Shift+Tab"]')
+      await phone.getByText('Username field selected',{exact:true}).waitFor()
+      await phone.tap('#private-zoom')
+    } else await phone.tap('[data-key=Tab]')
+    await phone.getByText((index?'Password':'Username')+' field selected',{exact:true}).waitFor()
+    const ring=await phone.locator('#private-ring').boundingBox(),area=await screen.boundingBox()
+    assert.ok(ring && ring.x<area.x+area.width/2 && ring.x+ring.width>area.x+area.width/2)
+    const y=area.y+area.height*(index?225:174)/810
+    assert.ok(ring.y<=y && ring.y+ring.height>=y)
+    assert.equal(await phone.evaluate(()=>document.querySelector('#private-panel').scrollWidth<=document.querySelector('#private-panel').clientWidth),true)
     await phone.fill('#private-text',value)
     await phone.tap('#private-send')
     await phone.waitForSelector('#private-send:enabled')

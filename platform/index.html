@@ -190,16 +190,23 @@
   </div>
   <p id="private-site"></p>
   <p id="private-location" hidden></p>
-  <div id="private-view"><canvas id="private-screen" hidden aria-label="Live cloud browser"></canvas></div>
+  <div id="private-view">
+    <div id="private-stage">
+      <canvas id="private-screen" hidden aria-label="Live cloud browser"></canvas>
+      <div id="private-ring" hidden aria-hidden="true"></div>
+    </div>
+  </div>
   <p role="status" id="private-hint"></p>
   <button id="private-blocked" hidden></button>
   <div id="private-controls" hidden>
-    <div class="private-tools">
-      <input id="private-text" type="password" autocomplete="off" maxlength="1024" aria-label="Text for the selected field" placeholder="Type here">
-      <button class="btn secondary" id="private-send">Send text</button>
+    <div class="private-tools" id="private-entry">
+      <label for="private-text" id="private-field" role="status">No field selected</label>
+      <input id="private-text" type="password" autocomplete="off" maxlength="1024" aria-describedby="private-hint" placeholder="Select a field above" disabled>
+      <button class="btn primary" id="private-send" disabled>Send text</button>
     </div>
     <div class="private-tools">
-      <button class="btn secondary" data-key="Tab">Tab</button>
+      <button class="btn secondary" data-key="Shift+Tab">Previous field</button>
+      <button class="btn secondary" data-key="Tab">Next field</button>
       <button class="btn secondary" data-key="Backspace">⌫</button>
       <button class="btn secondary" data-key="Enter">Enter</button>
       <button class="btn secondary" data-scroll="-1" aria-label="Scroll up">↑</button>

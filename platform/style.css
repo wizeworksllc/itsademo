@@ -190,7 +190,7 @@ nav select{min-width:0;flex:1;text-overflow:ellipsis}
   #account{gap:9px}
 }
 #private-panel{max-height:94dvh;overflow:auto}
-.private-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.private-tools:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .private-tools+.private-tools,#private-controls{margin-block:10px}
 #private-status{color:#086747;font-size:13px;margin-left:auto}
 #private-time{font:13px var(--mono);white-space:nowrap}
@@ -201,8 +201,13 @@ nav select{min-width:0;flex:1;text-overflow:ellipsis}
 #private-location{overflow-wrap:anywhere;font-weight:600;color:#24203f;background:#eeedf7;padding:8px 10px;margin:0 0 10px;border-radius:8px}
 #private-hint{margin:12px 0;line-height:1.5}
 #private-view{overflow:auto;max-height:51dvh;border-radius:8px;background:var(--fog);border:1px solid var(--line)}
-#private-screen:not([hidden]){display:block;width:100%;cursor:crosshair}
-#private-view.zoomed canvas{width:1100px;max-width:none}
+#private-stage{position:relative}
+#private-screen:not([hidden]){display:block;width:100%;cursor:pointer}
+#private-view.zoomed #private-stage{width:max(100%,1100px)}
+#private-ring{position:absolute;pointer-events:none;outline:3px solid #4933cb;outline-offset:2px;box-shadow:0 0 0 7px #fff;border-radius:4px}
+#private-entry:not([hidden]){padding:10px;border-radius:10px;background:var(--fog)}
+#private-field{font-size:14px;font-weight:650;flex-basis:100%;color:#3e2ca6}
+#private-text:focus{outline:2px solid #4933cb;outline-offset:2px}
 #private-text{width:0;min-width:120px;flex:1;height:42px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:16px}
 #private-panel .btn{min-height:40px;font-size:14px;padding-inline:12px}
 #private-cancel{margin-right:auto}
