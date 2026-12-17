@@ -40,7 +40,7 @@ async function selection(tab,epoch,previous) {
 
 // This runs before the video recorder is constructed. Never persist browser
 // state, write a screenshot file, or include command contents in diagnostics.
-export async function privateStart(page,request,exchange,guard) {
+export async function privateStart(page,request,exchange,guard,prepare) {
   const session=await endpoint()
   const channel=await session.connect(request.controller,request.revision,'screen')
   const url=new URL(request.draft.url).href
@@ -68,7 +68,8 @@ export async function privateStart(page,request,exchange,guard) {
     await page.goto(destination,{waitUntil:'domcontentloaded',timeout:20000})
     await wait(500)
   }
-  await load()
+  if (prepare) await prepare(page)
+  else await load()
   while (Date.now()<end) {
     const {tab,epoch}=guard.current()
     if (token && (approvedEpoch!==epoch || !await safeStart())) {

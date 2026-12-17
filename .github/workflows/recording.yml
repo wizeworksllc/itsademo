@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Run a blank browser check, open a scoped trial, or stop the trial
+        description: Verify, start a trial, start with the public SauceDemo sample login, or stop
         type: choice
-        options: [verify, start, stop]
+        options: [verify, start, start-store, stop]
         default: verify
         required: true
       workspace:
-        description: Workspace UUID (start only)
+        description: Workspace UUID (start or start-store)
         type: string
         required: false
 

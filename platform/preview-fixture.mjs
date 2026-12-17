@@ -33,16 +33,17 @@ export async function previewFixture(browser,{id,revision,site,provider,relay,cl
   return {phone,controller}
 }
 
-export async function storeLogin(browser,phone) {
+export async function storeLogin(browser,phone,training=false) {
   // Use the public sample values displayed by the demo itself. Never accept
   // a user account or reuse a browser profile for this test.
-  const page=await browser.newPage()
+  const page=await browser.newPage({viewport:{width:1440,height:810}})
   const root='https://www.saucedemo.com/'
   await page.goto(root)
   await page.waitForSelector('#login_credentials')
   assert.equal(page.url(),root)
   const samples=await Promise.all(['#login_credentials','.login_password'].map(async selector=>
     (await page.innerText(selector)).split('\n')[1]?.trim()))
+  const reference=training?await page.screenshot():null
   await page.close()
   assert.ok(samples.every(value=>value?.length>4))
   const screen=phone.locator('#private-screen')
@@ -50,14 +51,16 @@ export async function storeLogin(browser,phone) {
     const {width,height}=await screen.boundingBox()
     await screen.tap({position:{x:width/2,y:height*y/810}})
   }
-  if (await phone.isVisible('#private-home')) {
+  if (!training && await phone.isVisible('#private-home')) {
     await phone.click('#private-home')
     await phone.waitForSelector('#private-home',{state:'hidden'})
   }
   await phone.waitForSelector('#private-check:enabled')
   // Compare the unfilled training form with every decoded frame. Never
   // save the private preview or sample a screen after entering login data.
-  const form=await screen.evaluate(canvas=>{
+  const form=training?execFileSync(process.env.ITSADEMO_FFMPEG || 'ffmpeg',
+    ['-v','error','-i','pipe:0','-vf','scale=64:36','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],
+    {input:reference,windowsHide:true}):await screen.evaluate(canvas=>{
     const sample=document.createElement('canvas')
     sample.width=64
     sample.height=36
@@ -66,7 +69,7 @@ export async function storeLogin(browser,phone) {
     ctx.drawImage(canvas,0,0,64,36)
     return Array.from(ctx.getImageData(0,0,64,36).data).filter((_,i)=>i%4!==3)
   })
-  for (const [index,value] of samples.entries()) {
+  if (!training) for (const [index,value] of samples.entries()) {
     if (!index) {
       await tap(174)
       await phone.waitForSelector('#private-text:focus')
@@ -88,9 +91,9 @@ export async function storeLogin(browser,phone) {
     await phone.waitForSelector('#private-send:enabled')
     assert.equal(await phone.inputValue('#private-text'),'')
   }
-  await phone.tap('[data-key=Enter]')
+  if (!training) await phone.tap('[data-key=Enter]')
   await phone.waitForSelector('#private-home:visible')
-  console.log('Signed in through the touch panel. Checking the protected start.')
+  console.log('Checking the protected start.')
   return (movie,metadata)=>{
     for (const sample of samples)
       assert.ok(!movie.includes(sample) && !metadata.includes(sample),'Sample sign-in data found in output.')

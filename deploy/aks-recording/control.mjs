@@ -13,7 +13,7 @@ const read=name=>readFileSync(new URL(name,import.meta.url),'utf8')
 const check=(ok,message)=>{if (!ok) throw Error(message)}
 const sha256=value=>createHash('sha256').update(value).digest('hex')
 
-export function render({platform,record,ip,kedaLabels}) {
+export function render({platform,record,ip,kedaLabels,training=false}) {
   check([platform,record].every(d=>/^[a-f0-9]{64}$/.test(d)),'Invalid image digest.')
   check(isIPv4(ip) && ip.startsWith('10.0.'),'Unexpected service IP.')
   const yaml=read('trial.yaml').replaceAll('__PLATFORM_DIGEST__',platform)
@@ -21,6 +21,8 @@ export function render({platform,record,ip,kedaLabels}) {
   const docs=parseAllDocuments(yaml).map(doc=>doc.toJS())
   const get=(kind,name)=>docs.find(d=>d.kind===kind && d.metadata.name===name)
   const scaled=get('ScaledJob','browser'),relay=get('Deployment','relay')
+  if (training===true) scaled.spec.jobTargetRef.template.spec.containers[0].env.push(
+    {name:'ITSADEMO_PUBLIC_STORE_TRIAL',value:'1'})
   check(scaled.metadata.annotations['autoscaling.keda.sh/paused']==='true' &&
     scaled.spec.maxReplicaCount===1 && relay.spec.replicas===0,'Trial must start paused.')
   check(Object.values(kedaLabels).some(v=>v==='keda-operator'),'Unexpected KEDA operator selector.')
@@ -165,10 +167,10 @@ export function checkCluster(aks) {
 }
 
 async function main({OPERATION:op,GITHUB_SHA:sha,WORKSPACE:workspace,FULL_POOL:pool}) {
-  check(['verify','start','stop'].includes(op),'Choose an operation.')
+  check(['verify','start','start-store','stop'].includes(op),'Choose an operation.')
   if (op==='stop') return stop()
   check(pool!=='true' && /^[0-9a-f]{40}$/.test(sha),'Expected a scoped trial release.')
-  if (op==='start') check(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(workspace),'Enter a workspace UUID.')
+  if (op!=='verify') check(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(workspace),'Enter a workspace UUID.')
   const app=get('deployment','app','itsademo').spec.template.spec.containers[0]
   check(app.image==='ghcr.io/wizeworksllc/itsademo-platform:sha-'+sha,'Wait for the matching Studio release.')
   check(!app.env.some(e=>e.name==='ITSADEMO_RECORD_TRIAL'),'Stop the previous trial first.')
@@ -185,7 +187,7 @@ async function main({OPERATION:op,GITHUB_SHA:sha,WORKSPACE:workspace,FULL_POOL:p
   for (const doc of initial.docs.filter(item=>item.kind==='NetworkPolicy')) apply(doc)
   apply(service)
   const ip=get('svc','relay').spec.clusterIP
-  const set=render({platform,record,ip,kedaLabels})
+  const set=render({platform,record,ip,kedaLabels,training:op==='start-store'})
   const pull=get('secret','ghcr-pull','itsademo')
   check(pull?.type==='kubernetes.io/dockerconfigjson','Missing registry credentials.')
   apply({apiVersion:'v1',kind:'Secret',metadata:{namespace:ns,name:'ghcr-pull'},type:pull.type,
@@ -193,7 +195,7 @@ async function main({OPERATION:op,GITHUB_SHA:sha,WORKSPACE:workspace,FULL_POOL:p
   const resources=set.docs.filter(d=>!['Namespace','NetworkPolicy','Service'].includes(d.kind))
   for (const doc of resources) apply(doc,true)
   await verify(set,ip)
-  if (op==='start') {
+  if (op!=='verify') {
     for (const doc of resources) apply(doc)
     start(set,workspace)
   }
