@@ -1,4 +1,5 @@
 import { randomBytes,randomInt,randomUUID } from 'node:crypto'
+import { isIP } from 'node:net'
 import { row,transaction } from './database.mjs'
 import { requireThat,sha } from './jobs.mjs'
 
@@ -11,14 +12,15 @@ const digest=value=>{
 }
 
 export function devices(db,now=Date.now) {
-  // This preview has a single API process on loopback. Limit attempts even
-  // when callers change codes. Move counters to shared storage before scale-out.
-  const attempts=new Map()
-  function limit(key,max) {
-    for (const [id,entry] of attempts) if (entry.until<=now()) attempts.delete(id)
-    const entry=attempts.get(key)??{until:now()+60000,n:0}
-    attempts.set(key,entry)
-    requireThat(++entry.n<=max,429,'Too many attempts. Wait a minute and try again.')
+  // Share the limit across replicas. Never store a raw network address.
+  async function limit(key,max) {
+    const at=now()
+    const result=await row(db,`INSERT INTO pairing_limits AS p (bucket,until_ms,attempts) VALUES ($1,$2,1)
+      ON CONFLICT (bucket) DO UPDATE SET
+        attempts=CASE WHEN p.until_ms<=$3 THEN 1 ELSE p.attempts+1 END,
+        until_ms=CASE WHEN p.until_ms<=$3 THEN $2 ELSE p.until_ms END
+        WHERE p.until_ms<=$3 OR p.attempts<$4 RETURNING attempts`,sha(key),at+60000,at,max)
+    requireThat(result,429,'Too many attempts. Wait a minute and try again.')
   }
   async function revoke(workspace,id) {
     return transaction(db,async client=>{
@@ -34,9 +36,10 @@ export function devices(db,now=Date.now) {
   return {
     async clean() {
       await db.query('DELETE FROM device_links WHERE poll_hash IS NOT NULL AND expires<=$1',[now()])
+      await db.query('DELETE FROM pairing_limits WHERE until_ms<=$1',[now()])
     },
-    async start(name) {
-      limit('start',12)
+    async start(name,peer='127.0.0.1') {
+      await limit('start:'+(isIP(peer)?peer:'unknown'),12)
       requireThat(typeof name==='string' && /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/u.test(name) && name===name.trim(),
         400,'Use a computer name with 1 to 40 letters, numbers, spaces, dots, dashes or underscores.')
       const code=Array.from({length:10},()=>letters[randomInt(letters.length)]).join('')
@@ -46,7 +49,7 @@ export function devices(db,now=Date.now) {
       return {code:code.slice(0,5)+'-'+code.slice(5),poll,expiresIn:lifetime}
     },
     async review(user,code) {
-      limit('review:'+user.id,8)
+      await limit('review:'+user.id,8)
       requireThat(typeof code==='string')
       const link=await row(db,`SELECT id,name FROM device_links WHERE code_hash=$1 AND expires>$2`,
         sha(code.replace(/[\s-]/g,'').toUpperCase()),now())

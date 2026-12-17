@@ -162,7 +162,9 @@ export async function privatePanel(post,job,session,site,provider,manageResource
           $('check').hidden=!!ready || !canCheck
           $('back').hidden=$('resume').hidden=!ready
           $('title').textContent=ready?'Review the first screen':manageResources && !provider?'Private preview':'Private sign-in'
-          if (!text.value) hint.textContent=ready?'Check for personal details. Your workspace can review the video and report.':
+          if (!text.value) hint.textContent=ready?(job.visibility==='public'?
+            'Public recording. Anyone with the link can watch. Check for personal details before starting.':
+            'Private recording. Check for personal details. Only your workspace can review it.'):
             frame.notice || (atProvider?'Verify the Microsoft address before sending text. Complete sign-in to return to the app.':
               frame.popup?'Finish in the sign-in window. Close it when the app confirms you’re signed in.':
               provider?'Choose Microsoft in the app. Once you return, check the start page.':

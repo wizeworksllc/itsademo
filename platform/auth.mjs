@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createHmac,randomBytes } from 'node:crypto'
 import { readFile,writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { betterAuth } from 'better-auth'
@@ -48,6 +48,7 @@ export async function accounts(db,origin,folder,{google,send}={}) {
     'verify-email','request-password-reset','reset-password'])
   if (google) paths.add('sign-in/social')
   return {
+    watchKey:createHmac('sha256',secret).update('itsademo/watch/v1').digest(),
     settings:{google:!!google,localMail:!send},
     deliver:mail.deliver,
     paths,

@@ -104,6 +104,12 @@ function enable() {
   $('connection-links').hidden=!live
   $('connections').hidden=!live || !workspace.manageResources
   const interactive=live && $('private-start').checked
+  $('audience').hidden=target!=='managed'
+  if (target!=='managed') $('visibility').value='private'
+  $('visibility').disabled=busy
+  $('audience-help').textContent=$('visibility').value==='public'?
+    'Anyone with the link can watch without signing in. The video won’t be listed.':
+    'Only people signed in to this workspace can watch. You can share it after review.'
   $('provider-option').hidden=!interactive || !workspace.microsoft
   const microsoft=interactive && workspace.microsoft && $('private-provider').value==='microsoft'
   $('record-label').textContent=interactive?'Open private browser':live?'Record live site':workspace?.selected.custom?'Request recording':'Start recording'
@@ -187,6 +193,8 @@ function resetDevice(note='') {
 $('devices').onclick=$('pair-link').onclick=$('pair-custom').onclick=()=>{
   if (!workspace) return
   resetDevice()
+  panel.querySelector('code').textContent=(location.hostname==='127.0.0.1'?
+    'Set ITSADEMO_PREVIEW_ORIGIN to '+location.origin+' in your terminal first.\n':'')+'itsademo device pair "My computer"'
   $('device-workspace').textContent=workspace.active.name+' · '+space.slice(0,8)
   panel.showModal()
   $('pair-code').focus()
@@ -229,8 +237,51 @@ async function decide(approve) {
 }
 $('approve').onclick=()=>decide(true)
 $('decline').onclick=()=>decide(false)
+let reviewing
+async function sharing(id,visibility) {
+  const request=reviewing={id}
+  const toggle=$('change-access'),copy=$('copy-link'),note=$('audience-note'),url=$('share-url')
+  const controls=$('sharing')
+  controls.hidden=workspace.active.role!=='owner'
+  if (controls.hidden) return
+  toggle.hidden=copy.hidden=url.hidden=true
+  url.value=''
+  $('audience-label').textContent='Checking access…'
+  note.textContent=''
+  try {
+    const data=await post('jobs/'+id+'/visibility',{visibility})
+    if (reviewing!==request) return
+    const shared=data.visibility==='public'
+    $('audience-label').textContent=shared?'Public · Anyone with the link':'Private · Workspace only'
+    note.textContent=shared?'Anyone with the link can watch. The video is unlisted.':'Only members of this workspace can watch.'
+    toggle.hidden=false
+    toggle.textContent=shared?'Make private':'Create public link'
+    toggle.onclick=()=>sharing(id,shared?'private':'public')
+    copy.hidden=!shared
+    copy.onclick=async()=>{
+      try {
+        await navigator.clipboard.writeText(data.url)
+        if (reviewing===request) note.textContent='Public watch link copied.'
+      } catch {
+        if (reviewing!==request) return
+        url.hidden=false
+        url.value=data.url
+        url.select()
+        note.textContent='Copy the selected link.'
+      }
+    }
+    if (visibility) await refresh()
+  } catch {
+    if (reviewing!==request) return
+    $('audience-label').textContent='Access unconfirmed'
+    toggle.hidden=false
+    toggle.textContent='Check access'
+    toggle.onclick=()=>sharing(id)
+  }
+}
 function row(job) {
   const article=el('article',''),title=el('div','')
+  article.dataset.job=job.id
   article.dataset.state=job.state
   const time=new Date(job.created).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})
   const computer=workspace.runners.find(r=>r.id===job.device)
@@ -239,6 +290,11 @@ function row(job) {
   if (job.storage) title.append(el('small',job.id.slice(0,8)+' · '+(job.profile?'Site profile':'Fresh browser')+
     ' · '+(job.storage==='local'?'Device only':'Workspace')))
   if (job.snapshot) title.append(el('small','Offline copy · '+job.snapshot.slice(0,12)))
+  if (job.storage!=='local' && (job.state==='completed' || !finished.includes(job.state))) {
+    const badge=el('small',job.visibility==='public'?'Public · Link only':'Private')
+    badge.className='audience-badge '+job.visibility
+    title.append(badge)
+  }
   if (job.mediaFull) title.append(el('small',job.assembled?'Not enough storage for the export. Free space before exporting again.':
     'Not enough storage to save this take. Check what the recording changed before repeating it.'))
   if (job.live) title.append(el('small',job.interactive?'Live site · Private sign-in':'Live site · Signed out'))
@@ -301,6 +357,7 @@ function row(job) {
           } catch { dialog.close();error('Could not load this report. Try again.') }
         }
         dialog.showModal()
+        sharing(job.id)
       } catch (e) {error(e.message)}
       finally {action.disabled=job.state==='cancelling'}
     }
@@ -331,6 +388,9 @@ player.onerror=()=>{
   error('Could not play this recording. Check your connection and try again.')
 }
 dialog.onclose=()=>{
+  reviewing=null
+  $('share-url').value=''
+  $('copy-link').onclick=$('change-access').onclick=null
   player.pause()
   player.removeAttribute('src')
   player.load()
@@ -367,6 +427,7 @@ function showProjects(next) {
       workspace.siteCopy?.sha256!==next.siteCopy?.sha256 || workspace.live?.id!==next.live?.id ||
       workspace.microsoft?.id!==next.microsoft?.id) {
     $('session-mode').value='fresh'
+    $('visibility').value='private'
     $('private-start').checked=false
     $('private-provider').value='site'
     $('storage').value='local'
@@ -399,7 +460,7 @@ async function refresh() {
       $('scenes').replaceChildren(...next.scenes.map(s=>el('li',s || 'Untitled scene')))
     workspace=next
     renderRunners(next.runners)
-    const key=next.revision+'|'+next.jobs.map(j=>[j.id,j.state,j.scene,j.percent,j.blockedSites].join('/')).join(',')
+    const key=next.revision+'|'+next.jobs.map(j=>[j.id,j.state,j.scene,j.percent,j.blockedSites,j.visibility].join('/')).join(',')
     if (key!==previous) {
       $('empty').hidden=!!next.jobs.length
       $('list').replaceChildren(...next.jobs.map(row))
@@ -521,6 +582,7 @@ function manage(suggestions=[],fromTake=false) {
     if (!current()) throw Error('The project changed. Reopen site connections.')
     if (form.elements.target.value!=='managed') throw Error('Select Cloud runner to check this site.')
     $('private-start').checked=true
+    $('visibility').value='private'
     enable()
     form.requestSubmit()
   },fromTake)
@@ -535,6 +597,7 @@ form.onsubmit=async event=>{
   error()
   const target=form.elements.target.value
   const body={revision:workspace.revision,request:crypto.randomUUID(),target}
+  if (target==='managed') body.visibility=$('visibility').value
   if (target==='device') body.device=selectedDevice()
   if (target==='managed' && workspace.siteCopy) body.snapshot=workspace.siteCopy.sha256
   if (target==='managed' && workspace.live) body.live=workspace.live.id
@@ -550,6 +613,7 @@ form.onsubmit=async event=>{
     const session=body.live && $('private-start').checked?await endpoint():null
     if (session) body.controller=session.publicKey
     const job=await post('jobs',body)
+    $('visibility').value='private'
     let review
     if (session) {
       try {review=await privatePanel(post,job,session,site,provider?.signin[0],opened.manageResources)}

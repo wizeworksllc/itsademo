@@ -2,11 +2,25 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture } from './fixtures.mjs'
 import { notices } from './notices.mjs'
+import { mailer } from './mail.mjs'
+import { samples } from './email/preview.mjs'
 
 const origin='https://studio.example'
 const now=Date.UTC(2026,11,16,18,0)
 
-test('exports and unwatched cloud takes email their author once',async t=>{
+test('job mail retries transient failures with the same message and delivery key',async()=>{
+  const attempts=[]
+  const mail=mailer(origin,'.',async message=>{
+    attempts.push(message)
+    if (attempts.length===1) throw Object.assign(Error(),{status:503})
+  })
+  await mail.deliver('recording','qa@example.com',samples.recording,'job/test')
+  assert.equal(attempts.length,2)
+  assert.equal(attempts[0].idempotencyKey,'job/test')
+  assert.deepEqual(attempts[1],attempts[0])
+})
+
+test('exports and completed cloud takes email their author once',async t=>{
   const {db}=await fixture(t)
   await db.query(`INSERT INTO "user"(id,name,email,"emailVerified") VALUES('author','Sam Rivera','sam@example.com',true);
     INSERT INTO workspaces VALUES ('w','Studio');
@@ -33,6 +47,8 @@ test('exports and unwatched cloud takes email their author once',async t=>{
   const live='a'.repeat(64),tab='B'+'A'.repeat(86)+'='
   await job('blocked','failed',{assembly:null,live,blocked:true})
   await job('watched','completed',{assembly:null,media:'m4',seconds:9,live,controller:tab})
+  await db.query("UPDATE jobs SET share_id=gen_random_uuid() WHERE id='take'")
+  await job('abandoned','interrupted',{assembly:null,live,controller:tab})
   await job('running','rendering')
   await job('stale','completed',{media:'m3',seconds:5,updated:now-2*24*60*60*1000})
 
@@ -43,17 +59,21 @@ test('exports and unwatched cloud takes email their author once',async t=>{
     return origin+'/preview/'+id+'.jpg'
   }
   const sweep=notices(db,async(kind,to,data)=>{sent.push({kind,to,data})},origin,{now:()=>now,picture})
-  assert.equal(await sweep(),6)
+  assert.equal(await sweep(),7)
   assert.equal(await sweep(),0,'A second sweep must not send again')
 
   const by=Object.fromEntries(sent.map(m=>[m.data.job ?? m.data.url.split('/').at(-1),m]))
-  assert.deepEqual(Object.keys(by).sort(),['blocked','full','ready','stopped','take'])
+  assert.deepEqual(Object.keys(by).sort(),['blocked','full','ready','stopped','take','watched'])
+  assert.equal(by.watched.data.image,null)
+  assert.equal(by.watched.data.visibility,'Private · Workspace only')
+  assert.equal(by.take.data.visibility,'Public · Anyone with the link')
+  assert.equal(by.watched.data.url,origin+'/studio#w/p/review/watched')
   assert.ok(sent.every(m=>m.to==='sam@example.com'))
-  assert.deepEqual(pictures.sort(),['ready','take'],'Only completed videos get a picture')
+  assert.deepEqual(pictures,['take'],'Only eligible public videos get a picture')
 
   assert.equal(by.ready.kind,'ready')
   assert.deepEqual({...by.ready.data},{name:'Sam Rivera',project:'Onboarding walkthrough',finished:now-60000,
-    seconds:134,url:origin+'/studio#w/p/review/ready',image:origin+'/preview/ready.jpg'})
+    seconds:134,url:origin+'/studio#w/p/review/ready',image:null,visibility:'Private · Workspace only'})
   assert.equal(by.full.kind,'failed')
   assert.equal(by.full.data.reason,'storage')
   assert.equal(by.full.data.retry,origin+'/studio')
@@ -70,8 +90,8 @@ test('exports and unwatched cloud takes email their author once',async t=>{
   assert.equal(by.blocked.data.url,origin+'/studio#w/p')
 
   const {rows}=await db.query('SELECT id FROM jobs WHERE notified ORDER BY id')
-  assert.deepEqual(rows.map(r=>r.id),['blocked','full','ready','stale','stopped','take'],
-    'Stale results are marked, not mailed. Watched takes are never claimed.')
+  assert.deepEqual(rows.map(r=>r.id),['blocked','full','ready','stale','stopped','take','watched'])
+  assert.equal((await db.query("SELECT notice_result FROM jobs WHERE id='watched'")).rows[0].notice_result,'accepted')
   await db.query(`UPDATE jobs SET state='failed',lease=NULL,expires=NULL WHERE id='running'`)
   assert.equal(await sweep(),1)
   assert.equal(sent.at(-1).data.job,'running')

@@ -17,8 +17,8 @@ const help = `ItsaDemo!  ·  Your app. On cue.
   itsademo record <scenario.yaml>          Record a browser walkthrough
   itsademo batch <batch.yaml> [--live]     Record every scenario in a batch, one after another
   itsademo secret list|set|forget [name]   See, change or remove saved passwords
-  itsademo device pair "My computer"       Connect this CLI to a local preview workspace
-  itsademo device run|status|unpair        Listen for Forma jobs, check or remove the pairing
+  itsademo device pair "My computer"       Pair with your workspace at studio.itsademo.app
+  itsademo device run|status|unpair        Listen for recordings, check or remove the pairing
   itsademo redact <movie.mp4> --masks <file.yaml>  Export a silent masked copy
   itsademo join <a.mp4> <b.mp4> [...] -o <out.mp4>  Join clips in order, one chapter per clip
 

@@ -1,6 +1,6 @@
 # ItsaDemo! recording platform
 
-Studio will run in a browser. Someone using the managed service on a phone should be able to create a walkthrough, start a recording, leave and come back to the result with no desktop setup. The local preview can send Forma and approved Studio projects to a paired CLI. Independent CLI use stays available.
+Studio runs in a browser. The managed service is designed for recording from a phone without a desktop. Hosted Studio and the local preview can send Forma and approved Studio projects to a paired CLI. Independent CLI use stays available.
 
 **Cloud recording is still in development.** The local Cloud runner can [record live public sites](#live-public-recording) in a fresh browser, with private same-site sign-in and an optional [Microsoft preview](#microsoft-work-or-school-preview). Use the paired CLI for internal sites or flows that need a trusted desktop. Hosted launch requires [live signed-in and signed-out recording](../docs/PLATFORM.md#cloud-recording-launch-requirements) directly from Studio.
 
@@ -26,15 +26,25 @@ The plus beside **Workspace** creates another workspace with its own starter pro
 
 ### Pair a computer
 
-The API and CLI run on the same computer in this preview. You can use a different signed-in browser on that computer. The CLI opens outbound connections only. There is no public endpoint or inbound runner port.
+Use the CLI on the computer that can reach your site. Sign in to [Studio](https://studio.itsademo.app) on any device. Keep the computer awake during a paired take. The CLI connects out to Studio. You don't need to open an inbound port.
 
 1. From the repository root, run `node bin/itsademo.js device pair "Studio laptop"`. On Windows you can also use `.\itsademo.cmd device pair "Studio laptop"`.
-2. In the preview select the intended workspace, open **Devices** and enter the code from your own terminal within five minutes. Choose **Review**. Check the computer name, workspace and capabilities before choosing **Approve pairing**. Use **Decline** to invalidate an unexpected request.
+2. In Studio select the intended workspace, open **Devices** and enter the code from your own terminal within five minutes. Choose **Review**. Check the computer name, workspace and capabilities before choosing **Approve pairing**. Use **Decline** to invalidate an unexpected request.
 3. Compare the workspace name and short ID in the terminal with the Devices panel. Type `yes` only if both match. The grant allows automatic Forma recordings in a fresh browser. Custom requests require a separate decision in the terminal for every take.
 4. Run `node bin/itsademo.js device run`. Select the computer when it appears online, then start a recording. Keep the CLI running. Ctrl+C stops the listener and may interrupt active work.
 5. Check the saved pairing with `node bin/itsademo.js device status`. Use **Devices** → **Revoke** to stop a device from the browser. Active jobs become interrupted and queued jobs are cancelled. Completed videos stay available. Run `node bin/itsademo.js device unpair` to revoke and clear the local credential, including after browser revocation.
 
-Each OS user can pair one workspace per preview origin. `ITSADEMO_PREVIEW_ORIGIN` accepts another local `http://127.0.0.1:PORT` for tests. The CLI stores its random credential in a separate ItsaDemoDevice entry in the system credential store. Pairing requires a working store. PostgreSQL holds only digests of the code, polling secret and device token. The CLI has no access to account sessions or database credentials. Use a trusted development machine. Before hosting, require HTTPS and shared rate limits across instances.
+Each OS user can pair one workspace per Studio address. Hosted pairing defaults to `https://studio.itsademo.app`. For local development set `ITSADEMO_PREVIEW_ORIGIN` to the exact `http://127.0.0.1:PORT` before each device command. Existing local pairings keep their original keys. The CLI uses an ItsaDemoDevice entry in the operating system credential store. PostgreSQL holds digests of the pairing code, polling secret and device token. Pairing attempts are limited across API instances.
+
+### Who can watch a recording?
+
+**Private** is the default. Signed-in workspace members can watch. Signing in to the site being recorded is a separate step. Successful cloud recordings can trigger an email even after a private sign-in. A private recording's email opens Studio and contains no video frame.
+
+**Public** means anyone with the link can watch without signing in. Videos are unlisted. The watch link grants access to the finished video only. Your script, report and workspace stay private. Anyone who can watch can also save a copy.
+
+Choose the audience before starting a cloud recording, or open **Recent recordings → Review** afterward. **Create public link** makes the video available and **Copy link** copies its address. **Make private** revokes that link. Moving a recording to Trash also revokes it. Restoring the video keeps it private. Publishing again creates a different link. Already downloaded copies remain with viewers.
+
+Paired recordings uploaded to Studio and new exports start private. Share them from Review. A recording kept only on the computer has no workspace watch link.
 
 ### Edit a workspace project
 

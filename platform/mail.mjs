@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir,writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { render } from './email/templates.mjs'
+import { setTimeout as wait } from 'node:timers/promises'
 
 // Only the development entry point reads provider credentials. Tests and
 // embedded previews default to a private directory, never a public mailbox.
@@ -12,13 +13,14 @@ export function providers(env) {
   if (!!key!==!!from) throw Error('Set both RESEND_API_KEY and ITSADEMO_MAIL_FROM.')
   return {
     google:clientId?{clientId,clientSecret}:undefined,
-    send:key?async({to,subject,text,html})=>{
+    send:key?async({to,subject,text,html,idempotencyKey})=>{
       const response=await fetch('https://api.resend.com/emails',{
         method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
-        headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+        headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',
+          ...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
         body:JSON.stringify({from,to:[to],subject,text,html})
       })
-      if (!response.ok) throw Error('Mail delivery failed.')
+      if (!response.ok) throw Object.assign(Error('Mail delivery failed.'),{status:response.status})
     }:undefined
   }
 }
@@ -29,9 +31,19 @@ export function providers(env) {
 // verify and reset senders.
 export function mailer(origin,folder,send) {
   const directory=join(folder,'mail')
-  async function deliver(kind,to,data) {
+  async function deliver(kind,to,data,idempotencyKey) {
     const {subject,html,text}=render(kind,{origin,...data})
     if (send) {
+      if (idempotencyKey) {
+        // Retry the identical message, including its preview URL, on a transient failure.
+        for (let attempt=0;;attempt++) {
+          try {return await send({to,subject,text,html,idempotencyKey})}
+          catch (error) {
+            if (attempt>=2 || (error.status && error.status<500 && error.status!==429)) throw error
+            await wait(1000*2**attempt)
+          }
+        }
+      }
       // Avoid making a reset response depend on the recipient's delivery time.
       void send({to,subject,text,html}).catch(()=>console.error('ItsaDemo! could not deliver an account email. Check mail settings.'))
       return

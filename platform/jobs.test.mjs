@@ -16,6 +16,7 @@ import { localMedia,mediaStore,blobMedia,objectKey } from './media.mjs'
 import { fixture } from './fixtures.mjs'
 import { pool,migrate } from './database.mjs'
 import { devices } from './devices.mjs'
+import { sharing } from './sharing.mjs'
 import { customRevision } from './custom.mjs'
 import { blank } from '../web/public/model.mjs'
 import { start } from './dev.mjs'
@@ -49,6 +50,37 @@ async function setup(t,media,clock=Date.now) {
   await jobs.publish('a',revision)
   return jobs
 }
+
+test('audience is explicit, immutable on retry and scoped to a completed movie',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  const jobs=queue(db),links=sharing(db,randomUUID(),'https://studio.itsademo.app')
+  await jobs.publish('a',revision)
+  assert.equal((await jobs.submit(user,request())).visibility,'private')
+  await assert.rejects(jobs.submit(user,{...request(),visibility:'listed'}),{status:400})
+  const body={...request(),visibility:'public'}
+  const job=await jobs.submit(user,body)
+  assert.equal(job.visibility,'public')
+  assert.equal(job.share_id,undefined)
+  await assert.rejects(jobs.submit(user,{...body,visibility:'private'}),{status:409})
+  await assert.rejects(links.settings(user,job.id),{status:404})
+  await db.query("INSERT INTO recording_files(id,workspace,job,backend,movie_bytes,report_bytes,report_sha) VALUES('f','a',$1,'test',1,1,'x')",[job.id])
+  await db.query("UPDATE jobs SET state='completed',media_id='f' WHERE id=$1",[job.id])
+  await assert.rejects(links.settings({...user,project:'q'},job.id,'private'),{status:404})
+  await assert.rejects(links.settings({...user,id:'stranger'},job.id,'public'),{status:404})
+  const token=new URL((await links.settings(user,job.id)).url).hash.slice(1)
+  await assert.rejects(links.open(token.slice(0,37)+'x'.repeat(43)),{status:404})
+  const {cookie,path}=await links.open(token)
+  assert.match(cookie,/HttpOnly; SameSite=Strict; Secure/)
+  assert.ok(!path.includes(token))
+  const share=path.split('/').at(-1)
+  assert.equal((await links.resolve(share,cookie)).id,job.id)
+  await db.query("UPDATE jobs SET state='trashed',purge_at=1 WHERE id=$1",[job.id])
+  await db.query("UPDATE jobs SET state='completed',purge_at=NULL WHERE id=$1",[job.id])
+  await assert.rejects(links.resolve(share,cookie),{status:404})
+  await assert.rejects(links.open(token),{status:404})
+  assert.equal((await jobs.get('a',job.id)).visibility,'private')
+})
 
 test('only owners save connections, only active managed leases read them and changing sites clears them',async t=>{
   const {db}=await fixture(t)
@@ -599,6 +631,21 @@ test('render claims survive queued restarts, isolate inputs and reject cancelled
     rmSync(folder,{recursive:true,force:true})
   }
 })
+test('device limits follow clients and owners across API processes and expire',async t=>{
+  const {db}=await fixture(t)
+  let at=100
+  const a=devices(db,()=>at),b=devices(db,()=>at)
+  for (let i=0;i<12;i++) await (i%2?a:b).start('Test','192.0.2.1')
+  await assert.rejects(a.start('Other','192.0.2.1'),{status:429})
+  const next=await b.start('Other','192.0.2.2')
+  for (let i=0;i<8;i++) await assert.rejects(a.review(user,'invalid'),{status:404})
+  await assert.rejects(b.review(user,next.code),{status:429})
+  at+=60000
+  await b.clean()
+  assert.equal((await db.query('SELECT * FROM pairing_limits')).rowCount,0)
+  assert.ok(await a.review(user,next.code))
+})
+
 test('pairing requires both confirmations and revocation invalidates active and queued work',async t=>{
   const {db}=await fixture(t)
   await seed(db)
