@@ -59,6 +59,26 @@ export function probes({relay,scaled},{ip,api,studio,external}) {
   return jobs
 }
 
+// Reuse only the credential-free sandbox probe. The test operator streams
+// TLS over kubectl exec. No Studio deployment or scaler is enabled.
+export function storeCheck(probe) {
+  const job=structuredClone(probe)
+  const spec=job.spec.template.spec,container=spec.containers[0]
+  check(job.metadata.name==='sandbox-check' && spec.automountServiceAccountToken===false &&
+    !spec.serviceAccountName && spec.volumes.every(v=>v.name==='scratch') &&
+    spec.runtimeClassName==='kata-vm-isolation','Expected an isolated sandbox probe.')
+  job.metadata.name='store-check'
+  job.spec.activeDeadlineSeconds=420
+  container.workingDir='/tmp'
+  container.env=[]
+  container.command=['node','--input-type=module','-e',`
+    import {existsSync} from 'node:fs'
+    setTimeout(()=>process.exit(1),360000)
+    setInterval(()=>{if(existsSync('/tmp/verified')) process.exit(0)},1000)
+  `]
+  return job
+}
+
 function run(command,args,input) {
   return execFileSync(command,args,{input,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:95000,maxBuffer:4194304}).trim()
 }
@@ -78,12 +98,14 @@ function digest(image,sha) {
   const result=run('docker',['buildx','imagetools','inspect','ghcr.io/wizeworksllc/itsademo-'+image+':sha-'+sha])
   return result.match(/^Digest:\s+sha256:([a-f0-9]{64})$/m)?.[1]
 }
-async function verify(set,ip) {
+async function verify(set,ip,store) {
   const [external]=await resolve4('studio.itsademo.app')
   const [listener,probe]=probes(set,{ip,api:get('svc','kubernetes','default').spec.clusterIP,
     studio:get('svc','app','itsademo').spec.clusterIP,external})
+  const checks=[listener,probe]
+  if (store) checks.push(storeCheck(probe))
   try {
-    for (const job of [listener,probe]) {
+    for (const job of checks) {
       const name=job.metadata.name
       remove('job',name)
       apply(job,true)
@@ -98,7 +120,7 @@ async function verify(set,ip) {
           throw Error(name+' failed or timed out.')
         }
         if (job===listener && get('endpoints','relay')?.subsets?.some(s=>s.addresses?.length)) break
-        if (job===probe && current?.status?.succeeded) {
+        if (job!==listener && current?.status?.succeeded) {
           console.log(kube('logs','job/'+name,'-n',ns,'--tail=5'))
           break
         }
@@ -106,7 +128,7 @@ async function verify(set,ip) {
       }
     }
   } finally {
-    for (const job of [probe,listener]) remove('job',job.metadata.name)
+    for (const job of checks.reverse()) remove('job',job.metadata.name)
   }
 }
 
@@ -114,7 +136,12 @@ async function verify(set,ip) {
 function patch(kind,name,changes) {
   kube('patch',kind,name,'-n',ns,'--type=merge','-p',JSON.stringify(changes))
 }
-function stop() {
+export const busyBrowser=pods=>pods.some(p=>!['Failed','Succeeded'].includes(p.status?.phase))
+
+function stop(drain=false) {
+  // Recheck here as a take can start while the workflow waits for a runner.
+  if (drain) check(!busyBrowser(JSON.parse(kube('get','pods','-n',ns,'-l','app=browser','-o','json')).items),
+    'A browser is still active. Let it finish or cancel it in Studio, then run stop again.')
   const job=get('scaledjob','browser')
   if (job) patch('scaledjob','browser',{metadata:{annotations:{'autoscaling.keda.sh/paused':'true'}}})
   const deployed=get('deploy','relay')
@@ -167,10 +194,11 @@ export function checkCluster(aks) {
 }
 
 async function main({OPERATION:op,GITHUB_SHA:sha,WORKSPACE:workspace,FULL_POOL:pool}) {
-  check(['verify','start','start-store','stop'].includes(op),'Choose an operation.')
-  if (op==='stop') return stop()
+  check(['verify','verify-store','start','start-store','stop'].includes(op),'Choose an operation.')
+  if (op==='stop') return stop(true)
   check(pool!=='true' && /^[0-9a-f]{40}$/.test(sha),'Expected a scoped trial release.')
-  if (op!=='verify') check(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(workspace),'Enter a workspace UUID.')
+  const activate=op==='start' || op==='start-store'
+  if (activate) check(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(workspace),'Enter a workspace UUID.')
   const app=get('deployment','app','itsademo').spec.template.spec.containers[0]
   check(app.image==='ghcr.io/wizeworksllc/itsademo-platform:sha-'+sha,'Wait for the matching Studio release.')
   check(!app.env.some(e=>e.name==='ITSADEMO_RECORD_TRIAL'),'Stop the previous trial first.')
@@ -194,8 +222,8 @@ async function main({OPERATION:op,GITHUB_SHA:sha,WORKSPACE:workspace,FULL_POOL:p
     data:{'.dockerconfigjson':pull.data['.dockerconfigjson']}})
   const resources=set.docs.filter(d=>!['Namespace','NetworkPolicy','Service'].includes(d.kind))
   for (const doc of resources) apply(doc,true)
-  await verify(set,ip)
-  if (op!=='verify') {
+  await verify(set,ip,op==='verify-store')
+  if (activate) {
     for (const doc of resources) apply(doc)
     start(set,workspace)
   }

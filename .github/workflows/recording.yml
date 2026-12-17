@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Verify, start a trial, start with the public SauceDemo sample login, or stop
+        description: Verify isolation, stage the automated store check, start Studio, start Studio with sample login, or stop
         type: choice
-        options: [verify, start, start-store, stop]
+        options: [verify, verify-store, start, start-store, stop]
         default: verify
         required: true
       workspace:
