@@ -26,7 +26,8 @@ import { controlRelay } from './control-relay.mjs'
 import { connectionHints } from './connection-hints.mjs'
 import { cacheConfig,openCache } from './session-cache.mjs'
 import { recordingSlots,recordingPool } from './recording-supervisor.mjs'
-import { exportNotices } from './notices.mjs'
+import { notices } from './notices.mjs'
+import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
@@ -119,6 +120,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
   const db=pool(database)
   const links=devices(db)
   const jobs=queue(db,Date.now,media,cloudStarts,mediaBytes)
+  const pictures=previews(db,jobs)
   const files=recordingStorage(db,jobs)
   let cache,controls,hints
   // A scale-to-zero pool has no idle browser heartbeat. Accept new work
@@ -191,6 +193,8 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       // In-cluster workers reach the API by its Service name. That host only serves worker routes.
       const internal=!!internalHost && req.headers.host===internalHost
       requireThat(origin && library && (internal?/^\/v1\/(render|runner)\//.test(path):req.headers.host===new URL(origin).host),403)
+      const preview=['GET','HEAD'].includes(req.method) && previewPath.exec(path)
+      if (preview) return sendPreview(req,res,await pictures.image(preview[1]))
       if (req.method==='GET' && assets.has(path)) {
         if (path==='/studio' && !await identity.user(req)) {
           res.writeHead(303,{Location:'/','Cache-Control':'no-store'})
@@ -483,7 +487,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     controls=controlRelay(jobs,Date.now,cache)
     hints=connectionHints(Date.now,cache)
     await migrate(db)
-    const cleanup=()=>Promise.all([jobs.cleanup(),links.clean()])
+    const cleanup=()=>Promise.all([jobs.cleanup(),links.clean(),pictures.clean()])
     await cleanup()
     // A lease held by a previous process may still be valid at startup.
     cleanupTimer=setInterval(()=>{
@@ -498,10 +502,13 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     await validate(fixtureRevision(origin))
     identity=await accounts(db,origin,folder,authOptions)
     library=workspaces(db,origin,brands)
-    const notify=exportNotices(db,identity.deliver,origin)
+    const notify=notices(db,identity.deliver,origin,{picture:async(workspace,id)=>{
+      const token=await pictures.create(workspace,id)
+      return token && previewLink(origin,token)
+    }})
     noticeTimer=setInterval(()=>{
       if (noticing) return
-      noticing=notify().catch(()=>console.error('Export emails failed. Will retry.')).finally(()=>{noticing=null})
+      noticing=notify().catch(()=>console.error('Job emails failed. Will retry.')).finally(()=>{noticing=null})
     },15000)
     noticeTimer.unref()
     if (renderToken) renderer('render-external',renderToken)

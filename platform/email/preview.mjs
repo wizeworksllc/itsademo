@@ -14,9 +14,14 @@ export const samples={
   verify:{...common,url:origin+'/#verify=eyJhbGciOiJIUzI1NiJ9.sample-token'},
   reset:{...common,url:origin+'/#reset=sample-token'},
   welcome:common,
-  ready:{...common,project:'Onboarding walkthrough',seconds:134,finished:Date.UTC(2026,11,16,17,42),url:studio+'/review/'+job},
+  ready:{...common,project:'Onboarding walkthrough',seconds:134,finished:Date.UTC(2026,11,16,17,42),url:studio+'/review/'+job,
+    image:origin+'/preview/sample-poster-sample-poster-sample-poster-12.jpg'},
   failed:{...common,project:'Onboarding walkthrough',job,reason:'interrupted',finished:Date.UTC(2026,11,16,17,42),
-    retry:studio+'/assemble',url:studio+'/review/'+job}
+    retry:studio+'/assemble',url:studio+'/review/'+job},
+  recording:{...common,project:'Onboarding walkthrough',seconds:12.7,finished:Date.UTC(2026,11,16,17,42),
+    url:studio+'/review/'+job,studio,image:origin+'/preview/sample-poster-sample-poster-sample-poster-12.jpg'},
+  recordingFailed:{...common,project:'Onboarding walkthrough',job,reason:'failed',live:true,
+    finished:Date.UTC(2026,11,16,17,42),url:studio}
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {
