@@ -303,6 +303,32 @@ try{
  assert.equal(details.streams[0].r_frame_rate,'30/1')
  assert.ok(Math.abs(Number(details.format.duration)-Number(probe.format.duration))<0.1)
  console.log('Rendered private MP4',renderedPath)
+ // A successful download alone doesn't exercise the review player.
+ const player=await browser.newPage()
+ const reviewUrl=origin+'/studio#'+render.workspace+'/'+render.project_id+'/review/'+render.id
+ async function verifyPlayer(){
+  const video=player.locator('#review-video')
+  await video.waitFor({state:'visible',timeout:10000})
+  assert.equal(player.url(),reviewUrl)
+  assert.equal(await player.inputValue('#review-pick'),render.id)
+  assert.ok(await player.locator('#project-review .moments').isHidden())
+  await video.evaluate(async v=>{v.muted=true;await v.play()})
+  await player.waitForFunction(()=>document.querySelector('#review-video').currentTime>0.1)
+  await video.evaluate(v=>{v.currentTime=v.duration/2})
+  await player.waitForFunction(()=>{
+   const v=document.querySelector('#review-video')
+   return !v.seeking&&v.currentTime>=v.duration/2&&v.readyState>=2
+  })
+ }
+ await player.goto(reviewUrl)
+ await verifyPlayer()
+ await player.goto(origin+'/workspace')
+ await player.click('nav [data-act="nav:Recordings"]')
+ await player.waitForSelector('#bar:has-text("Recordings")')
+ await player.locator('button[data-act="play:'+render.id+'"]:has-text("Play")').click()
+ await verifyPlayer()
+ await player.close()
+ console.log('Extension render plays and seeks from its review link and the Recordings list.')
  await review.close()
  await page.bringToFront()
  await play('video',4)

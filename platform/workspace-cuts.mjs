@@ -86,6 +86,9 @@ function markers(report) {
       return {at,name:c.title}
     })
   }
+  // Extension renders are verified MP4 imports. Only a recorded run
+  // contains the step timings needed to build scene links.
+  if (report.kind!=='run') return []
   const starts=report.sceneTiming?.starts
   const times=offsets(report,report.output.seconds)
   const scenes=[]
@@ -244,6 +247,7 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
       if (report.output.sha256!==record.checksum) throw Error('The video and report do not match.')
       const points=markers(report)
       const group=panel.querySelector('.moments')
+      group.hidden=!points.length
       const heading=document.createElement('b')
       heading.textContent=record.take?'Scenes':'Chapters'
       const buttons=points.map(({at,name})=>{
