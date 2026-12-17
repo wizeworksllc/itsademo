@@ -1,0 +1,226 @@
+# Deliberately outside deploy/k8s. Replace the three IP/image placeholders
+# and create the trial secrets separately before any approved trial.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: itsademo-recording
+  labels: { pod-security.kubernetes.io/enforce: restricted }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: browser, namespace: itsademo-recording }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: relay, namespace: itsademo-recording }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: itsademo-review-browser }
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: itsademo-review-browser }
+subjects:
+  - { kind: ServiceAccount, name: relay, namespace: itsademo-recording }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: itsademo-review-browser }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: admit-browser, namespace: itsademo-recording }
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: admit-browser, namespace: itsademo-recording }
+subjects:
+  - { kind: ServiceAccount, name: relay, namespace: itsademo-recording }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: admit-browser }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny, namespace: itsademo-recording }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: browser, namespace: itsademo-recording }
+spec:
+  podSelector: { matchLabels: { app: browser } }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: relay } }
+      ports: [{ protocol: TCP, port: 8443 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: relay, namespace: itsademo-recording }
+spec:
+  podSelector: { matchLabels: { app: relay } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: browser } }
+      ports: [{ protocol: TCP, port: 8443 }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { app: keda-operator } }
+      ports: [{ protocol: TCP, port: 8080 }]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+    # Verify API server routing in the cluster. A private endpoint requires
+    # its own explicit exception. Never give the browser that exception.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10, 127.0.0.0/8]
+      ports: [{ protocol: TCP, port: 443 }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: relay, namespace: itsademo-recording }
+spec:
+  clusterIP: __RELAY_IP__
+  selector: { app: relay }
+  ports:
+    - { name: metric, port: 8080 }
+    - { name: browser, port: 8443 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: relay, namespace: itsademo-recording }
+spec:
+  replicas: 0
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: relay } }
+  template:
+    metadata: { labels: { app: relay } }
+    spec:
+      serviceAccountName: relay
+      enableServiceLinks: false
+      imagePullSecrets: [{ name: ghcr-pull }]
+      nodeSelector: { kubernetes.io/os: linux, kubernetes.azure.com/mode: user }
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: relay
+          image: ghcr.io/wizeworksllc/itsademo-platform@sha256:__PLATFORM_DIGEST__
+          command: [node, platform/aks-orchestrator.mjs]
+          readinessProbe: { tcpSocket: { port: 8443 }, periodSeconds: 5 }
+          env:
+            - { name: ITSADEMO_API_ORIGIN, value: 'https://studio.itsademo.app' }
+            - { name: ITSADEMO_BROWSER_IMAGE, value: 'ghcr.io/wizeworksllc/itsademo-record@sha256:__BROWSER_DIGEST__' }
+            - name: ITSADEMO_RUNNER_TOKEN
+              valueFrom: { secretKeyRef: { name: trial, key: token } }
+            - name: ITSADEMO_RECORD_WORKSPACE
+              valueFrom: { secretKeyRef: { name: trial, key: workspace } }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi, ephemeral-storage: 1200Mi }
+            limits: { cpu: "1", memory: 768Mi, ephemeral-storage: 2Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tls, mountPath: /relay, readOnly: true }
+            - { name: scratch, mountPath: /tmp }
+      volumes:
+        - name: tls
+          secret: { secretName: relay-tls, defaultMode: 288 }
+        - name: scratch
+          emptyDir: { sizeLimit: 1200Mi }
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledJob
+metadata:
+  name: browser
+  namespace: itsademo-recording
+  annotations: { autoscaling.keda.sh/paused: "true" }
+spec:
+  pollingInterval: 15
+  minReplicaCount: 0
+  maxReplicaCount: 1
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  triggers:
+    - type: metrics-api
+      metadata:
+        url: http://relay.itsademo-recording.svc:8080/backlog
+        format: json
+        valueLocation: backlog
+        targetValue: "1"
+  jobTargetRef:
+    parallelism: 1
+    completions: 1
+    activeDeadlineSeconds: 1200
+    backoffLimit: 0
+    ttlSecondsAfterFinished: 300
+    template:
+      metadata: { labels: { app: browser } }
+      spec:
+        serviceAccountName: browser
+        automountServiceAccountToken: false
+        enableServiceLinks: false
+        imagePullSecrets: [{ name: ghcr-pull }]
+        runtimeClassName: kata-vm-isolation
+        restartPolicy: Never
+        nodeSelector:
+          kubernetes.io/os: linux
+          kubernetes.azure.com/agentpool: recspot
+          kubernetes.azure.com/scalesetpriority: spot
+        tolerations:
+          - { key: kubernetes.azure.com/scalesetpriority, operator: Equal, value: spot, effect: NoSchedule }
+          - { key: itsademo.app/workload, operator: Equal, value: browser, effect: NoSchedule }
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          fsGroup: 1000
+          seccompProfile: { type: RuntimeDefault }
+        containers:
+          - name: browser
+            image: ghcr.io/wizeworksllc/itsademo-record@sha256:__BROWSER_DIGEST__
+            command: [node, /app/platform/aks-browser.mjs]
+            env:
+              - { name: ITSADEMO_RELAY_IP, value: "__RELAY_IP__" }
+            resources:
+              requests: { cpu: "2", memory: 3Gi, ephemeral-storage: 2Gi }
+              limits: { cpu: "2", memory: 3Gi, ephemeral-storage: 3Gi }
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: { drop: [ALL] }
+            volumeMounts:
+              - { name: identity, mountPath: /identity, readOnly: true }
+              - { name: trust, mountPath: /relay, readOnly: true }
+              - { name: scratch, mountPath: /tmp }
+        volumes:
+          - name: identity
+            projected:
+              sources:
+                - serviceAccountToken: { path: token, audience: itsademo-recording-relay, expirationSeconds: 600 }
+          - name: trust
+            configMap: { name: relay-ca }
+          - name: scratch
+            emptyDir: { sizeLimit: 2Gi }

@@ -18,7 +18,7 @@ COPY web/ web/
 COPY platform/ platform/
 ENV NODE_ENV=production HOME=/tmp
 USER node
-RUN node --input-type=module -e "await import('./platform/record.mjs'); await import('./src/presentation.js')" \
+RUN node --input-type=module -e "await import('./platform/record.mjs'); await import('./platform/aks-browser.mjs'); await import('./src/presentation.js')" \
     && ffmpeg -version && ffprobe -version
 WORKDIR /tmp
 ENTRYPOINT ["node","/app/platform/record.mjs","--stdio"]

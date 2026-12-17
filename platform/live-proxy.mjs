@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { channels,frames,OPEN,READY,END,CONTROL,check } from './live-pipe.mjs'
+import { channels,frames,OPEN,READY,END,CONTROL,STATUS,check } from './live-pipe.mjs'
 
 // Only Chromium connects here. It performs TLS itself, including verification
 // of the site's certificate. The proxy never decrypts application traffic.
@@ -40,7 +40,8 @@ export async function liveProxy(origins,input,output) {
     link.send(CONTROL,1,Buffer.from(JSON.stringify(packet)))
     return pending.promise
   }
-  return {server:'http://127.0.0.1:'+server.address().port,exchange,async close(){
+  return {server:'http://127.0.0.1:'+server.address().port,exchange,
+    status:value=>link.send(STATUS,1,Buffer.from([value])),async close(){
     server.close()
     link.close()
     await reading

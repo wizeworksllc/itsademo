@@ -218,7 +218,11 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       }
       const auth=req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
       const remote=external && trialActive() && !!auth && timingSafeEqual(Buffer.from(sha(auth)),Buffer.from(fingerprint))
-      if (req.method==='GET' && path==='/v1/runner/backlog') {
+      // A trial orchestrator must fail closed against a full pool, the wrong
+      // workspace, or an older API that does not understand these routes.
+      const scoped=path==='/v1/runner/trial/backlog' || path==='/v1/runner/trial/claim'
+      if (scoped) requireThat(remote && trial && trial.workspace===req.headers['x-recording-workspace'],403)
+      if (req.method==='GET' && (path==='/v1/runner/backlog' || path==='/v1/runner/trial/backlog')) {
         requireThat(remote && !req.headers.origin && !req.headers.cookie,403)
         const demand=await jobs.backlog(trial?.workspace)
         if (cache) await cache.run(client=>client.set(cache.name('scaler',fingerprint),'1',
@@ -275,12 +279,12 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
           agent=supervisor?.authenticate(auth)??await links.authenticate(auth,path==='/v1/runner/claim' || path.endsWith('/progress'))
           agent.lastSeen=Date.now()
         }
-        if (path==='/v1/runner/claim') {
+        if (path==='/v1/runner/claim' || path==='/v1/runner/trial/claim') {
           await read(req,false)
           let claimed
           if (remote) {
             // Each slot is exclusive across API replicas through the database claim lock.
-            for (const id of ['managed-external-1','managed-external-2']) {
+            for (const id of scoped?['managed-external-1']:['managed-external-1','managed-external-2']) {
               agent={id,target:'managed',previewPool:true,external:true,scope:trial?.workspace}
               claimed=await jobs.claim(agent)
               if (claimed) break

@@ -110,6 +110,12 @@ test('scaler and recorder reject render credentials, cookies and browser origins
   const backlog={host,path:'/v1/runner/backlog'}
   const claim={host,path:'/v1/runner/claim',method:'POST',body:'{}'}
   const send=(headers,path=claim.path)=>call(port,{...claim,path,headers:{...headers,'Content-Type':'application/json'}})
+  const scoped={...valid,'X-Recording-Workspace':'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}
+  async function trialRoutes(headers,status) {
+    assert.equal(await call(port,{host,path:'/v1/runner/trial/backlog',headers}),status)
+    assert.equal(await send(headers,'/v1/runner/trial/claim'),status)
+  }
+  await trialRoutes(scoped,403)
   for (const headers of [{},{Authorization:'Bearer '+renderToken},{...valid,Cookie:'a=b'},{...valid,Origin:app.origin}]) {
     assert.equal(await call(port,{...backlog,headers}),403)
     assert.equal(await send(headers),403)
@@ -125,9 +131,13 @@ test('scaler and recorder reject render credentials, cookies and browser origins
       publicSites:true,projectResources:true,database:config})
   }
   await trial(Date.now()+60000)
+  await trialRoutes(scoped,200)
+  await trialRoutes(valid,403)
+  await trialRoutes({...scoped,'X-Recording-Workspace':'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'},403)
   assert.equal(await call(port,{...backlog,headers:valid}),200)
   assert.equal(await send(valid),200)
   await trial(Date.now()-1000)
+  await trialRoutes(scoped,403)
   assert.equal(await call(port,{...backlog,headers:valid}),403)
   assert.equal(await send(valid),403)
 })

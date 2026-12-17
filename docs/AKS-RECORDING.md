@@ -1,0 +1,58 @@
+# On-demand recording on AKS
+
+**Local prototype verified, 16 December 2026.** The [orchestrator](../platform/aks-orchestrator.mjs) and [browser client](../platform/aks-browser.mjs) share the existing runner, live network controls and video verification path. The [trial template](../deploy/aks-recording/trial.yaml) is paused and excluded from releases. No node pool or cluster permissions have been created for this trial.
+
+## Why reuse the cluster
+
+A second running AKS cluster needs its own [system pool](https://learn.microsoft.com/en-us/azure/aks/start-stop-cluster). The current cluster already pays for that capacity. A separate [autoscaled user pool](https://learn.microsoft.com/en-us/azure/aks/scale-cluster) can have a minimum of zero. Start with a maximum of one node and one simultaneous recording. Increase the limits after measuring performance and cost.
+
+Pod lifetime and node billing differ. The first take after idle may wait for node provisioning, scheduling and a browser image pull. The node can remain billable during [autoscaler cooldown](https://learn.microsoft.com/en-us/azure/aks/cluster-autoscaler). Measure total node minutes, including startup and idle time, per successful video. Show users “Starting a cloud browser” while waiting and offer cancellation.
+
+## Spot and regular capacity
+
+Use regular nodes for the orchestrator and a dedicated [Spot pool](https://learn.microsoft.com/en-us/azure/aks/spot-node-pool) called `recspot` for disposable tests, minimum zero and maximum one. Spot capacity can disappear mid-take. Plan a separate regular pool for work that cannot tolerate interruption. Priority is fixed at pool creation.
+
+On 16 December 2026 the [Azure retail API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices) listed Central US Linux Standard_D4ads_v7 compute at $0.228/hour regular and $0.042066/hour Spot. That saves about $18.59 per 100 allocated node-hours at those rates. Excludes disks, network, other services and failed attempts. Refresh the rates before provisioning. The approved Central US Spot limit is now four vCPUs. Azure reported zero used and listed this four-vCPU, 16 GiB SKU as Spot-capable with no subscription restrictions. Quota does not reserve capacity. No matching historical eviction rate was returned. The [VM family](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dadsv7-series) supports nested virtualization. Check actual [Kata](https://learn.microsoft.com/en-us/azure/aks/use-pod-sandboxing) scheduling and capacity in a trial.
+
+Before claim, a missing worker leaves the take queued and cancellable. After claim, loss of the browser interrupts the take. A replacement pod may serve the next eligible job but must never silently repeat clicks, form submissions or private sign-in. Test both cases before permitting any recording on Spot.
+
+## What runs where
+
+1. **Studio API and PostgreSQL** retain the existing queue, workspace limits, approval, private preview and storage rules. Enqueue once and keep the take cancellable while waiting.
+2. **The trusted relay** on the existing pool holds the runner credential. Each [KEDA metrics request](https://keda.sh/docs/2.21/scalers/metrics-api/) to `GET /backlog` on port 8080 polls `GET /v1/runner/trial/backlog`. Only the count (zero or one) reaches KEDA. An unavailable API returns 503. Polling with zero browsers keeps Studio online. If polling stops, the API's 90-second availability window expires.
+3. **KEDA** creates a [ScaledJob](https://keda.sh/docs/2.21/reference/scaledjob-spec/) for a waiting take. Pin the browser image by digest. Require the dedicated pool, a matching taint and toleration, and the [Kata runtime](https://learn.microsoft.com/en-us/azure/aks/use-pod-sandboxing). Use one pod per Job, `restartPolicy: Never`, `backoffLimit: 0`, a bounded deadline and cleanup after termination. Test pending-job accounting before increasing concurrency. The API metric excludes claimed jobs.
+4. **The browser pod** starts and closes a sandboxed Chromium instance before opening an HTTP/2 stream over TLS 1.3. The [admission check](../platform/aks-identity.mjs) uses [TokenReview](https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/) for a projected, pod-bound token with a dedicated audience. It checks the running pod, source IP, owner, service account, pool, runtime and digest. Creating a Kubernetes Lease named after the pod UID consumes that identity once, including across relay restarts. The marker is garbage collected with the pod. The browser receives no runner, storage or general Kubernetes API credentials.
+5. **The trusted relay** claims a take with `POST /v1/runner/trial/claim` only after admission. Both trial routes require the matching `X-Recording-Workspace` and active trial credential. The 15-second recording lease starts after the cold start. An empty claim ends the spare pod. The [network relay](../platform/live-network.mjs) enforces the approved destinations. One stream carries the validated script, private control packets, scene signals, report and MP4. Keep stream contents and credentials out of logs.
+6. **Completion** uses the existing API to verify and publish the MP4 and report. Delete temporary data and exit. A lost worker interrupts the take. Never replay a user’s clicks automatically. Confirm the worker pool scales down when idle.
+
+## Readiness and first test
+
+The cluster check found AKS 1.35 with one system node and two user nodes. Both pools had autoscaling off. The Kata runtime class existed, but no node matched its selector. KEDA was absent. Azure CNI Overlay had network policy set to `none`. The deployed policy objects alone do not prove traffic is blocked.
+
+- Start with a non-recording test pod. Verify actual isolation from other namespaces, cluster services, node and metadata endpoints, and direct Internet access. [Enabling enforcement](https://learn.microsoft.com/en-us/azure/aks/use-network-policies) affects the shared cluster and needs a separate rollout plan. Do not run an untrusted browser there until these tests pass.
+- Verify Chromium starts with its sandbox enabled inside Kata. The existing Docker profile cannot be assumed to work on AKS. If either isolation check fails, stop and reassess the runtime.
+- Restrict the first live test to **Live recording test**. From a phone with the desktop off, record a public HTTPS site, close Studio after capture starts, reopen it, play the video and compare the downloaded checksum. Repeat with a signed-in training app. Check that login frames stay out of the recording, and cancel a private preview to verify no output is published.
+- Test cancellation during a cold start, loss of an active worker, duplicate scheduling and workspace isolation. Record cold and warm wait times, peak memory and time to zero nodes. Disable new starts, drain running work and revoke the trial credential when finished.
+
+
+## Reproduce the local checks
+
+Run from the repository root with Node 24, both sets of npm dependencies, OpenSSL on PATH and the local PostgreSQL fixture available. The optional browser check also requires Docker Desktop, FFprobe and public HTTPS access to HTTPBin.
+
+```sh
+npm run test:aks --prefix platform
+node platform/browser-sandbox.mjs
+docker build -t itsademo-platform:aks-check -f platform/Dockerfile .
+docker build -t itsademo-record:aks-check -f platform/Record.Dockerfile .
+npm run test:aks:browser --prefix platform
+```
+
+The [tests](../platform/aks.test.mjs) exercise actual TLS and HTTP/2 with simulated Kubernetes admission and runner responses. They check rejection of a mismatched certificate, one-use pod identity, duplicate capacity, private control handoff, interruption, cancellation, block upload and checksum. The hosted API tests use disposable PostgreSQL databases. The optional smoke test runs real Chromium without a Docker network, bridges only TLS bytes to the local relay, and records the [HTTPBin UUID walkthrough](../platform/examples/live-uuid.json). It verifies the received file with FFprobe and removes it. A local pass does not establish AKS isolation.
+
+## Preparing the paused trial
+
+1. Have the cluster operator review the dedicated namespace, TokenReview permission, namespaced pod reads and Lease creation. Restrict who can create workloads or mint tokens in this namespace. Confirm that KEDA supports the [metrics API scaler](https://keda.sh/docs/2.21/scalers/metrics-api/), that the operator and DNS labels match the policies, and that the relay can reach the Kubernetes API. Check that the Service preserves pod source IPs. Keep admission strict if networking differs.
+2. Use a sandbox-capable Azure Linux pool with the Spot taint and `itsademo.app/workload=browser:NoSchedule`. Check the runtime class and allocatable resources after overhead. Verify the non-recording isolation checks above before enabling access to any script. Keep the relay on a regular user node.
+3. Build both images from the same revision as the API. In a temporary copy of the [template](../deploy/aks-recording/trial.yaml) replace `__PLATFORM_DIGEST__` and both `__BROWSER_DIGEST__` values with the respective 64-character lowercase registry digests. Replace both `__RELAY_IP__` values with the same available IPv4 address from the Service CIDR. This lets the browser reach the relay without cluster DNS. Review the rendered configuration and use server-side dry-run against staging before applying anything.
+4. In `itsademo-recording`, supply `ghcr-pull`, a TLS Secret `relay-tls` for `relay.itsademo-recording.svc`, and ConfigMap `relay-ca` with only the public issuer certificate in `ca.crt`. Keep the private key in the relay. Create the [short workspace trial](../deploy/README.md#temporary-single-workspace-verification) and use Secret `trial` with the matching lowercase hex `token` and UUID `workspace`. Never put credentials in the manifest.
+5. After isolation passes, start one relay replica. Verify availability and an idle count of zero, then remove the ScaledJob pause annotation for the supervised trial. Confirm that exactly one browser starts for queued demand. Pause scaling after the last test, allow active uploads to finish, scale the relay back to zero and remove the temporary trial credentials and API setting. Confirm the browser pool returns to zero.

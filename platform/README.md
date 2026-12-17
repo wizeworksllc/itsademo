@@ -414,6 +414,8 @@ The API checks report shape, expected script and step identities, successful ste
 
 ### External recording workers
 
+The [AKS orchestrator trial](../docs/AKS-RECORDING.md) uses its own workspace-scoped demand and claim routes. Run `npm run test:aks --prefix platform` with local PostgreSQL and OpenSSL available. The trial template is excluded from the hosted release. The Docker host instructions below remain available for local testing.
+
 In hosted mode `serve.mjs` starts no browsers. With `ITSADEMO_RUNNER_TOKEN` configured, the API accepts external live recordings of public HTTPS projects with project connections and optional same-site private sign-in. Use a separate random 32-byte credential encoded as 64 lowercase hex digits. Keep it out of the application being recorded, Studio, scripts and logs. The hosted entry point leaves Microsoft provider sign-in disabled. Forma and site copies stay on the local preview.
 
 The scheduler calls `GET /v1/runner/backlog` with `Authorization: Bearer <runner token>`. Only the count is returned. It counts distinct idle workspaces with eligible queued live work, excluding stale private previews, exports and paired devices. One workspace gets one active browser. Two database slots bound total external concurrency. Studio shows **On demand** after a successful poll and pauses new starts after 90 seconds without one. Existing work keeps its lease. Multiple API replicas need the [shared session cache](#shared-session-cache) to share that signal and private previews.

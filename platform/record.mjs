@@ -68,10 +68,11 @@ function liveFiles(request) {
   return scriptFiles(plan.draft,plan.script,kit)
 }
 
-async function main(deadline) {
+export async function recordStream(deadline,stream) {
+  const input=stream??process.stdin,output=stream??process.stdout
   const chunks=[]
   let size=0
-  for await (const chunk of process.stdin.iterator({destroyOnReturn:false})) {
+  for await (const chunk of input.iterator({destroyOnReturn:false})) {
     size+=chunk.length
     if (size>21_000_000) throw Error('Recording request too large.')
     chunks.push(chunk)
@@ -79,6 +80,7 @@ async function main(deadline) {
   }
   const request=JSON.parse(Buffer.concat(chunks).toString('utf8'))
   const {copy,live}=request
+  checkSite(!stream || !!live)
   checkSite(!request.controller || live)
   if (request.controller) deadline(300000)
   const files=live?liveFiles(request):copy?siteFiles(request):sampleFiles(request)
@@ -87,18 +89,20 @@ async function main(deadline) {
     await writeFile(path,data,{flag:'wx',mode:0o600})
   }
   const server=copy || live?null:await sampleServer(request.port)
-  const proxy=live?await liveProxy(live.origins.concat(live.signin??[]),process.stdin,process.stdout):null
+  // Returning from the proxy reader at END must leave the HTTP/2 upload open.
+  const proxy=live?await liveProxy(live.origins.concat(live.signin??[]),input.iterator({destroyOnReturn:false}),output):null
+  const status=value=>stream?proxy.status(value):process.stderr.write(value===255?'!':String(value))
   const stats={documents:0,apiResponses:0,blockedResources:0}
   let report,verifyStart,recordingGuard,blocked=false
   const stop=()=>{
     blocked=true
-    process.stderr.write('!')
+    status(255)
   }
   try {
     const timing=await recordScript('start',(_file,manifest)=>{
       const {name,sha256}=manifest.scenario
       report={...manifest,scenario:{name,sha256}}
-    },step=>process.stderr.write(String(step.index)),{
+    },step=>status(step.index),{
       launchBrowser:()=>chromium.launch({headless:true,chromiumSandbox:true,
         ...(proxy?{proxy:{server:proxy.server},args:['--disable-quic']}: {})}),
       restrictPage:live?async(context,page)=>{
@@ -133,7 +137,7 @@ async function main(deadline) {
     await proxy?.close()
   }
   checkSite(!blocked)
-  await pipeline(result(report,'.'),process.stdout)
+  await pipeline(result(report,'.'),output)
 }
 
 if (process.argv[2]==='--stdio') {
@@ -145,5 +149,5 @@ if (process.argv[2]==='--stdio') {
     timer=setTimeout(()=>process.exit(1),ms).unref()
   }
   deadline(120000)
-  try {await main(deadline)} catch {process.exitCode=1}
+  try {await recordStream(deadline)} catch {process.exitCode=1}
 }
