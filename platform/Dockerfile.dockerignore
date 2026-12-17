@@ -12,6 +12,7 @@
 **/node_modules
 **/.local
 **/*.test.mjs
+platform/preview-fixture.mjs
 **/*.test.js
 web/qa
 platform/Record.Dockerfile*

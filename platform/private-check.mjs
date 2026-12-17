@@ -10,6 +10,7 @@ import { customRevision } from './custom.mjs'
 import { controlRelay } from './control-relay.mjs'
 import { privateStart } from './private-start.mjs'
 import { livePage } from './live-sites.mjs'
+import { previewFixture } from './preview-fixture.mjs'
 
 const site='https://app.example',url=site+'/dashboard'
 const popup=process.argv.includes('--popup')
@@ -40,31 +41,7 @@ async function exchange(packet) {
 }
 const browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
 try {
-  const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true})
-  phone.setDefaultTimeout(15000)
-  const html=await readFile(new URL('./index.html',import.meta.url),'utf8')
-  const css=(await Promise.all(['../web/public/base.css','./style.css'].map(path=>readFile(new URL(path,import.meta.url),'utf8')))).join('\n')
-  await phone.route('**/*',async route=>{
-    const path=new URL(route.request().url()).pathname
-    if (path==='/') return route.fulfill({contentType:'text/html',body:
-      '<style>'+css+'</style>'+html.match(/<dialog id="private-panel"[\s\S]*?<\/dialog>/)[0]})
-    if (['/private-panel.mjs','/private-channel.mjs'].includes(path))
-      return route.fulfill({contentType:'text/javascript',body:await readFile(new URL('.'+path,import.meta.url))})
-    return route.abort()
-  })
-  await phone.exposeFunction('post',async(path,data)=>{
-    assert.equal(path,'jobs/'+id+'/control')
-    clean(JSON.stringify(data))
-    return relay.poll(null,id,data)
-  })
-  await phone.goto('https://workspace.example/')
-  const controller=await phone.evaluate(async({id,revision,site,provider})=>{
-    const {endpoint}=await import('/private-channel.mjs')
-    const {privatePanel}=await import('/private-panel.mjs')
-    const tab=await endpoint()
-    window.finished=privatePanel(window.post,{id,revision},tab,site,provider)
-    return tab.publicKey
-  },{id,revision,site,provider})
+  const {phone,controller}=await previewFixture(browser,{id,revision,site,provider,relay,clean})
   async function signIn(tab) {
     async function select(method='tap') {
       const screen=phone.locator('#private-screen')
