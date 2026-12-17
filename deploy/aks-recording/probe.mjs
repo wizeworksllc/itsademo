@@ -33,11 +33,16 @@ async function check() {
     await page.setContent('<h1>Blank sandbox check</h1>')
     const renderers=[]
     for (const id of await readdir('/proc')) {
-      if (!/^\d+$/.test(id)) continue
-      const args=(await readFile('/proc/'+id+'/cmdline','utf8').catch(()=>'')).split('\0')
+      if (!/^\d+$/.test(id) || id===String(process.pid)) continue
+      // Chromium can rewrite argv into one space-delimited process title.
+      // Exclude the launcher, whose inline program mentions the same flag.
+      const command=await readFile('/proc/'+id+'/cmdline','utf8').catch(()=>'')
+      const args=command.split(/[\0\s]+/)
+      if (!/chrom(e|ium)/i.test(args[0])) continue
       if (!args.includes('--type=renderer')) continue
       const status=await readFile('/proc/'+id+'/status','utf8')
       renderers.push(!args.includes('--no-sandbox') && /^Seccomp:\s+2$/m.test(status) &&
+        Number(status.match(/^Seccomp_filters:\s+(\d+)/m)?.[1])>=2 &&
         /^NSpid:\s+\d+\s+\d+/m.test(status))
     }
     if (!renderers.length || !renderers.every(Boolean)) throw Error('Renderer sandbox could not be verified.')
