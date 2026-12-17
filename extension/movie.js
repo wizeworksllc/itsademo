@@ -42,10 +42,10 @@ function createMovie(tab){
   return {
     close,
     check(){if(closed)throw fail()},
-    async start(){
+    async start(viewport){
       if(!port)await open()
       const id=await chrome.tabCapture.getMediaStreamId({targetTabId:tab,consumerTabId:reviewId})
-      await wait('start',()=>port.postMessage({op:'start',id}))
+      await wait('start',()=>port.postMessage({op:'start',id,viewport}))
     },
     async pause(){
       if(port)await wait('private',()=>port.postMessage({op:'private'}))
@@ -64,8 +64,10 @@ function createMovie(tab){
 async function safeScreen(link){
   const [r]=await chrome.scripting.executeScript({target:{tabId:link.tab},args:[link.origin],func:origin=>{
     if(location.origin!==origin||self!==top)return false
-    return ![...document.querySelectorAll('input[type=password],input[autocomplete~=username],input[autocomplete~=one-time-code],input[autocomplete~=current-password],input[autocomplete~=new-password]')]
+    const sensitive=[...document.querySelectorAll('input[type=password],input[autocomplete~=username],input[autocomplete~=one-time-code],input[autocomplete~=current-password],input[autocomplete~=new-password]')]
       .some(el=>el.getClientRects().length&&el.checkVisibility({visibilityProperty:true,opacityProperty:true}))
+    return sensitive?false:{width:innerWidth,height:innerHeight}
   }})
-  if(r?.result!==true)throw Error('Sign-in or verification is visible. Insert Sign in privately before login, or finish signing in first.')
+  if(!r?.result)throw Error('Sign-in or verification is visible. Insert Sign in privately before login, or finish signing in first.')
+  return r.result
 }
