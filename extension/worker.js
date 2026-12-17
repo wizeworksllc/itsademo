@@ -1,0 +1,346 @@
+// Only routing metadata survives service-worker sleep. No page contents,
+// form values, credentials or scenario steps go into extension storage.
+importScripts('playback.js','movie.js')
+const trusted=new Set(['https://studio.itsademo.app','http://127.0.0.1:4175'])
+let playing
+const session=chrome.storage.session
+const save=link=>session.set({link})
+const popup=chrome.runtime.getURL('popup.html')
+const send=(link,op,payload={})=>chrome.tabs.sendMessage(link.studio,
+  {channel:'studio',id:link.id,op,...payload},{documentId:link.document})
+const owns=(link,s)=>link.studio===s.tab.id && link.document===s.documentId
+const target=url=>URL.parse(url)?.origin
+const error=message=>({error:message})
+async function active(){
+  const [tab]=await chrome.tabs.query({active:true,lastFocusedWindow:true})
+  return tab
+}
+async function badge(l,text){
+  if(!l.tab)return
+  await chrome.action.setBadgeBackgroundColor({tabId:l.tab,color:'#c92230'})
+  await chrome.action.setBadgeText({tabId:l.tab,text})
+}
+async function detach(l){
+  if(!l.tab)return
+  await chrome.tabs.sendMessage(l.tab,{channel:'target',op:'detach',id:l.id},{frameId:0}).catch(()=>{})
+  await badge(l,'').catch(()=>{})
+}
+async function end(l,reason){
+  if(playing?.id===l.id){playing.cancelled=true;playing.movie?.close()}
+  await session.remove('link')
+  await detach(l)
+  await send(l,'ended',{reason}).catch(()=>{})
+}
+async function status(l){
+  if(l.state!=='ready')delete l.outcome
+  if(!await send(l,'status',{state:l.state,count:l.count}))throw Error()
+  await save(l)
+  await badge(l,({recording:'REC',paused:'II',picking:'PICK',running:'RUN',
+    ready:l.outcome?(l.outcome.problem?'!':'OK'):'ON'})[l.state]||'')
+}
+async function attach(l){
+  const tab=await chrome.tabs.get(l.tab)
+  if(target(tab.url)!==l.origin)throw Error()
+  const [injected]=await chrome.scripting.executeScript({target:{tabId:l.tab},files:['capture.js']})
+  l.page=injected.documentId
+  const ok=await chrome.tabs.sendMessage(l.tab,{channel:'target',id:l.id,op:l.state,origin:l.origin},{documentId:l.page})
+  if(!ok)throw Error()
+  await status(l)
+}
+// The reviewed plan exists only in memory. Do not hold the control queue
+// during execution: Stop and tab changes must be handled while a step waits.
+async function replay(l,plan,run){
+  const movie=run.movie
+  const marks=[]
+  let elapsed=0,started
+  let recording=false
+  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+  const check=()=>{
+    if(playing!==run||run.cancelled)throw Error('Playback stopped.')
+    movie?.check()
+  }
+  const current=async()=>{
+    check()
+    const tab=await chrome.tabs.get(l.tab).catch(()=>null)
+    check()
+    if(!tab||target(tab.url)!==l.origin||tab.pendingUrl&&target(tab.pendingUrl)!==l.origin)
+      throw Error('The linked tab left this website.')
+    return tab
+  }
+  const loaded=async()=>{
+    const until=Date.now()+15000
+    for(;;){
+      const tab=await current()
+      if(tab.status==='complete'&&!tab.pendingUrl)return
+      if(Date.now()>=until)throw Error('The page did not finish loading.')
+      await sleep(100)
+    }
+  }
+  const progress=async phase=>{
+    check()
+    run.index=index
+    if(!await send(l,'progress',{phase,index,total:plan.steps.length}).catch(()=>false))
+      throw Error('Studio disconnected.')
+    check()
+  }
+  async function hold(first){
+    if(recording){
+      await movie.pause()
+      elapsed+=performance.now()-started
+      recording=false
+    }
+    check()
+    run.private=true
+    if(first)await chrome.tabs.update(l.tab,{url:plan.url})
+    await badge(l,'OFF')
+    await progress('private')
+    const until=Date.now()+600000
+    while(run.private){
+      await sleep(250)
+      check()
+      if(Date.now()>until)throw Error('Sign-in timed out. Start again when ready.')
+      // Keep this in-memory plan alive. Do not inspect the sign-in page.
+      await chrome.tabs.get(l.studio)
+    }
+    await loaded()
+    await safeScreen(l)
+    await badge(l,'RUN')
+  }
+  let index=plan.first,problem
+  try{
+    await current()
+    await chrome.tabs.update(l.tab,{active:true})
+    if(plan.reset&&plan.steps[0].action!=='signIn'){
+      await progress('opening')
+      await current()
+      await chrome.tabs.update(l.tab,{url:plan.url})
+      await sleep(150)
+      await loaded()
+    }
+    for(const [i,step] of plan.steps.entries()){
+      index=plan.first+i
+      if(step.action==='signIn'){
+        await hold(plan.reset&&i===0)
+        await progress('passed')
+        continue
+      }
+      await progress('running')
+      await loaded()
+      if(movie){
+        await safeScreen(l)
+        check()
+        if(!recording){
+          await movie.start()
+          started=performance.now()
+          recording=true
+          await badge(l,'VID')
+          await sleep(650)
+          await current()
+          await safeScreen(l)
+        }
+        check()
+      }
+      const mark=()=>Math.round(elapsed+performance.now()-started)
+      if(movie)marks.push({at:mark()})
+      if(step.action==='pause'){
+        const end=Date.now()+step.duration
+        while(Date.now()<end){
+          await sleep(Math.min(250,end-Date.now()))
+          await current()
+          if(movie)await safeScreen(l)
+        }
+      }else if(step.action!=='wide'){
+        const deadline=Date.now()+5500
+        for(;;){
+          await loaded()
+          if(movie)await safeScreen(l)
+          check()
+          const [response]=await chrome.scripting.executeScript({
+            target:{tabId:l.tab},func:applyInTab,args:[l.origin,step,!!(movie&&plan.cloud)]
+          })
+          check()
+          const result=response?.result
+          if(result?.error)throw Error(result.error)
+          if(result?.ok){
+            if(movie)marks[marks.length-1]={at:mark(),box:result.box}
+            break
+          }
+          // Retry only a target lookup which explicitly did not act.
+          if(!result?.waiting)throw Error('Action outcome unknown. Check the tab before retrying.')
+          if(Date.now()>=deadline)throw Error('Target or option missing, covered or disabled.')
+          await sleep(120)
+        }
+        await sleep(movie?650:step.action==='click'?220:80)
+        await loaded()
+      }
+      if(movie)await safeScreen(l)
+      await progress('passed')
+    }
+    if(movie){
+      if(recording){
+        await sleep(850)
+        await loaded()
+        await safeScreen(l)
+      }
+      check()
+      await movie.finish(plan.cloud?{...plan.cloud,marks,studio:l.studio,document:l.document,link:l.id}:null)
+    }
+  }catch(e){
+    movie?.close()
+    problem=run.cancelled?'Playback stopped.':e.message
+    if(!/^(Playback|The |Target |This |Sensitive |Sign-in |More than |Links |Invalid |Action outcome |Studio )/.test(problem))
+      problem='Playback interrupted. Check the tab before retrying.'
+  }finally{
+    await handle(async link=>{
+      if(playing!==run)return
+      playing=null
+      if(link?.id!==l.id||link.state!=='running')return
+      link.state='ready'
+      link.outcome={index,problem,video:!!movie}
+      await send(link,'result',link.outcome)
+      await status(link)
+    })
+  }
+}
+
+async function route(m,s,l){
+  const fromPopup=s.url===popup
+  const u=URL.parse(s.url)
+  const fromStudio=s.tab&&s.frameId===0&&trusted.has(u?.origin)&&u.pathname==='/workspace'
+  if(fromStudio&&m.op==='pair'){
+    if(l&&!owns(l,s))return error('Finish the capture in the other Studio tab first.')
+    const site=URL.parse(m.origin)
+    if(!site||site.origin!==m.origin||trusted.has(site.origin)||!['https:','http:'].includes(site.protocol)||
+        (site.protocol==='http:'&&!['localhost','127.0.0.1','[::1]'].includes(site.hostname))||
+        typeof m.name!=='string'||typeof m.id!=='string'||m.id.length!==36)
+      return error('Use an HTTPS website or local development address outside Studio.')
+    if(l)await end(l,'Connected to a new scenario.')
+    await status({id:m.id,studio:s.tab.id,document:s.documentId,origin:site.origin,
+      name:m.name.slice(0,90),state:'waiting',count:0})
+    return {}
+  }
+  if(fromPopup&&m.op==='view'){
+    if(!l)return {}
+    const tab=await active()
+    return {link:{id:l.id,name:l.name,origin:l.origin,state:l.state,count:l.count,outcome:l.outcome,index:playing?.index,
+      private:!!playing?.private,video:!!playing?.movie,
+      here:tab?.id===l.tab,match:target(tab?.url)===l.origin,studio:tab?.id===l.studio}}
+  }
+  if(!l||m.id!==l.id)return error('Open the scenario again in Studio.')
+  if(m.op==='step'){
+    if(s.tab?.id!==l.tab||s.frameId!==0||s.documentId!==l.page||target(s.url)!==l.origin||
+        !['recording','picking'].includes(l.state))return
+    const {action,by,value,input}=m.step||{}
+    if(!['click','select','type','assert'].includes(action)||!['css','testId'].includes(by)||
+       typeof value!=='string'||!value.length||value.length>512||typeof input!=='string'||
+       input.length>256||(action!=='select'&&input))return
+    if(!await send(l,'step',{step:{action,by,value,input}}))throw Error()
+    l.count++
+    if(l.count>=100)return end(l,'Review your 100 captured steps.')
+    if(l.state==='picking'){
+      l.state='paused'
+      await detach(l)
+    }
+    await status(l)
+    return {}
+  }
+  if(!fromPopup&&!(fromStudio&&owns(l,s)))return
+  if(m.op==='continue'&&fromPopup&&playing?.private&&playing.id===l.id){
+    const tab=await active()
+    if(tab?.id!==l.tab||target(tab.url)!==l.origin||tab.status!=='complete'||tab.pendingUrl)
+      return error('Return to the original site in the linked tab and wait for it to load.')
+    try{await safeScreen(l)}catch{return error('Finish signing in and close any sign-in prompts first. Capture remains off.')}
+    playing.private=false
+  }else if(m.op==='cancel'&&l.state==='running'){
+    if(playing?.id===l.id){playing.cancelled=true;playing.movie?.close()}
+    else await end(l,'Playback was interrupted. Reconnect this tab.')
+  }else if(m.op==='stop'){
+    await end(l,'Capture stopped.')
+    if(fromPopup)await chrome.tabs.update(l.studio,{active:true})
+  }else if(l.state==='running')return error('Stop playback first.')
+  else if(m.op==='play'&&fromStudio){
+    if(!l.tab||l.state!=='ready'||playing||!validPlan(m.plan,l.origin))
+      return error('Check the linked tab and scenario steps before running.')
+    await detach(l)
+    l.state='running'
+    await status(l)
+    playing={id:l.id,cancelled:false,movie:m.plan.video?createMovie(l.tab):null}
+    void replay(l,m.plan,playing)
+  }else if(m.op==='link'&&fromPopup&&l.state==='waiting'){
+    const tab=await active()
+    if(!tab||target(tab.url)!==l.origin)return error('Choose the application tab.')
+    l.tab=tab.id
+    l.state='ready'
+    await status(l)
+    await chrome.tabs.update(l.studio,{active:true})
+  }else if(m.op==='review'&&l.tab&&['recording','paused','picking'].includes(l.state)){
+    await detach(l)
+    l.state='review'
+    await status(l)
+    if(fromPopup)await chrome.tabs.update(l.studio,{active:true})
+  }else if(m.op==='accept'&&fromStudio&&l.state==='review'){
+    l.count=0
+    l.state='ready'
+    await status(l)
+  }else if(m.op==='studio'&&fromPopup){
+    await chrome.tabs.update(l.studio,{active:true})
+  }else if(m.op==='pause'&&l.tab&&['recording','picking'].includes(l.state)){
+    l.state='paused'
+    await detach(l)
+    await status(l)
+  }else if(m.op==='focus'&&l.tab){
+    await chrome.tabs.update(l.tab,{active:true})
+  }else if((fromPopup&&['start','pick'].includes(m.op)&&l.state!=='review')||(m.op==='resume'&&l.tab&&l.state==='paused')){
+    if(fromPopup){
+      const tab=await active()
+      if(!tab||target(tab.url)!==l.origin||(l.tab&&l.tab!==tab.id))return error('Switch to the selected application tab.')
+      l.tab=tab.id
+    }
+    l.state=m.op==='pick'?'picking':'recording'
+    await attach(l)
+  }
+  return {}
+}
+
+// Serialize navigation, controls and captured events, including a click that
+// immediately navigates away. A different origin always ends the session.
+let queue=Promise.resolve()
+function handle(fn){
+  return queue=queue.then(async()=>{
+    const {link}=await session.get('link')
+    try{return await fn(link)}catch{
+      if(link)await end(link,'The tab changed or access ended.').catch(()=>{})
+      return error('Could not connect. Reload Studio and choose the site again.')
+    }
+  }).catch(()=>error('The extension is unavailable.'))
+}
+chrome.runtime.onMessage.addListener((m,s,respond)=>{
+  if(s.id!==chrome.runtime.id)return
+  if(m.channel==='tab-upload'){
+    if(!s.url?.startsWith(chrome.runtime.getURL('review.html#'))||s.frameId!==0)return
+    session.get('link').then(({link})=>{
+      if(!link||link.id!==m.id||link.state!=='ready')return
+      return chrome.tabs.sendMessage(link.studio,m,{documentId:link.document})
+    }).then(respond,()=>respond(null))
+    return true
+  }
+  handle(l=>route(m,s,l)).then(respond)
+  return true
+})
+chrome.tabs.onRemoved.addListener(id=>handle(l=>{
+  if(l&&(l.tab===id||l.studio===id))return end(l,'Tab closed.')
+}))
+chrome.tabs.onUpdated.addListener((id,change,tab)=>{
+  if(!change.status&&!change.url)return
+  handle(async l=>{
+    if(!l)return
+    if(l.studio===id&&change.status==='loading')return end(l,'Studio reloaded.')
+    if(l.tab!==id)return
+    if(playing?.id===l.id&&playing.private)return
+    if(change.url&&target(change.url)!==l.origin)return end(l,'You left the selected website.')
+    if(change.status==='complete'){
+      if(target(tab.url)!==l.origin)return end(l,'Website access ended.')
+      if(['recording','picking'].includes(l.state))await attach(l)
+    }
+  })
+})

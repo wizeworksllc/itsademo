@@ -1,5 +1,6 @@
 export const effects = ['embedded', 'zoom', 'voice', 'captions', 'highlights']
 export const actions = ['click', 'type', 'select', 'hover', 'assert', 'focus', 'highlight', 'wide', 'pause']
+export const tabActions = [...actions, 'signIn']
 export const locators = ['button', 'link', 'heading', 'label', 'text', 'testId', 'css']
 
 // A selector cannot tell us whether a click submits data. Treat all input
@@ -79,8 +80,10 @@ export function readEditable(input) {
       shape(item, ['action','value','by','input','duration'])
       const result = step(item.action, string(item.value ?? '',512),
         item.by ?? 'button', string(item.input ?? '',2048))
-      if (!actions.includes(item.action) || !locators.includes(result.by))
+      if (!tabActions.includes(item.action) || !locators.includes(result.by))
         throw Error('Unknown action or locator.')
+      if (item.action === 'signIn' && (result.input || result.value))
+        throw Error('Private sign-in cannot contain text or a target. Sign in directly in your tab.')
       if ('duration' in item) {
         if (!Number.isInteger(item.duration)) throw Error('Invalid step duration.')
         result.duration = item.duration
@@ -93,6 +96,18 @@ export function readEditable(input) {
 }
 
 export function toScenario(project) {
+  return compileProject(project,false)
+}
+
+// Validation only. A tab checkpoint must never be silently omitted from a
+// cloud, device or CLI run.
+export function readTabDraft(input) {
+  const draft=readEditable(input)
+  compileProject(draft,true)
+  return draft
+}
+
+function compileProject(project,tab) {
   const { name, url, embedded, zoom, highlights, voice, captions, scenes } = project
   if (!name.trim()) throw Error('Give your demo a name.')
   let address
@@ -119,6 +134,10 @@ export function toScenario(project) {
         const { action, by, value, input, duration } = item
         const position = `“${scene.name}”, step ${i + 1}`
         const result = { action }
+        if (action === 'signIn') {
+          if (!tab) throw Error('Use the browser extension for a scenario with a private sign-in step.')
+          continue
+        }
         if (!actions.includes(action)) throw Error(`Unknown action in ${position}.`)
         if (action === 'pause') {
           if (!Number.isInteger(duration) || duration < 1 || duration > 600000)

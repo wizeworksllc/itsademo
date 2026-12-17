@@ -6,6 +6,31 @@ Studio runs in a browser. The managed service is designed for recording from a p
 
 ## Try the local preview
 
+After signing in, choose **Workspace** for the [new Studio workspace](../docs/DESIGN.md). Home, Applications, Scenarios and Recordings use your existing workspace data. **Recording options** brings you back to device and sign-in setup.
+
+### Try a website in the scenario editor
+
+Choose **Use browser extension** to [capture steps, rehearse or record a local video](../docs/BROWSER-EXTENSION.md). The **Sign in privately** step releases tab capture until the author resumes. **Scenarios → Import** accepts Studio project JSON from MCP or your own assistant. **Disconnect** restores the cloud controls. **Open live browser** is the cloud option described below.
+
+Extension 0.4.0 can send a reviewed MP4 to the render worker. The Studio document uses the signed-in workspace session for `/v1/tab-video/begin`, `part`, `finish` and `cancel`. The API checks ownership and project version, reserves private storage and accepts ordered 512 KiB blocks. A render claim verifies the source checksum before processing. Only the rendered video becomes a library recording. The temporary input is removed by normal cleanup after a terminal state. The user can retain their original locally. Roll out matching API and render workers before distributing the updated extension.
+
+For local development, start the database and storage services and run the migrations below. Run `npm run build:record --prefix platform` and start the server with `npm run dev:live --prefix platform`.
+
+1. In **Applications**, add the website address, then choose **Create scenario**. Set a specific starting page under **Scenario settings**. Save a valid scenario with voice off. You can keep the initial wait while building your steps.
+2. Choose **Open live browser**. Each preview uses one cloud start, lasts up to three minutes and follows the same public website and approved connection settings as recording. Point to a control to highlight it. Scroll with the wheel, swipe or use the arrow buttons. **Zoom** lets you pan around small controls. Choose **Fit** to scroll the website again.
+3. For same-site sign-in, choose **Private**. Choose a field, type in the masked box and press Enter to send the text privately. Use **Tab** to move to the next field. Confirm the sign-in click, then choose **Exit private**. Never put credentials in steps. A visible password or verification field blocks step capture and replay. For other sign-in options use **Recording options**.
+4. Choose **Record** and select a control. Review the action above the page. Type test text or choose a menu option when prompted. Large menus may ask for an exact option label. **Run & add** applies the action and inserts it after the selected step if successful. **Esc** cancels it. Choose **Pause** to try actions with **Run once** without adding steps. These actions still affect the website. To change a target without clicking it, use **Pick element** in the inspector.
+5. **Run step** and **Run from here** use the current page. **Preview all** reloads the starting page with the same session. A failed step stops replay. Use waits up to ten seconds in preview. Focus and highlight are target checks here. Review camera movement in the finished video.
+6. **Save** keeps the steps. **Close browser** ends the preview job, which appears as cancelled. **Run scenario** records the steps again in a fresh signed-out browser. Use **Recording options** for a private sign-in before recording. Changes made on the website during preview are real and closing the browser will not undo them.
+
+The editor targets controls in the main page. Embedded frames, file uploads and separate login windows are unavailable for action capture.
+
+### Live preview responsiveness
+
+The editor sends one encrypted input immediately, independently of the pending screen request. It waits for the worker's encrypted acknowledgement before accepting the next action. A lost reply never triggers an automatic repeat of a click or form submission. The author and worker can each leave one short request open for the other. These waits are bounded at 800 ms and 250 ms respectively. API replicas with separate processes check the shared slot every 35 ms while waiting. Idle frames reuse the last encrypted screen when the image and metadata are unchanged. Site traffic continues during these waits. The three-minute session and 96 MiB transfer limits still apply.
+
+If Windows reserves the default PostgreSQL port, set `$env:ITSADEMO_LOCAL_PG_PORT='25432'` in PowerShell before starting Compose. Use the same setting in shells that run migrations, tests and the local server.
+
 Install the repository's recording dependencies and use Node 24 with Docker Desktop running Linux containers. From the repository root run the following commands.
 
 ```sh

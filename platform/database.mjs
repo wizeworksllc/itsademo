@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url'
 export async function localConfig(database='itsademo',admin=false) {
   const key=new URL(admin?'./.local/postgres-admin.key':'./.local/postgres-app.key',import.meta.url)
   const password=await readFile(key,'utf8').catch(()=>{throw Error('Start the local database with npm run infra:up --prefix platform.')})
-  return {host:'127.0.0.1',port:55432,user:admin?'postgres':'itsademo',database,password,ssl:false}
+  const port=Number(process.env.ITSADEMO_LOCAL_PG_PORT||55432)
+  if(!Number.isInteger(port)||port<1||port>65535)throw Error('Choose a valid local PostgreSQL port.')
+  return {host:'127.0.0.1',port,user:admin?'postgres':'itsademo',database,password,ssl:false}
 }
 
 export async function databaseConfig(env) {

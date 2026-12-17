@@ -49,18 +49,19 @@ async function reader(stream) {
 }
 
 function validate({kind,files}) {
-  check(['probe','preview','export','mask'].includes(kind) && Array.isArray(files) && files.length<=30)
+  check(['probe','preview','export','mask','browser'].includes(kind) && Array.isArray(files) && files.length<=30)
   const names=new Set()
   let total=0
   for (const [name,size] of files) {
     check(typeof name==='string' && (kind==='mask'?['source.mp4','masks.json'].includes(name):
-      kind==='probe'?name==='source.mp4':input.test(name)))
+      kind==='probe'?name==='source.mp4':kind==='browser'?['browser.json','source.mp4','style.json','logo.png','mark.png'].includes(name):input.test(name)))
     check(!names.has(name) && Number.isSafeInteger(size) && size>0 && size<=maxFile)
     names.add(name)
     total+=size
   }
   if (kind==='mask') check(names.size===2 && files.find(([name])=>name==='masks.json')[1]<=maxHeader)
-  check(names.has(kind==='probe' || kind==='mask'?'source.mp4':'assembly.json') && total<2*maxFile)
+  if(kind==='browser')check(names.has('browser.json')&&files.find(([name])=>name==='browser.json')[1]<=maxHeader)
+  check(names.has(['probe','mask','browser'].includes(kind)?'source.mp4':'assembly.json') && total<2*maxFile)
 }
 
 export async function* inputs(dir,kind) {
@@ -90,7 +91,7 @@ export async function receive(stream,dir,kind) {
   const report=message.data
   if (kind==='probe') check(!report.output)
   else {
-    check(report.kind===(kind==='record'?'run':kind==='mask'?'masked':'assembly') && report.status==='complete' && report.output)
+    check(report.kind===(kind==='record'?'run':kind==='mask'?'masked':kind==='browser'?'imported':'assembly') && report.status==='complete' && report.output)
     const path=join(dir,'movie.mp4')
     await message.save(path,report.output.bytes)
     check(await hashFile(path)===report.output.sha256)

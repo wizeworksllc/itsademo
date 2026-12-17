@@ -304,6 +304,11 @@ async function run() {
   }
   const open=async(project=created.project,session=context)=>{
     const page=await session.newPage()
+    page.on('dialog',dialog=>{
+      if(dialog.type()==='confirm' && dialog.message().startsWith('Run live actions on '+new URL(draft.url).origin+'?'))return dialog.accept()
+      errors.push('Unexpected live confirmation')
+      return dialog.dismiss()
+    })
     page.on('pageerror',e=>errors.push(e.message))
     await page.goto(origin)
     await page.selectOption('#projects',project)

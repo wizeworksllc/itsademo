@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
-import { endpoint,encode } from './private-channel.mjs'
+import { endpoint } from './private-channel.mjs'
 import { checkSite } from './site-copy.mjs'
 import { toScenario } from '../web/public/model.mjs'
 import { locate } from '../src/locator.js'
+import { controlBoxes,previewActions } from './preview-actions.mjs'
 
 const credentials=['[type=password]','[autocomplete~=one-time-code]','[autocomplete~=username]',
   '[autocomplete~=current-password]','[autocomplete~=new-password]'].map(s=>'input'+s+':visible').join(',')
@@ -51,6 +52,15 @@ export async function privateStart(page,request,exchange,guard,prepare) {
   const first=toScenario(request.draft).scenes[0].steps.find(step=>!['navigate','narrate','caption'].includes(step.action))
   const marker=first?.action==='assert'?locate(page,first.target):null
   let token=null,approvedEpoch,notice='',ack=0,documentOK=false,selected
+  let editing=false,result,missedScreens=0
+  // At most ~66 MiB of preview traffic over three minutes, leaving room
+  // for site requests in the 96 MiB pipe. Bursts can spend idle credit.
+  let previous,fast=false,credit=4*1024**2,budgetAt=Date.now()
+  const editorAction=previewActions(page,async epoch=>{
+    if (provider || !documentOK || guard.current().tab!==page) return false
+    for (const frame of page.frames()) if (await frame.locator(credentials).count()) return false
+    return documentOK && URL.parse(page.url())?.origin===site && guard.current().epoch===epoch
+  })
   page.on('response',response=>{
     const req=response.request()
     if (req.isNavigationRequest() && req.frame()===page.mainFrame())
@@ -83,20 +93,45 @@ export async function privateStart(page,request,exchange,guard,prepare) {
     const ready=token
     selected=await selection(tab,epoch,selected).catch(()=>undefined)
     const focus=!ready && selected && {kind:selected.kind,box:selected.box,id:selected.id}
+    const boxes=editing?await controlBoxes(tab):undefined
     const jpeg=await tab.screenshot({type:'jpeg',quality:52,timeout:4000}).catch(error=>{
       if (tab!==page && tab.isClosed()) return null
+      // Navigation can invalidate the compositor surface between selection
+      // and capture. Sample the new document again, never repeat the input.
+      if (!tab.isClosed() && /Unable to capture screenshot|Execution context was destroyed/.test(error.message)
+          && ++missedScreens<=2) return wait(60).then(()=>null)
       throw error
     })
-    if (!jpeg || guard.current().epoch!==epoch) continue
+    if (!jpeg) continue
+    missedScreens=0
+    if (guard.current().epoch!==epoch) continue
     checkSite(jpeg.length<570000)
     const home=tab===page && origin===site && (page.url()!==site+'/' || !documentOK)
-    const screen=await channel.seal({jpeg:encode(jpeg),focus,ready,ack,origin,epoch,popup:tab!==page,home,blocked:guard.blocked(),
+    const info={focus,ready,ack,origin,epoch,result,boxes,editor:!provider,popup:tab!==page,home,blocked:guard.blocked(),
       notice:notice || (home && !documentOK?'The site returned an error. Open the site home to sign in.':''),
-      seconds:Math.ceil((end-Date.now())/1000)})
-    const {inputs}=await exchange({key:session.publicKey,screen})
+      seconds:Math.ceil((end-Date.now())/1000)}
+    const metadata=editing?JSON.stringify(info):null
+    const unchanged=editing&&fast&&previous?.metadata===metadata&&jpeg.equals(previous.jpeg)
+    const packet={key:session.publicKey}
+    if(unchanged)packet.repeat=previous.seq
+    else{
+      packet.screen=await channel.seal({...info,jpeg:jpeg.toString('base64')})
+      if(editing)previous={metadata,jpeg,seq:packet.screen.seq}
+    }
+    const size=(packet.screen?.box.length??0)+256
+    const now=Date.now()
+    credit=Math.min(4*1024**2,credit+350*(now-budgetAt))-size
+    budgetAt=now
+    // Negotiate with the relay before using lightweight, screen-free
+    // exchanges. Acknowledgements and timer changes always get a full frame.
+    if(editing)packet.hold=unchanged?180:20
+    const reply=await exchange(packet)
+    fast=reply.fast===true
+    const {inputs}=reply
     for (const message of inputs) {
       const actions=await channel.open(message)
       ack=message.seq
+      result=undefined
       checkSite(Array.isArray(actions) && actions.length<=32)
       for (const action of actions) {
         checkSite(Date.now()<end)
@@ -107,7 +142,7 @@ export async function privateStart(page,request,exchange,guard,prepare) {
           continue
         }
         if (action.type==='resume') {
-          checkSite(await safeStart() && token && action.token===token && approvedEpoch===guard.current().epoch)
+          checkSite(!editing && await safeStart() && token && action.token===token && approvedEpoch===guard.current().epoch)
           guard.finishSignIn()
           await exchange({done:true})
           // Revalidate the same document immediately before the first frame.
@@ -118,11 +153,17 @@ export async function privateStart(page,request,exchange,guard,prepare) {
         }
         if (action.type==='back') {token=null;continue}
         checkSite(!token)
-        if (action.type==='closePopup' && tab!==page) {
+        if (action.type==='studio') {
+          checkSite(actions.length===1 && !provider)
+          editing=true
+          if (action.op==='init') result={ok:true}
+          else if (action.op==='reset') {await load();result={ok:true}}
+          else result=await editorAction(action)
+        } else if (action.type==='closePopup' && tab!==page) {
           await tab.close()
         } else if (action.type==='home' && home) {
           await load(site+'/')
-        } else if (action.type==='check') {
+        } else if (action.type==='check' && !editing) {
           if (tab!==page || origin!==site) notice='Finish sign-in and return to the app first.'
           else if (provider && !guard.current().visited) notice='Choose Microsoft in the app before checking the start page.'
           else {
@@ -156,13 +197,17 @@ export async function privateStart(page,request,exchange,guard,prepare) {
             notice='Text sent. Choose the next field or sign in on the page above.'
           } catch {notice='Could not enter text. Check the site and select the field again.'}
         } else if (action.type==='key' && keys.includes(action.key)) await tab.keyboard.press(action.key)
-        else if (action.type==='scroll' && [-1,1].includes(action.direction))
+        else if (editing && action.type==='wheel' && Number.isInteger(action.delta) && Math.abs(action.delta)<=810 &&
+                 Number.isInteger(action.x)&&Number.isInteger(action.y)&&action.x>=0&&action.x<width&&action.y>=0&&action.y<height){
+          await tab.mouse.move(action.x,action.y)
+          await tab.mouse.wheel(0,action.delta)
+        } else if (action.type==='scroll' && [-1,1].includes(action.direction))
           await tab.mouse.wheel(0,action.direction*320)
         else checkSite(false)
       }
     }
-    // Leave room for site traffic under the existing 96 MiB pipe limit.
-    await wait(Math.max(350,Math.ceil(screen.box.length/350)))
+    if(credit<0)await wait(Math.ceil(-credit/350))
+    else if(!fast&&(!editing||!inputs.length))await wait(Math.max(350,Math.ceil(size/350)))
   }
   throw Error('Sign-in timed out.')
 }

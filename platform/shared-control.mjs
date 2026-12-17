@@ -7,7 +7,9 @@ const exchange=`
 local k = KEYS[1]
 local ttl = redis.call('pttl', k)
 local publish = ARGV[1] == 'publish'
+local listen = ARGV[1] == 'listen'
 if ttl < 0 then
+  if listen then return false end
   if not publish then return {} end
   if ARGV[3] ~= '1' then return false end
   ttl = 190000
@@ -21,9 +23,13 @@ end
 local key = redis.call('hget', k, 'key')
 local seq = tonumber(redis.call('hget', k, 'seq'))
 local count = tonumber(redis.call('hget', k, 'count') or '0')
-if publish then
-  if key ~= ARGV[2] or tonumber(ARGV[3]) <= seq then return false end
-  redis.call('hset', k, 'seq', ARGV[3], 'screen', ARGV[4], 'count', 0)
+if publish or listen then
+  if key ~= ARGV[2] then return false end
+  if publish then
+    if tonumber(ARGV[3]) <= seq then return false end
+    redis.call('hset', k, 'seq', ARGV[3], 'screen', ARGV[4])
+  elseif seq ~= tonumber(ARGV[3]) then return false end
+  if count > 0 then redis.call('hset', k, 'count', 0) end
   local inputs = {}
   for n = 1,count do
     inputs[n] = redis.call('hget', k, 'input' .. n)
@@ -53,6 +59,10 @@ export function sharedControl(cache) {
     drop:id=>cache.run(client=>client.del(name(id))),
     async publish(id,key,screen) {
       const inputs=await send(id,'publish',key,screen)
+      return {inputs:inputs.map(text=>JSON.parse(text))}
+    },
+    async listen(id,key,seq) {
+      const inputs=await send(id,'listen',key,{seq})
       return {inputs:inputs.map(text=>JSON.parse(text))}
     },
     async poll(id,state,after,input) {

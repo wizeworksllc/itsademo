@@ -42,6 +42,7 @@
 !platform/live-sites.mjs
 !platform/private-channel.mjs
 !platform/private-start.mjs
+!platform/preview-actions.mjs
 !platform/store-trial.mjs
 !platform/live-pipe.mjs
 !platform/live-proxy.mjs

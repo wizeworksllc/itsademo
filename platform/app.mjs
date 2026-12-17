@@ -304,13 +304,13 @@ function row(job) {
           await post(path+'cancel')
           return await refresh()
         }
-        const media='/v1/media/'+space+'/'+project+'/'+job.id+'/'
+        const media='/v1/media/'+encodeURIComponent(space)+'/'+encodeURIComponent(project)+'/'+encodeURIComponent(job.id)+'/'
         const stem='recording-'+job.id.slice(0,8)
         $('heading').textContent=title.querySelector('b').textContent+' · '+time
         $('download').download=stem+'.mp4'
         $('download').href=media+'download'
         player.src=media+'movie'
-        $('edit-take').onclick=()=>location.assign('/studio#'+space+'/'+project+'/review/'+job.id)
+        $('edit-take').onclick=()=>location.assign('/studio#'+encodeURIComponent(space)+'/'+encodeURIComponent(project)+'/review/'+encodeURIComponent(job.id))
         $('report').onclick=async()=>{
           try {
             const link=el('a','')
@@ -466,7 +466,7 @@ async function switchTo(spaceId,projectId) {
 }
 $('studio').onclick=()=>{if (workspace) location.assign('/studio')}
 $('manage-storage').onclick=()=>{if (workspace) storagePanel(workspace.active,post,refresh,()=>space)}
-$('assemble').onclick=()=>{if (workspace) location.assign('/studio#'+space+'/'+project+'/assemble')}
+$('assemble').onclick=()=>{if (workspace) location.assign('/studio#'+encodeURIComponent(space)+'/'+encodeURIComponent(project)+'/assemble')}
 $('spaces').onchange=()=>switchTo($('spaces').value,null)
 $('projects').onchange=()=>switchTo(space,$('projects').value)
 $('view-queue').onclick=async()=>{
@@ -582,12 +582,15 @@ form.onsubmit=async event=>{
     const provider=body.live && $('private-start').checked && $('private-provider').value==='microsoft'?workspace.microsoft:null
     if (provider) body.live=provider.id
     const session=body.live && $('private-start').checked?await endpoint():null
+    const approveLive=()=>!body.live || !opened.plan?.inputs ||
+      confirm('Run live actions on '+site+'?\n\nThis scenario includes '+opened.plan.inputs+' click or input actions. They may change accounts, publish content or submit forms. Continue only if you approve these changes.')
     if (session) body.controller=session.publicKey
+    else if (!approveLive()) return
     const job=await post('jobs',body)
     $('visibility').value='private'
     let review
     if (session) {
-      try {review=await privatePanel(post,job,session,site,provider?.signin[0],opened.manageResources)}
+      try {review=await privatePanel(post,job,session,site,provider?.signin[0],opened.manageResources,approveLive)}
       catch {error('The private browser disconnected or timed out. Check recent recordings before starting another take.')}
     }
     await refresh()

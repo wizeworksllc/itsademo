@@ -1,0 +1,67 @@
+// Only an explicit review-tab action can start a transfer. Use the pinned
+// Studio document rather than a host permission, access token or cookie API.
+function offerUpload(cloud,movie){
+  const $=id=>document.getElementById(id)
+  const form=$('cloud').querySelector('form')
+  $('cloud').hidden=false
+  $('destination').textContent=cloud.workspaceName+' / '+cloud.name+' · v'+cloud.version
+  for(const field of form.querySelectorAll('[name]'))field.checked=!!cloud[field.name]
+  if(!cloud.hasLines){
+    form.elements.captions.checked=false
+    form.elements.captions.disabled=true
+  }
+  let request=crypto.randomUUID(),digest,signature
+  const progress=t=>{$('progress').textContent=t}
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    if(!event.isTrusted||!$('consent').checked||$('send').disabled)return
+    const settings=Object.fromEntries([...form.querySelectorAll('[name]')].map(f=>[f.name,f.checked]))
+    if(signature&&signature!==JSON.stringify(settings))request=crypto.randomUUID()
+    signature=JSON.stringify(settings)
+    $('send').disabled=$('discard').disabled=form.querySelector('fieldset').disabled=true
+    $('cancel').hidden=false
+    let job,stopped=false
+    const lost=()=>Error('Keep the original Studio tab open and linked. Check the queue before retrying.')
+    const send=async(action,data)=>{
+      const response=await chrome.runtime.sendMessage({channel:'tab-upload',id:cloud.link,action,job,data,
+        workspace:cloud.workspace,project:cloud.project}).catch(()=>null)
+      if(!response)throw lost()
+      if(response.error)throw Error(response.error)
+      return response
+    }
+    $('cancel').onclick=()=>{stopped=true;progress('Cancelling upload…')}
+    try{
+      progress('Checking the video…')
+      digest??=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await movie.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('')
+      if(stopped)return progress('Upload cancelled.')
+      const result=await send('begin',{request,bytes:movie.size,checksum:digest,version:cloud.version,marks:cloud.marks,settings})
+      job=result.id
+      if(!result.queued){
+        const size=result.blockSize
+        for(let i=result.next;i*size<movie.size&&!stopped;i++){
+          progress('Uploading '+Math.floor(100*i*size/movie.size)+'%')
+          const bytes=new Uint8Array(await movie.slice(i*size,(i+1)*size).arrayBuffer())
+          let raw=''
+          for(let j=0;j<bytes.length;j+=16384)raw+=String.fromCharCode(...bytes.subarray(j,j+16384))
+          await send('part',{index:i,chunk:btoa(raw)})
+        }
+        $('cancel').hidden=true
+        if(stopped){
+          await send('cancel',{})
+          request=crypto.randomUUID()
+          return progress('Upload cancelled. Your local video is still available.')
+        }
+        progress('Submitting to Studio…')
+        await send('finish',{})
+      }
+      form.hidden=true
+      document.querySelector('main > p').textContent='Your original is still available to download here.'
+      progress('Submitted. Check the production queue in Studio, then open Recordings to watch the private result.')
+    }catch(e){
+      progress(e.message+' You can still download your local video.')
+    }finally{
+      $('cancel').hidden=true
+      $('send').disabled=$('discard').disabled=form.querySelector('fieldset').disabled=false
+    }
+  }
+}

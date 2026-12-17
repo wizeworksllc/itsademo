@@ -1,0 +1,20 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f9;color:#19191f;font:15px/1.45 system-ui}
+main{max-width:1050px;background:white;padding:clamp(16px,3vw,32px);border:1px solid #dce0e6;border-radius:12px;margin:4vh auto}
+header{display:flex;align-items:center;font-size:22px;letter-spacing:-1px;font-weight:800}
+header span{color:#cf222e}
+header img{width:30px;margin-right:8px}
+h1{margin:20px 0 0;letter-spacing:-.035em;font-size:26px}
+p{color:#525660;margin:6px 0 20px}
+video{width:100%;background:#101014;max-height:60vh;border-radius:6px}
+footer:not([hidden]){margin-top:16px;display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+a,button{padding:10px 18px;border:1px solid #dce0e6;border-radius:6px;font:600 15px system-ui;cursor:pointer;background:white}
+a{background:#cf222e;color:white;border-color:#cf222e;text-decoration:none}
+#cloud{border-top:1px solid #dce0e6;margin-top:20px;padding-top:18px}
+#cloud h2{margin:0 0 6px;letter-spacing:-.03em}
+#cloud form:not([hidden]){display:grid;gap:14px}
+#cloud fieldset{border:0;padding:0;margin:0;display:flex;gap:16px;flex-wrap:wrap}
+#cloud small{color:#525660}
+#cloud input{accent-color:#cf222e}
+#send{background:#cf222e;color:white}
+#send:disabled{opacity:.55;cursor:progress}

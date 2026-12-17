@@ -16,6 +16,10 @@ COPY --from=packages /build/node_modules/@napi-rs/ node_modules/@napi-rs/
 COPY --from=packages /build/node_modules/yaml/ node_modules/yaml/
 COPY package.json ./
 COPY src/evidence.js src/redact.js src/
+COPY src/presentation.js src/camera.js src/brand.js src/
+COPY images/logo-full.png images/logo-mark.png images/
+COPY brands/itsademo.yaml brands/
+COPY platform/browser-render.mjs platform/
 COPY web/local-assembly.mjs web/local-masks.mjs web/local-audio.mjs web/
 COPY web/public/cut-plan.mjs web/public/annotation-plan.mjs web/public/camera-plan.mjs web/public/title-card.mjs web/public/mask-plan.mjs web/public/mix-plan.mjs web/public/caption-plan.mjs web/public/
 COPY platform/render.mjs platform/render-io.mjs platform/

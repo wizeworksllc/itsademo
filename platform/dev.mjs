@@ -28,10 +28,13 @@ import { connectionHints } from './connection-hints.mjs'
 import { cacheConfig,openCache } from './session-cache.mjs'
 import { recordingSlots,recordingPool } from './recording-supervisor.mjs'
 import { notices } from './notices.mjs'
+import { catalog } from './catalog.mjs'
+import { browserUploads } from './browser-upload.mjs'
 import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
+  ['/workspace','desk.html'],...['desk.css','desk.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
   ['/watch','watch.html'],['/watch.mjs','watch.mjs'],
   ['/watch-access.mjs','watch-access.mjs'],
   ['/site-connections','../web/public/site-connections.html'],
@@ -123,6 +126,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
   const db=pool(database)
   const links=devices(db)
   const jobs=queue(db,Date.now,media,cloudStarts,mediaBytes)
+  const browserUpload=browserUploads(db,jobs,media)
   const pictures=previews(db,jobs)
   const files=recordingStorage(db,jobs)
   let cache,controls,hints,shares
@@ -211,7 +215,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       const preview=['GET','HEAD'].includes(req.method) && previewPath.exec(path)
       if (preview) return sendPreview(req,res,await pictures.image(preview[1]))
       if (req.method==='GET' && assets.has(path)) {
-        if (path==='/studio' && !await identity.user(req)) {
+        if ((path==='/studio' || path==='/workspace') && !await identity.user(req)) {
           res.writeHead(303,{Location:'/','Cache-Control':'no-store'})
           return res.end()
         }
@@ -364,12 +368,18 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       const writing=path==='/v1/projects/create' || path==='/v1/projects/update'
       const limit=path==='/v1/projects/create'?11_010_000:path==='/v1/brands/save'?9_010_000:
         writing || path.startsWith('/v1/assembly/')?2_010_000:path.endsWith('/control') || path==='/v1/projects/resources'?16384:4096
-      const body=await read(req,false,limit)
+      const tabUpload=/^\/v1\/tab-video\/(begin|part|finish|cancel)$/.exec(path)
+      const body=await read(req,tabUpload?.[1]==='part',tabUpload?256*1024:limit)
       const workspace=req.headers['x-workspace'],project=req.headers['x-project']
       if (path!=='/v1/workspace') requireThat(workspace && project,400,'Choose a workspace and project.')
       const scope=await library.resolve(account,workspace,project)
       const {spaces,projects,active,selected,revision}=scope
       const user={id:account.id,workspace:active.id,project:selected.id,version:selected.version}
+      if(tabUpload){
+        requireThat(active.role==='owner',403)
+        return reply(await browserUpload(user,scope.draft,tabUpload[1],body,req.headers))
+      }
+      if (path.startsWith('/v1/catalog/')) return reply(await catalog(db,scope,path.slice('/v1/catalog/'.length),body))
       if (path.startsWith('/v1/storage/')) {
         requireThat(active.role==='owner',403)
         const action=path.slice('/v1/storage/'.length)
@@ -438,6 +448,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
           if (count) job.blockedSites=count
         }
         return reply({account,spaces,projects,active,selected,revision:revision?.id??null,
+          requiresTab:scope.draft.scenes.some(s=>s.steps.some(step=>step.action==='signIn'))||undefined,
           siteCopy:copy?{sha256:copy,captured:site.copy.captured}:null,live,manageResources,
           microsoft,
           brand:scope.draft.brand?.name,plan:revision?.plan,issue:scope.issue,scenes:scope.draft.scenes.map(s=>s.name),

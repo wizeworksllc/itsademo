@@ -26,6 +26,7 @@ import { endpoint } from './private-channel.mjs'
 import { controlRelay } from './control-relay.mjs'
 import { workspaces } from './workspaces.mjs'
 import { resourcePolicy } from './live-sites.mjs'
+import { browserUploads } from './browser-upload.mjs'
 
 const origin='http://127.0.0.1:4175'
 const revision=fixtureRevision(origin)
@@ -50,6 +51,49 @@ async function setup(t,media,clock=Date.now) {
   await jobs.publish('a',revision)
   return jobs
 }
+
+test('a browser upload is scoped, resumable, and readable only by its render claim',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  const dir=mkdtempSync(join(tmpdir(),'tab-upload-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const media=localMedia(dir),jobs=queue(db,Date.now,media)
+  const upload=browserUploads(db,jobs,media)
+  const draft={...blank(),url:'https://example.org'}
+  const video=Buffer.alloc(600000)
+  video.write('ftyp',4)
+  const body={version:1,request:randomUUID(),settings:{embedded:true,zoom:true,captions:false,highlights:false},
+    marks:[{at:0}],bytes:video.length,checksum:sha(video)}
+  const begin=b=>upload(user,draft,'begin',b)
+  await assert.rejects(begin({...body,version:2}),{status:409})
+  await assert.rejects(begin({...body,marks:[{at:1,box:[0,0,3,3]}]}),{status:422})
+  const {id,blockSize}=await begin(body)
+  const headers={'x-tab-job':id,'x-tab-part':'0'}
+  const part=(actor,data)=>upload(actor,draft,'part',data,headers)
+  const first=video.subarray(0,blockSize)
+  for(const other of [{id:'stranger'},{workspace:'b',project:'q'},{project:'q'}])
+    await assert.rejects(part({...user,...other},first),{status:409})
+  await assert.rejects(part(user,Buffer.alloc(blockSize)),{status:422})
+  await part(user,first)
+  assert.equal((await begin(body)).next,1)
+  const finish=()=>upload(user,draft,'finish',{},headers)
+  await assert.rejects(finish(),{status:409})
+  headers['x-tab-part']='1'
+  await part(user,video.subarray(blockSize))
+  await finish()
+  assert.equal((await begin(body)).queued,true)
+  await jobs.cleanup()
+  await assert.rejects(jobs.movie('a',id),{status:404})
+  assert.equal(await jobs.claim(agent),null)
+  const renderer={...agent,render:true}
+  const task=await jobs.claim(renderer)
+  await assert.rejects(jobs.tabSource(renderer,id,randomUUID(),task.plan.source),{status:409})
+  const source=await jobs.tabSource(renderer,id,task.lease,task.plan.source)
+  assert.deepEqual(Buffer.concat(await Array.fromAsync(source.read())),video)
+  await jobs.progress(renderer,id,task.lease,{state:'failed'})
+  await jobs.cleanup()
+  assert.equal((await db.query('SELECT * FROM recording_files')).rowCount,0)
+})
 
 test('audience is explicit, immutable on retry and scoped to a completed movie',async t=>{
   const {db}=await fixture(t)
