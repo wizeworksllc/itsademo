@@ -24,6 +24,8 @@ COPY web/public/index.html web/public/your-ai.html web/public/forma.html \
      web/public/showcase.mp4 web/public/guide.mp4 /usr/share/nginx/html/
 COPY images/logo-full.png /usr/share/nginx/html/logo.png
 COPY images/logo-mark.png /usr/share/nginx/html/mark.png
+# Account emails load the mark from here (platform/email/kit.mjs).
+COPY images/email/mark.png /usr/share/nginx/html/email/mark.png
 COPY images/favicon-128.png /usr/share/nginx/html/favicon.png
 COPY images/favicon.ico /usr/share/nginx/html/favicon.ico
 EXPOSE 8080

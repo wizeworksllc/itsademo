@@ -26,6 +26,7 @@ import { controlRelay } from './control-relay.mjs'
 import { connectionHints } from './connection-hints.mjs'
 import { cacheConfig,openCache } from './session-cache.mjs'
 import { recordingSlots,recordingPool } from './recording-supervisor.mjs'
+import { exportNotices } from './notices.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
@@ -157,7 +158,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     if (!stopped) return
     await Promise.all([hints.drop(stopped.id),stopped.interactive && controls.drop(stopped.id)])
   }
-  let origin,identity,library,cleanupTimer,cleaning
+  let origin,identity,library,cleanupTimer,cleaning,noticeTimer,noticing
   async function validate(revision,workspace) {
     const temp=await mkdtemp(join(folder,'validate-'))
     try {
@@ -466,6 +467,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     controls?.close()
     hints?.close()
     clearInterval(cleanupTimer)
+    clearInterval(noticeTimer)
     await assembly.close()
     const stopping=Array.from(renderChildren,child=>{
       const ended=once(child,'exit')
@@ -476,6 +478,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     await new Promise(resolve=>server.close(resolve))
     await Promise.allSettled(stopping)
     await cleaning
+    await noticing
     cache?.close()
     await db.end()
   }
@@ -499,6 +502,12 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     await validate(fixtureRevision(origin))
     identity=await accounts(db,origin,folder,authOptions)
     library=workspaces(db,origin,brands)
+    const notify=exportNotices(db,identity.deliver,origin)
+    noticeTimer=setInterval(()=>{
+      if (noticing) return
+      noticing=notify().catch(()=>console.error('Export emails failed. Will retry.')).finally(()=>{noticing=null})
+    },15000)
+    noticeTimer.unref()
     if (renderToken) renderer('render-external',renderToken)
     else for (let i=0;i<renderWorkers;i++) renderer((image?'render-docker-':'render-')+(i+1),token())
     if (workers) supervisor=recordingPool(slots,{origin,recorder,site,policies,publicSites,
