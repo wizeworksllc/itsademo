@@ -86,8 +86,16 @@ function markers(report) {
       return {at,name:c.title}
     })
   }
-  // Extension renders are verified MP4 imports. Only a recorded run
-  // contains the step timings needed to build scene links.
+  if (report.kind==='imported' && report.tabTiming) {
+    const verbs={click:'Click',type:'Enter text',select:'Select',hover:'Hover',assert:'Verify',focus:'Zoom in',highlight:'Highlight',wide:'Zoom out',pause:'Wait'}
+    const seek=ms=>Math.min(ms/1000,(report.frames-1)/report.fps)
+    let index=0
+    return report.tabTiming.flatMap(({name,steps},i)=>[
+      {at:i?seek(steps[0].at):0,name:name||'Scene '+(i+1),scene:true},
+      ...steps.map(({action,at})=>({at:seek(at),name:++index+'. '+verbs[action],step:true}))
+    ])
+  }
+  // Legacy extension recordings and ordinary MP4s have no step timeline.
   if (report.kind!=='run') return []
   const starts=report.sceneTiming?.starts
   const times=offsets(report,report.output.seconds)
@@ -249,10 +257,12 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
       const group=panel.querySelector('.moments')
       group.hidden=!points.length
       const heading=document.createElement('b')
-      heading.textContent=record.take?'Scenes':'Chapters'
-      const buttons=points.map(({at,name})=>{
+      heading.textContent=report.tabTiming?'Scenes and steps':record.take?'Scenes':'Chapters'
+      const buttons=points.map(({at,name,scene,step})=>{
         const button=document.createElement('button'),time=document.createElement('time')
-        time.textContent=clock(at)
+        if (scene) button.className='scene-jump'
+        if (step) button.className='step-jump'
+        time.textContent=clock(at)+(step?'.'+Math.floor(at*10)%10:'')
         button.append(time,name)
         button.onclick=()=>{video.currentTime=at}
         return button

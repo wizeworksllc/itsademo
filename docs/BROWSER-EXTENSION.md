@@ -66,6 +66,12 @@ The original records the visible tab without audio, a branded frame or automatic
 
 Cloud rendering accepts H.264 MP4s up to 256 MiB, ten minutes and 1,000 recorded steps. WebM is local only. Keep enough workspace storage for the upload and output together. If a transfer is interrupted, retry in the same review tab with the same settings. A changed scenario version requires a fresh recording.
 
+## Jump to a step
+
+For new extension videos rendered in Studio, open **Recordings**, choose **Play**, then select a scene or step to jump to it. The downloaded report includes scene names and the start time of each recorded action in milliseconds from the beginning of the video. Private sign-in steps and the time spent signing in are excluded. The timing data omits field values, selectors and highlight coordinates.
+
+Earlier renders and ordinary MP4 imports still play with the video controls. Record the scenario again to get an accurate timeline for a new take.
+
 ## Scope and limits
 
 - One scenario and one application tab at a time. Outside an explicit private sign-in step, leaving the chosen website origin (including a different subdomain or port) or closing that tab ends the connection. Pausing action capture leaves the tab linked.

@@ -10,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { hashFile } from '../src/evidence.js'
 import { brandOf,totalFrames } from '../web/public/cut-plan.mjs'
 import { captionRange } from '../web/public/caption-plan.mjs'
+import { tabTiming } from '../web/public/evidence.mjs'
 import { artwork } from '../web/local-takes.mjs'
 import { uploadRecording } from './runner.mjs'
 import { normalize } from './render-plan.mjs'
@@ -145,6 +146,7 @@ export async function listen({origin,token,folder=tmpdir(),image},shutdown) {
       state='uploading'
       await pending
       await beat()
+      if (kind==='browser') report.tabTiming=tabTiming(job.plan.scenes,report.output.seconds)
       await uploadRecording(call,report,file,signal)
     } catch {
       clearInterval(timer)
