@@ -34,7 +34,7 @@ export function recordingStorage(db,jobs,now=Date.now) {
       LEFT JOIN jobs j ON j.id=f.job AND j.media_id=f.id WHERE w.id=$1 GROUP BY w.id`,workspace)
     const {rows}=await db.query(`SELECT j.id,j.project_id AS project,p.name,j.ordinal::text AS cursor,
       j.media_version AS version,j.updated::float8 AS finished,j.purge_at::float8 AS deadline,
-      j.assembly IS NOT NULL AS assembled,j.seconds,f.movie_bytes+f.report_bytes AS bytes
+      j.assembly IS NOT NULL AS assembled,j.share_id IS NOT NULL AS shared,j.seconds,f.movie_bytes+f.report_bytes AS bytes
       FROM jobs j JOIN recording_files f ON f.id=j.media_id JOIN projects p ON p.id=j.project_id
       WHERE j.workspace=$1 AND j.state=$2 AND ($3::bigint IS NULL OR j.ordinal<$3)
       ORDER BY j.ordinal DESC LIMIT $4`,[workspace,trash?'trashed':'completed',before,pageSize+1])

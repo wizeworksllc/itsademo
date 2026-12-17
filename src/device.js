@@ -60,16 +60,16 @@ export async function approveRecording(job, signal) {
   return answer === 'record ' + code;
 }
 
-// Each local preview has its own credential. No browser session, auth secret
-// or database configuration is required by this command.
+const studio = 'https://studio.itsademo.app';
+// Exact origins only. Keep existing local credentials scoped to their original port.
 export async function deviceCommand(action, name, {
-  origin = process.env.ITSADEMO_PREVIEW_ORIGIN ?? 'http://127.0.0.1:4175',
+  origin = process.env.ITSADEMO_PREVIEW_ORIGIN ?? studio,
   store, log = console.log, approve = confirm,
 } = {}) {
-  if (!/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(origin) || URL.parse(origin)?.origin !== origin) {
-    throw new Error('Device pairing currently requires the local ItsaDemo preview on 127.0.0.1.');
+  if (origin !== studio && (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin) || URL.parse(origin)?.origin !== origin)) {
+    throw new Error('Use https://studio.itsademo.app or a local preview at http://127.0.0.1:PORT.');
   }
-  const key = 'preview-' + hash(origin).slice(0, 24);
+  const key = (origin === studio ? 'studio-' : 'preview-') + hash(origin).slice(0, 24);
   store ??= await systemStore(process.platform, 'ItsaDemoDevice');
   if (!store) throw new Error('Enable the operating system credential store to pair a computer.');
   const saved = await store.get(key);
@@ -78,19 +78,19 @@ export async function deviceCommand(action, name, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(6000),
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
       body: JSON.stringify(body),
-    }).catch(() => { throw new Error('Could not reach the preview at ' + origin + '. Check that it is running.'); });
+    }).catch(() => { throw new Error('Could not reach Studio at ' + origin + '. Check your connection.'); });
     if (response.status === 403) return false;
     if (!response.ok) throw new Error(response.status === 429 ? 'Wait a minute before trying again.' :
       response.status === 400 ? 'Use a short computer name with letters, numbers, spaces, dots, underscores or dashes.' :
-      'Device request failed. Check the preview and try again.');
+      'Device request failed. Check Studio and try again.');
     return response.json();
   }
   if (action === 'pair') {
-    if (saved) throw new Error('This preview already has a pairing. Check itsademo device status or run itsademo device unpair first.');
+    if (saved) throw new Error('Already paired at ' + origin + '. Check itsademo device status or run itsademo device unpair first.');
     const { code, poll, expiresIn } = await call('start', { name });
     const deadline = Date.now() + expiresIn;
     log('Open ' + origin + ' and choose Devices in your workspace.');
-    log('Enter ' + code + ' within five minutes. Only enter this code on your own preview.');
+    log('Enter ' + code + ' within five minutes. Only enter this code at ' + origin + '.');
     let link;
     while (Date.now() < deadline) {
       await sleep(1500);
@@ -129,7 +129,7 @@ export async function deviceCommand(action, name, {
   if (!agent || agent.workspace !== workspace || agent.id !== id) {
     throw new Error('Pairing inactive or revoked. Run itsademo device unpair to clear the local credential.');
   }
-  log('Paired as ' + agent.name + ' in workspace ' + workspace.slice(0, 8) + '.');
+  log('Paired as ' + clean(agent.name) + ' in workspace ' + workspace.slice(0, 8) + ' at ' + origin + '.');
   if (action === 'status') return;
   const { listen } = await import('../platform/runner.mjs');
   const stop = new AbortController();

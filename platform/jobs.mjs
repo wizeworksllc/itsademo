@@ -35,7 +35,8 @@ async function stored(operation) {
 }
 const stages=['awaiting','preparing','recording','rendering','uploading']
 const terminal=['declined','saved','completed','cancelled','failed','interrupted']
-const view='id,revision,target,device,profile,storage,snapshot,live,controller IS NOT NULL AS interactive,(site_blocked OR live_blocked) AS blocked,assembly IS NOT NULL AS assembled,state,scene,created::float8,updated::float8,expires::float8,runner,seconds,checksum,media_full AS "mediaFull"'
+const view=`id,revision,target,device,profile,storage,snapshot,live,controller IS NOT NULL AS interactive,(site_blocked OR live_blocked) AS blocked,assembly IS NOT NULL AS assembled,state,scene,created::float8,updated::float8,expires::float8,runner,seconds,checksum,media_full AS "mediaFull",
+  CASE WHEN share_id IS NULL THEN 'private' ELSE 'public' END AS visibility`
 export function requireThat(condition,code=400,message='Invalid request.') {
   if (!condition) throw Object.assign(Error(message),{status:code})
 }
@@ -174,6 +175,8 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
         [workspace,revision.id,revision.project,JSON.stringify(revision.draft)])
     },
     async submit(user,input,plan,approved={}) {
+      const shared=input.visibility==='public'
+      requireThat(input.visibility===undefined || input.visibility==='private' || (shared && input.target==='managed'))
       const controller=input.controller??null
       const {workspace,id:author,project,version}=user
       const {request,revision,target,device=null,profile=false,storage=null,snapshot=null,live=null}=input
@@ -207,9 +210,9 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
         requireThat(current,404,'Project unavailable.')
         requireThat(current.custom===!!plan && current.version===version,409,'The project changed. Review the new version first.')
         requireThat(await row(client,'SELECT 1 FROM revisions WHERE workspace=$1 AND id=$2',workspace,revision),404,'Unknown revision.')
-        const inserted=await client.query(`INSERT INTO jobs(id,workspace,author,request,revision,target,device,state,created,updated,project_id,profile,storage,snapshot,live,controller)
-          VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(workspace,author,request) DO NOTHING`,
-          [randomUUID(),workspace,author,request,revision,target,device,now(),project,profile,storage,snapshot,live,controller])
+        const inserted=await client.query(`INSERT INTO jobs(id,workspace,author,request,revision,target,device,state,created,updated,project_id,profile,storage,snapshot,live,controller,requested_public,share_id)
+          VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT(workspace,author,request) DO NOTHING`,
+          [randomUUID(),workspace,author,request,revision,target,device,now(),project,profile,storage,snapshot,live,controller,shared,shared?randomUUID():null])
         if (inserted.rowCount && storage!=='local') await requireSpace(client,workspace)
         if (target==='managed' && inserted.rowCount) {
           requireThat(approved.available!==false,503,'The cloud browser is unavailable. Try again shortly.')
@@ -219,9 +222,9 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
           if (account) requireThat(account.started+account.reserved<=limit,429,
             'You’ve reached your cloud browser limit across all workspaces. Check your available starts before trying again.')
         }
-        const job=await row(client,`SELECT id,revision,target,device,project_id,profile,storage,snapshot,live,controller,assembly IS NOT NULL AS assembled FROM jobs
+        const job=await row(client,`SELECT id,revision,target,device,project_id,profile,storage,snapshot,live,controller,requested_public,assembly IS NOT NULL AS assembled FROM jobs
           WHERE workspace=$1 AND author=$2 AND request=$3`,workspace,author,request)
-        requireThat(!job.assembled && job.project_id===project && job.revision===revision && job.target===target && job.device===device && job.storage===storage && job.profile===profile && job.snapshot===snapshot && job.live===live && job.controller===controller,409,'Request already used for another recording.')
+        requireThat(!job.assembled && job.requested_public===shared && job.project_id===project && job.revision===revision && job.target===target && job.device===device && job.storage===storage && job.profile===profile && job.snapshot===snapshot && job.live===live && job.controller===controller,409,'Request already used for another recording.')
         return job.id
       })
       return get(workspace,id)

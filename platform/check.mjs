@@ -52,8 +52,8 @@ try {
       if (!file.startsWith(kind+'-')) continue
       const message=await readFile(join(directory,file),'utf8')
       if (!message.startsWith('To: '+to+'\n')) continue
-      const link=message.split('\n')[3]
-      assert.ok(link.startsWith(origin+'/#'+kind+'='))
+      const link=message.split(/\s+/).find(word=>word.startsWith(origin+'/#'+kind+'='))
+      assert.ok(link)
       return link
     }
     throw Error('Expected preview mail')
@@ -189,6 +189,35 @@ try {
     return url
   }
   const privateVideo=await verify(desktop)
+  // Check the actual public watch page in an unrelated browser context.
+  assert.equal(await desktop.inputValue('#visibility'),'private')
+  await desktop.locator('article').first().getByText('Review',{exact:true}).click()
+  await desktop.getByRole('button',{name:'Create public link'}).click()
+  const access='jobs/'+privateVideo.split('/').at(-2)+'/visibility'
+  await desktop.waitForSelector('#copy-link:visible')
+  const shared=await (await post(desktop,access,{},ws)).json()
+  assert.equal(shared.visibility,'public')
+  const publicPage=await browser.newPage({viewport:{width:390,height:844}})
+  await publicPage.goto(shared.url)
+  await publicPage.waitForFunction(()=>document.querySelector('video').readyState>=2)
+  const stream=await publicPage.locator('video').evaluate(v=>v.currentSrc)
+  assert.equal((await fetch(stream)).status,404)
+  assert.equal((await publicPage.request.get(stream,{headers:{Range:'bytes=2-8'}})).status(),206)
+  assert.equal((await publicPage.request.get(privateVideo)).status(),401)
+  assert.equal((await post(publicPage,access,{visibility:'private'},ws)).status(),401)
+  await desktop.click('#change-access')
+  await desktop.waitForSelector('#copy-link',{state:'hidden'})
+  await desktop.getByRole('button',{name:'Create public link'}).waitFor()
+  assert.equal((await publicPage.request.get(stream)).status(),404)
+  await publicPage.reload()
+  await publicPage.getByText(/recording is unavailable/).waitFor()
+  const newer=await (await post(desktop,access,{visibility:'public'},ws)).json()
+  assert.notEqual(newer.url,shared.url)
+  assert.equal((await post(publicPage,'watch',{token:new URL(shared.url).hash.slice(1)})).status(),404)
+  assert.equal((await post(desktop,access,{visibility:'private'},ws)).status(),200)
+  await publicPage.close()
+  await desktop.click('#review .close')
+  console.log('Public viewing, range requests, private media separation and permanent link revocation passed')
   const visitor=await browser.newPage()
   const visitorPassword=randomUUID()
   const signup=await visitor.request.post(origin+'/api/auth/sign-up/email',{headers:{origin},
@@ -209,7 +238,7 @@ try {
   assert.ok(recorded.cloudUsage.availableAt>Date.now())
   assert.equal(await desktop.isDisabled('#record'),true)
   assert.match(await desktop.innerText('#starts-help'),/next start is available/)
-  for (const scope of [other,recorded]) for (const action of ['movie','report','cancel','status'])
+  for (const scope of [other,recorded]) for (const action of ['movie','report','cancel','status','visibility'])
     assert.equal((await post(visitor,'jobs/'+recorded.jobs[0].id+'/'+action,{},scope)).status(),404)
   await visitor.close()
   console.log('Mobile submission, closed tab, fresh desktop session, playback, report and MP4 checks passed')

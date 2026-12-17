@@ -44,6 +44,8 @@ test('a preview link works only while its video is completed',async t=>{
   const reads=[]
   const pictures=previews(db,{movie:async(workspace,id)=>{reads.push(workspace+'/'+id);return {read:()=>blocks(bytes)}}})
   assert.equal(await pictures.create('w','q'),null,'A failed job has no picture')
+  assert.equal(await pictures.create('w','j'),null,'Private videos cannot create public previews')
+  await db.query("UPDATE jobs SET share_id=gen_random_uuid() WHERE id='j'")
   const token=await pictures.create('w','j')
   assert.match(token,/^[A-Za-z0-9_-]{43}$/)
   assert.deepEqual(reads,['w/j'])
@@ -61,9 +63,9 @@ test('a preview link works only while its video is completed',async t=>{
   await db.query(`UPDATE jobs SET state='trashed',purge_at=9 WHERE id='j'`)
   assert.equal(await pictures.image(token),null,'A trashed video hides its picture')
   await pictures.clean()
-  assert.equal((await db.query('SELECT 1 FROM previews')).rowCount,1,'Kept for a restore')
+  assert.equal((await db.query('SELECT 1 FROM previews')).rowCount,0,'Trash revokes the preview')
   await db.query(`UPDATE jobs SET state='completed',purge_at=NULL WHERE id='j'`)
-  assert.ok(await pictures.image(token))
+  assert.equal(await pictures.image(token),null)
   await db.query(`UPDATE jobs SET state='deleted',media_id=NULL WHERE id='j'`)
   await pictures.clean()
   assert.equal((await db.query('SELECT 1 FROM previews')).rowCount,0,'A deleted video loses its picture')
@@ -107,6 +109,7 @@ test('the server serves a preview link without a session, from any site',async t
     INSERT INTO recording_files(id,workspace,job,backend,movie_bytes,report_bytes,report_sha) VALUES('m','w','j','test',1,1,'x');
     UPDATE jobs SET state='completed',media_id='m' WHERE id='j'`)
   const bytes=await movie(t)
+  await db.query("UPDATE jobs SET share_id=gen_random_uuid() WHERE id='j'")
   const token=await previews(db,{movie:async()=>({read:()=>blocks(bytes)})}).create('w','j')
   const response=await fetch(previewLink(server.origin,token),{headers:{'sec-fetch-site':'cross-site',origin:'https://mail.example'}})
   assert.equal(response.status,200)

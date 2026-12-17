@@ -76,24 +76,26 @@ export function previews(db,jobs,now=Date.now) {
   return {
     // Returns the random part of the picture's link for a completed video, or null.
     async create(workspace,id) {
-      const {rows:[job]}=await db.query(`SELECT media_id FROM jobs WHERE workspace=$1 AND id=$2 AND state='completed'`,[workspace,id])
+      const {rows:[job]}=await db.query(`SELECT media_id,share_id FROM jobs WHERE workspace=$1 AND id=$2
+        AND state='completed' AND share_id IS NOT NULL AND controller IS NULL`,[workspace,id])
       if (!job) return null
       const movie=await jobs.movie(workspace,id)
       const image=await posterImage(await grabFrame(movie.read()))
       const token=randomBytes(32).toString('base64url')
       const {rowCount}=await db.query(`INSERT INTO previews(token_hash,workspace,job,media_id,image,created)
-        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (job) DO NOTHING`,[hash(token),workspace,id,job.media_id,image,now()])
+          SELECT $1,$2,$3,$4,$5,$6 FROM jobs WHERE id=$3 AND share_id=$7 AND state='completed' FOR UPDATE
+          ON CONFLICT (job) DO NOTHING`,[hash(token),workspace,id,job.media_id,image,now(),job.share_id])
       return rowCount?token:null
     },
     async image(token) {
       const {rows:[found]}=await db.query(`SELECT p.image FROM previews p JOIN jobs j
         ON j.id=p.job AND j.workspace=p.workspace AND j.media_id=p.media_id
-        WHERE p.token_hash=$1 AND j.state='completed'`,[hash(token)])
+        WHERE p.token_hash=$1 AND j.state='completed' AND j.share_id IS NOT NULL AND j.controller IS NULL`,[hash(token)])
       return found?.image ?? null
     },
-    // A trashed video keeps its picture for a restore. A deleted one loses it.
+    // Revoking a link invalidates its preview too.
     clean:()=>db.query(`DELETE FROM previews p USING jobs j WHERE j.id=p.job
-      AND (j.state NOT IN ('completed','trashed') OR j.media_id IS DISTINCT FROM p.media_id)`)
+      AND (j.state<>'completed' OR j.share_id IS NULL OR j.media_id IS DISTINCT FROM p.media_id)`)
   }
 }
 
@@ -106,6 +108,6 @@ export function sendPreview(req,res,image) {
   }
   // Mail apps fetch through their own image proxies, from other sites.
   res.writeHead(200,{...headers,'Content-Type':'image/jpeg','Content-Length':image.length,
-    'Cache-Control':'public, max-age=3600','Cross-Origin-Resource-Policy':'cross-origin'})
+    'Cross-Origin-Resource-Policy':'cross-origin'})
   res.end(req.method==='HEAD'?undefined:image)
 }

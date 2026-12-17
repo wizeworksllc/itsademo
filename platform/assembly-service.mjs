@@ -10,7 +10,7 @@ export function assemblyService(db,jobs,brands) {
   const metadata=new Map()
   const broker=renderBroker(jobs,brands,checked)
   async function recordings(user) {
-    const {rows}=await db.query(`SELECT id,revision,checksum,updated::float8,seconds FROM jobs
+    const {rows}=await db.query(`SELECT id,revision,checksum,updated::float8,seconds,share_id IS NOT NULL AS shared FROM jobs
       WHERE workspace=$1 AND project_id=$2 AND state='completed' AND assembly IS NULL ORDER BY ordinal DESC`,
       [user.workspace,user.project])
     return new Map(rows.map(record=>[sha(record.id),record]))
@@ -18,7 +18,7 @@ export function assemblyService(db,jobs,brands) {
   async function library(user) {
     const cut=await row(db,'SELECT version,plan FROM project_cuts WHERE workspace=$1 AND project=$2',user.workspace,user.project)
     const sources=await recordings(user)
-    const {rows:exports}=await db.query(`SELECT id,checksum,updated::float8,seconds FROM jobs
+    const {rows:exports}=await db.query(`SELECT id,checksum,updated::float8,seconds,share_id IS NOT NULL AS shared FROM jobs
       WHERE workspace=$1 AND project_id=$2 AND state='completed' AND assembly IS NOT NULL ORDER BY ordinal DESC`,
       [user.workspace,user.project])
     return {version:cut?.version??0,plan:cut?.plan??{clips:[]},

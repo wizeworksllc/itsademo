@@ -59,7 +59,7 @@ export function storagePanel(workspace,post,refresh,current) {
     entry.className='storage-file'
     entry.dataset.id=item.id
     actions.className='private-tools'
-    title.append(element('b',label(item)),element('small',date(item.finished)+' · '+Math.ceil(item.seconds)+'s · '+size(item.bytes)))
+    title.append(element('b',label(item)),element('small',date(item.finished)+' · '+Math.ceil(item.seconds)+'s · '+size(item.bytes)+' · '+(item.shared?'Public · Link only':'Private')))
     entry.append(title,actions)
     function button(text,action) {
       const button=element('button',text)

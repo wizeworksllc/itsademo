@@ -1,4 +1,15 @@
 :root,body{background:var(--fog)}
+#watch video{display:block;width:100%;max-height:75vh;background:#16151e;border-radius:14px}
+#watch p{color:#474354;font-size:15px}
+#recording #audience label{display:block;font-size:13px;font-weight:600;padding:0;border:0;margin:16px 0 6px}
+#audience select,#share-url{width:100%;min-height:44px;padding:0 10px;border:1px solid #d5d5db;border-radius:8px;background:white;font:inherit;font-size:14px}
+#audience small,#sharing small{display:block;margin-top:6px;line-height:1.45;color:#554f61}
+#sharing{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:16px 0;border-bottom:1px solid var(--line);font-size:14px}
+#sharing div{flex:1 1 220px}
+#sharing .btn{font-size:14px;min-height:44px}
+article .audience-badge{display:block;width:fit-content;border-radius:6px;padding:3px 7px;background:var(--fog);color:#4c495b;font-weight:600}
+article .audience-badge.public{background:#eeeaff;color:#4c28b7}
+#device-panel code{white-space:pre-wrap}
 header{height:74px;background:var(--paper);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 5%;font-weight:600;font-size:14px}
 header img{width:142px}
 main{width:min(100% - 40px,1030px);margin:clamp(24px,5vw,68px) auto 72px}

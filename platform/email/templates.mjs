@@ -88,7 +88,7 @@ export const templates={
   }),
   // {project, seconds, finished (ms), url: where the export opens in Studio,
   //  image?: the public preview picture}
-  ready:({name,origin,project,seconds,finished,url,image})=>{
+  ready:({name,origin,project,seconds,finished,url,image,visibility='Private · Workspace only'})=>{
     const time=length(seconds)
     return {
       subject:'Your demo is ready: '+String(project).slice(0,60),
@@ -99,7 +99,7 @@ export const templates={
         timeline:{at:1,steps:[{label:'Record',done:true},{label:'Render',done:true},{label:'Share',current:true}]}},
       greeting:greeting(name),
       blocks:[{type:'p',text:'Your export of '+quoted(project)+' finished rendering. Here are the details:'},
-        {type:'details',rows:[['Project',project],['Length',time.words],['Format','MP4 video'],['Finished',when(finished)]]},
+        {type:'details',rows:[['Project',project],['Visibility',visibility],['Length',time.words],['Format','MP4 video'],['Finished',when(finished)]]},
         {type:'buttons',primary:{label:'Watch your demo',url,icon:'play'}}],
       note:'Want to change something? Open the project in Studio, edit your cuts, and export again. Earlier exports stay in the project.',
       why:'You got this email because an export you started at itsademo.app finished.',
@@ -130,9 +130,9 @@ export const templates={
       links:links(origin)
     }
   },
-  // A cloud take nobody watched live. {project, seconds, finished (ms),
+  // A completed cloud take. {project, seconds, finished (ms),
   //  url: the take in Studio, studio: the project in Studio, image?}
-  recording:({name,origin,project,seconds,finished,url,studio,image})=>{
+  recording:({name,origin,project,seconds,finished,url,studio,image,visibility='Private · Workspace only'})=>{
     const time=length(seconds)
     return {
       subject:'Your recording is ready: '+String(project).slice(0,60),
@@ -143,10 +143,10 @@ export const templates={
         timeline:{at:1,steps:[{label:'Script',done:true},{label:'Record',done:true},{label:'Edit',current:true}]}},
       greeting:greeting(name),
       blocks:[{type:'p',text:'Your cloud recording of '+quoted(project)+' finished. Here are the details:'},
-        {type:'details',rows:[['Project',project],['Length',time.words],['Recorded on','Cloud browser'],['Finished',when(finished)]]},
+        {type:'details',rows:[['Project',project],['Visibility',visibility],['Length',time.words],['Recorded on','Cloud browser'],['Finished',when(finished)]]},
         {type:'buttons',primary:{label:'Review the take',url,icon:'play'},secondary:{label:'Open in Studio',url:studio}}],
       note:'Next: open Assemble to trim the take, add a voice and captions, and export an MP4.',
-      why:'You got this email because a cloud recording you started at itsademo.app finished. Recordings you watch live don’t send email.',
+      why:'You got this email because a cloud recording you started at itsademo.app finished.',
       links:links(origin)
     }
   },
@@ -171,7 +171,7 @@ export const templates={
         ...(live?[{type:'p',text:'This take used a live site. Check what it already changed there before you record again.'}]:[]),
         {type:'buttons',primary:{label:storage?'Free up space':'Open the project',url,icon:storage?undefined:'retry'}}],
       note:'Your script, earlier takes and exports are safe. Nothing was deleted.',
-      why:'You got this email because a cloud recording you started at itsademo.app stopped. Recordings you watch live don’t send email.',
+      why:'You got this email because a cloud recording you started at itsademo.app stopped.',
       links:links(origin)
     }
   }

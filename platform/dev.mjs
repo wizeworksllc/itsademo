@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { loadScenario } from '../src/scenario.js'
 import { queue,fixtureRevision,requireThat,blockSize,cloudStartLimit,storageLimit,sha } from './jobs.mjs'
 import { sendVideo } from './video.mjs'
+import { sharing } from './sharing.mjs'
 import { accounts } from './auth.mjs'
 import { providers } from './mail.mjs'
 import { workspaces } from './workspaces.mjs'
@@ -31,6 +32,7 @@ import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
+  ['/watch','watch.html'],['/watch.mjs','watch.mjs'],
   ['/site-connections','../web/public/site-connections.html'],
   ['/recording-storage','../web/public/recording-storage.html'],
   ['/connections.mjs','connections.mjs'],
@@ -122,7 +124,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
   const jobs=queue(db,Date.now,media,cloudStarts,mediaBytes)
   const pictures=previews(db,jobs)
   const files=recordingStorage(db,jobs)
-  let cache,controls,hints
+  let cache,controls,hints,shares
   // A scale-to-zero pool has no idle browser heartbeat. Accept new work
   // only while its scheduler has recently asked for demand.
   const pollWindow=90000
@@ -193,6 +195,18 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       // In-cluster workers reach the API by its Service name. That host only serves worker routes.
       const internal=!!internalHost && req.headers.host===internalHost
       requireThat(origin && library && (internal?/^\/v1\/(render|runner)\//.test(path):req.headers.host===new URL(origin).host),403)
+      if (path==='/watch' || path.startsWith('/v1/watch')) res.setHeader('X-Robots-Tag','noindex, nofollow')
+      if (path==='/v1/watch' && req.method==='POST') {
+        requireThat(req.headers.origin===origin,403)
+        const {path:video,cookie}=await shares.open((await read(req,false)).token)
+        res.setHeader('Set-Cookie',cookie)
+        return reply({video})
+      }
+      const watch=/^\/v1\/watch\/([0-9a-f-]{36})$/.exec(path)
+      if (watch && ['GET','HEAD'].includes(req.method)) {
+        const job=await shares.resolve(watch[1],req.headers.cookie)
+        return await sendVideo(req,res,await jobs.movie(job.workspace,job.id))
+      }
       const preview=['GET','HEAD'].includes(req.method) && previewPath.exec(path)
       if (preview) return sendPreview(req,res,await pictures.image(preview[1]))
       if (req.method==='GET' && assets.has(path)) {
@@ -268,7 +282,8 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       if (path.startsWith('/v1/pair/')) {
         requireThat(!req.headers.origin && !req.headers.cookie,403)
         const body=await read(req,false)
-        if (path==='/v1/pair/start') return reply(await links.start(body.name))
+        if (path==='/v1/pair/start') return reply(await links.start(body.name,
+          (clientIpHeader && req.headers[clientIpHeader]) || req.socket.remoteAddress))
         if (path==='/v1/pair/poll') return reply(await links.poll(auth))
         if (path==='/v1/pair/activate') return reply(await links.activate(auth,body.workspace,body.hash))
         if (path==='/v1/pair/status' || path==='/v1/pair/unpair') {
@@ -434,7 +449,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         const approved={snapshot:copy,live:jobPolicy(live,liveMicrosoft,body)?.id}
         if (external && body.target==='managed') approved.available=await scalerActive()
         requireThat(revision,409,scope.issue??'Finish the draft in Studio first.')
-        requireThat(Object.keys(body).every(k=>['target','device','revision','request','profile','storage','snapshot','live','controller'].includes(k)))
+        requireThat(Object.keys(body).every(k=>['target','device','revision','request','profile','storage','snapshot','live','controller','visibility'].includes(k)))
         requireThat(recordingOptions(revision.plan,body,approved),400,
           'Review the available runners and recording settings for this project.')
         requireThat(body.revision===revision.id,409,'This project changed. Review the new version first.')
@@ -442,10 +457,11 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         await jobs.publish(user.workspace,revision)
         return reply(await jobs.submit(user,body,revision.plan,approved),202)
       }
-      const route=/^\/v1\/jobs\/([a-f0-9-]{36})\/(status|cancel|movie|report|control|suggestions)$/.exec(path)
+      const route=/^\/v1\/jobs\/([a-f0-9-]{36})\/(status|cancel|movie|report|control|suggestions|visibility)$/.exec(path)
       requireThat(route,404)
       const [,id,action]=route
       requireThat(await jobs.inProject(user.workspace,user.project,id),404,'Recording unavailable.')
+      if (action==='visibility') return reply(await shares.settings(user,id,body.visibility))
       if (action==='suggestions') {
         const sites=(await suggestions([await jobs.get(user.workspace,id)])).get(id)
         requireThat(sites?.length,404,'This list is no longer available. Choose Manage site connections, then Check site.')
@@ -505,6 +521,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     origin=publicOrigin ?? 'http://127.0.0.1:'+server.address().port
     await validate(fixtureRevision(origin))
     identity=await accounts(db,origin,folder,authOptions)
+    shares=sharing(db,identity.watchKey,origin)
     library=workspaces(db,origin,brands)
     const notify=notices(db,identity.deliver,origin,{picture:async(workspace,id)=>{
       const token=await pictures.create(workspace,id)

@@ -7,7 +7,7 @@ import { icon } from './ui.mjs'
 
 const $=id=>document.getElementById(id)
 const label=record=>(record.take?'Recording':'Assembly')+' · '+new Date(record.updated).toLocaleString(undefined,
-  {month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})+' · '+record.seconds.toFixed(1)+'s'
+  {month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})+' · '+record.seconds.toFixed(1)+'s · '+(record.shared?'Public · Link only':'Private')
 const clock=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0')
 
 // Only the mask coordinates leave the tab. The worker reads the verified
