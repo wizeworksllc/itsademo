@@ -21,6 +21,9 @@ async function signingKey(folder) {
 export async function accounts(db,origin,folder,{google,send}={}) {
   const secret=await signingKey(folder)
   const mail=mailer(origin,folder,send)
+  // A welcome is a courtesy: never let it fail a sign-up or a verification.
+  const welcome=user=>mail.deliver('welcome',user.email,{name:user.name})
+    .catch(()=>console.error('ItsaDemo! could not prepare a welcome email.'))
   const auth=betterAuth({
     appName:'ItsaDemo!',baseURL:origin,secret,database:db,trustedOrigins:[origin],
     advanced:{cookiePrefix:'itsademo_'+new URL(origin).port,ipAddress:{ipAddressHeaders:['x-itsademo-peer']}},
@@ -28,13 +31,16 @@ export async function accounts(db,origin,folder,{google,send}={}) {
       requireEmailVerification:true,sendResetPassword:mail('reset'),
       resetPasswordTokenExpiresIn:900,revokeSessionsOnPasswordReset:true},
     emailVerification:{sendOnSignUp:true,sendOnSignIn:false,expiresIn:3600,
-      autoSignInAfterVerification:false,sendVerificationEmail:mail('verify')},
+      autoSignInAfterVerification:false,sendVerificationEmail:mail('verify'),
+      afterEmailVerification:user=>welcome(user)},
     socialProviders:google?{google:{...google,disableIdTokenSignIn:true}}:{},
     onAPIError:{errorURL:origin+'/auth-error'},
     account:{updateAccountOnSignIn:false},
     databaseHooks:{account:{create:{before:async data=>{
       if (data.providerId==='google') return {data:{...data,accessToken:null,refreshToken:null,idToken:null}}
-    }}}},
+    }}},
+    // Google accounts start verified, so they never pass through verify-email.
+    user:{create:{after:async user=>{if (user.emailVerified) await welcome(user)}}}},
     rateLimit:{enabled:true,storage:'database',window:60,max:60},
     telemetry:{enabled:false}
   })
@@ -43,6 +49,7 @@ export async function accounts(db,origin,folder,{google,send}={}) {
   if (google) paths.add('sign-in/social')
   return {
     settings:{google:!!google,localMail:!send},
+    deliver:mail.deliver,
     paths,
     handle:toNodeHandler(async request=>{
       const url=new URL(request.url)

@@ -58,6 +58,7 @@ test('signup and reset persist only salted scrypt hashes',async t=>{
     assert.fail('Missing test message')
   }
   assert.equal(await post('verify-email',{token:await link('verify')}),200)
+  assert.ok((await readdir(mail)).some(file=>file.startsWith('welcome-') && file.endsWith('.html')),'Missing welcome email')
   assert.equal(await post('sign-in/email',{email,password}),200)
   assert.equal(await post('request-password-reset',{email}),200)
   assert.equal(await post('reset-password',{token:await link('reset'),newPassword:replacement}),200)
@@ -229,13 +230,16 @@ test('email confirmation, recovery, session revocation and Google redirect',asyn
   const token=messages.at(-1).text.match(/#verify=(\S+)/)[1]
   assert.equal((await auth('verify-email',{token:'invalid'})).ok,false)
   assert.equal((await auth('verify-email',{token})).status,200)
+  assert.equal(messages.length,3)
+  assert.equal(messages.at(-1).to,email)
+  assert.match(messages.at(-1).subject,/^Welcome to ItsaDemo!/)
   const loggedIn=await auth('sign-in/email',{email,password})
   const cookie=loggedIn.headers.get('set-cookie').split(';')[0]
   const home=()=>fetch(origin+'/v1/workspace',{method:'POST',headers:{origin,cookie,
     'X-Itsademo':'preview','Content-Type':'application/json'},body:'{}'})
   assert.equal((await home()).status,200)
   const unknown=await auth('request-password-reset',{email:'unknown@example.com'})
-  assert.equal(messages.length,2)
+  assert.equal(messages.length,3)
   const recovery=await auth('request-password-reset',{email})
   assert.deepEqual(await recovery.json(),await unknown.json())
   const reset=messages.at(-1).text.match(/#reset=(\S+)/)[1]
