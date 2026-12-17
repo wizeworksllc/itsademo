@@ -1,0 +1,49 @@
+name: Recording isolation trial
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Run a blank browser check, open a scoped trial, or stop the trial
+        type: choice
+        options: [verify, start, stop]
+        default: verify
+        required: true
+      workspace:
+        description: Workspace UUID (start only)
+        type: string
+        required: false
+
+permissions: { contents: read, packages: read, id-token: write }
+concurrency: { group: deploy-itsademo-prod, cancel-in-progress: false }
+
+jobs:
+  recording:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci --ignore-scripts --omit=optional --no-audit --no-fund
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Select the production cluster
+        run: az aks get-credentials -g rg-sparx-prod-cus -n aks-sparx-prod-cus --overwrite-existing
+      - uses: docker/login-action@v3
+        if: inputs.operation != 'stop'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify the pool and network before enabling a trial
+        env:
+          OPERATION: ${{ inputs.operation }}
+          WORKSPACE: ${{ inputs.workspace }}
+          FULL_POOL: ${{ vars.ITSADEMO_EXTERNAL_RECORDING }}
+        run: node deploy/aks-recording/control.mjs

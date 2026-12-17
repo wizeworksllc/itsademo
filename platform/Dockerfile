@@ -28,7 +28,7 @@ COPY web/ web/
 COPY platform/ platform/
 ENV NODE_ENV=production HOME=/tmp PORT=4175
 USER node
-RUN node --input-type=module -e "await import('./platform/dev.mjs'); await import('./platform/render-worker.mjs'); await import('@napi-rs/canvas')" \
+RUN node --input-type=module -e "await import('./platform/dev.mjs'); await import('./platform/render-worker.mjs'); await import('./platform/aks-orchestrator.mjs'); await import('@napi-rs/canvas')" \
     && ffmpeg -version >/dev/null && ffprobe -version >/dev/null
 EXPOSE 4175
 CMD ["node","platform/serve.mjs"]

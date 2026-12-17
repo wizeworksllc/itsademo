@@ -1,7 +1,7 @@
 // A recorder has no Docker network. During a live take only, multiplex
 // bounded TLS streams over its existing pipes. END switches stdout back
 // to the normal evidence + MP4 format. No message contains a host address.
-export const OPEN=1,READY=2,DATA=3,CLOSE=4,END=5,CONTROL=6
+export const OPEN=1,READY=2,DATA=3,CLOSE=4,END=5,CONTROL=6,STATUS=7
 const maxChunk=65536,maxBytes=96*1024*1024
 const empty=Buffer.alloc(0)
 export function check(ok) {
@@ -28,7 +28,7 @@ export async function* frames(input) {
         if (buffer.length) yield buffer
         break
       }
-      check(id>0 && id<=256 && (type===CONTROL?id===1 && length>0:type===OPEN?length===1:type===DATA?length>0:
+      check(id>0 && id<=256 && (type===STATUS?id===1 && length===1:type===CONTROL?id===1 && length>0:type===OPEN?length===1:type===DATA?length>0:
         (type===CLOSE || type===READY) && !length))
       yield {type,id,data}
     }

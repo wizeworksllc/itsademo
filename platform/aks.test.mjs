@@ -1,0 +1,332 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync,spawn } from 'node:child_process'
+import { connect } from 'node:net'
+import { randomBytes,randomUUID,createHash } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdtemp,readFile,rm,writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { setTimeout as wait } from 'node:timers/promises'
+import { parseAllDocuments } from 'yaml'
+import { blank,step,readEditable } from '../web/public/model.mjs'
+import { sandboxPath } from './browser-sandbox.mjs'
+import { customRevision } from './custom.mjs'
+import { livePolicy } from './live-sites.mjs'
+import { liveProxy } from './live-proxy.mjs'
+import { endpoint } from './private-channel.mjs'
+import { orchestrator } from './aks-orchestrator.mjs'
+import { podAdmission } from './aks-identity.mjs'
+import { take } from './aks-browser.mjs'
+import { checkCluster,render,probes } from '../deploy/aks-recording/control.mjs'
+
+const image='ghcr.io/wizeworksllc/itsademo-record@sha256:'+'1'.repeat(64)
+
+test('isolation checks cannot start a real browser job or mount a credential',()=>{
+  const options={platform:'a'.repeat(64),record:'b'.repeat(64),ip:'10.0.3.1',kedaLabels:{app:'keda-operator'}}
+  const set=render(options)
+  assert.throws(()=>render({...options,ip:'203.0.113.1'}))
+  assert.throws(()=>render({...options,record:'latest'}))
+  assert.doesNotMatch(JSON.stringify(set.docs),/__RELAY_IP__|__BROWSER_DIGEST__|__PLATFORM_DIGEST__/)
+  const checks=probes(set,{ip:options.ip,api:'10.0.0.1',studio:'10.0.1.1',external:'192.0.2.1'})
+  for (const job of checks) {
+    const pod=job.spec.template.spec
+    assert.equal(pod.automountServiceAccountToken,false)
+    assert.equal(pod.serviceAccountName,undefined)
+    assert.deepEqual(pod.volumes.map(v=>v.name),['scratch'])
+    assert.doesNotMatch(JSON.stringify(pod),/secretKeyRef|aks-browser\.mjs|RUNNER_TOKEN/)
+  }
+  assert.equal(checks[1].spec.template.spec.runtimeClassName,'kata-vm-isolation')
+  assert.equal(set.scaled.spec.jobTargetRef.template.spec.serviceAccountName,'browser')
+  const aks={provisioningState:'Succeeded',networkProfile:{networkPolicy:'cilium',networkDataplane:'cilium'},
+    workloadAutoScalerProfile:{keda:{enabled:true}},agentPoolProfiles:[{name:'recspot',provisioningState:'Succeeded',
+      scaleSetPriority:'Spot',spotMaxPrice:0.06,minCount:0,maxCount:1,enableAutoScaling:true,
+      workloadRuntime:'KataVmIsolation',osSku:'AzureLinux',vmSize:'Standard_D4ads_v7'}]}
+  checkCluster(aks)
+  assert.throws(()=>checkCluster({...aks,networkProfile:{networkPolicy:'none'}}))
+  for (const update of [{spotMaxPrice:-1},{spotMaxPrice:0.07},{minCount:1},{maxCount:2},{workloadRuntime:'OCIContainer'}])
+    assert.throws(()=>checkCluster({...aks,agentPoolProfiles:[{...aks.agentPoolProfiles[0],...update}]}))
+})
+
+test('trial template is off by default and keeps runner credentials out of the sandbox and scaler',async()=>{
+  const base=new URL('../deploy/',import.meta.url)
+  const yaml=await readFile(new URL('aks-recording/trial.yaml',base),'utf8')
+  const resources=parseAllDocuments(yaml).map(doc=>{
+    assert.deepEqual(doc.errors,[])
+    return doc.toJS()
+  })
+  const get=(kind,name)=>resources.find(item=>item.kind===kind && item.metadata.name===name)
+  const relay=get('Deployment','relay').spec
+  const job=get('ScaledJob','browser')
+  const browser=job.spec.jobTargetRef.template.spec
+  assert.equal(relay.replicas,0)
+  assert.equal(job.metadata.annotations['autoscaling.keda.sh/paused'],'true')
+  assert.deepEqual([job.spec.minReplicaCount,job.spec.maxReplicaCount,job.spec.jobTargetRef.backoffLimit],[0,1,0])
+  assert.equal(browser.runtimeClassName,'kata-vm-isolation')
+  assert.equal(browser.nodeSelector['kubernetes.azure.com/agentpool'],'recspot')
+  assert.equal(browser.automountServiceAccountToken,false)
+  assert.equal(browser.restartPolicy,'Never')
+  assert.equal(browser.volumes[0].projected.sources[0].serviceAccountToken.audience,'itsademo-recording-relay')
+  const worker=browser.containers[0]
+  assert.equal(worker.securityContext.readOnlyRootFilesystem,true)
+  assert.equal(worker.image,relay.template.spec.containers[0].env.find(e=>e.name==='ITSADEMO_BROWSER_IMAGE').value)
+  assert.doesNotMatch(JSON.stringify(job),/RUNNER_TOKEN|secretKeyRef|hostPath|hostNetwork|docker\.sock/)
+  assert.deepEqual(get('NetworkPolicy','browser').spec.egress,[
+    {to:[{podSelector:{matchLabels:{app:'relay'}}}],ports:[{protocol:'TCP',port:8443}]}])
+  assert.doesNotMatch(await readFile(new URL('k8s/kustomization.yaml',base),'utf8'),/aks-recording|trial\.yaml/)
+})
+
+test('pod admission checks the audience, pod binding, IP, runtime and digest, then consumes the UID once',async()=>{
+  const uid=randomUUID(),name='browser-abc-def',address='10.1.2.3'
+  const pod={metadata:{name,uid,ownerReferences:[{kind:'Job',controller:true}]},
+    spec:{serviceAccountName:'browser',containers:[{image}],restartPolicy:'Never',
+      runtimeClassName:'kata-vm-isolation',automountServiceAccountToken:false,
+      nodeSelector:{'kubernetes.azure.com/agentpool':'recspot','kubernetes.azure.com/scalesetpriority':'spot'}},
+    status:{phase:'Running',podIP:address}}
+  const status={authenticated:true,audiences:['itsademo-recording-relay'],user:{
+    username:'system:serviceaccount:itsademo-recording:browser',extra:{
+      'authentication.kubernetes.io/pod-name':[name],'authentication.kubernetes.io/pod-uid':[uid]}}}
+  let used=false
+  const api=async(path,body)=>{
+    if (path.endsWith('/tokenreviews')) {
+      assert.deepEqual(body.spec.audiences,['itsademo-recording-relay'])
+      return {status}
+    }
+    if (path.endsWith('/pods/'+name)) return pod
+    assert.ok(path.endsWith('/itsademo-recording/leases'))
+    assert.equal(body.metadata.name,'used-'+uid)
+    assert.equal(body.metadata.ownerReferences[0].uid,uid)
+    if (used) throw Error('Conflict')
+    used=true
+  }
+  assert.throws(()=>podAdmission('latest',api))
+  const admit=podAdmission(image,api)
+  for (const [target,key,bad] of [[status,'authenticated',false],[status,'audiences',['wrong']],
+    [status.user,'extra',{}],[status.user,'username','other'],[pod.metadata,'uid',randomUUID()],
+    [pod.spec,'runtimeClassName','runc'],[pod.spec.containers[0],'image','latest'],[pod.spec,'hostNetwork',true],
+    [pod.spec,'automountServiceAccountToken',true]]) {
+    const before=target[key]
+    target[key]=bad
+    await assert.rejects(admit('key',address),/admission/)
+    target[key]=before
+  }
+  await assert.rejects(admit('key','10.1.2.4'),/admission/)
+  assert.equal(used,false)
+  await admit('key',address)
+  await assert.rejects(podAdmission(image,api)('rotated',address),/Conflict/)
+})
+
+async function certificate(t) {
+  const dir=await mkdtemp(join(tmpdir(),'itsademo-relay-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const key=join(dir,'key.pem'),cert=join(dir,'cert.pem')
+  execFileSync('openssl',['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256',
+    '-nodes','-days','1','-subj','/CN=relay.itsademo-recording.svc','-addext',
+    'subjectAltName=DNS:relay.itsademo-recording.svc','-keyout',key,'-out',cert],{stdio:'pipe',windowsHide:true})
+  return {key:await readFile(key),cert:await readFile(cert)}
+}
+
+async function bind(server) {
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  return server.address().port
+}
+
+async function until(condition) {
+  for (let i=0;i<250;i++) {
+    if (await condition()) return
+    await wait(20)
+  }
+  assert.fail('Timed out waiting for the recording state.')
+}
+
+async function readRequest(stream) {
+  const chunks=[]
+  for await (const chunk of stream.iterator({destroyOnReturn:false})) {
+    chunks.push(chunk)
+    if (chunk.at(-1)===10) return Buffer.concat(chunks)
+  }
+  assert.fail('Missing request')
+}
+
+test('one TLS browser per trial, no claims on polls, verified upload and no replay after loss',{timeout:25000},async t=>{
+  const tls=await certificate(t),token=randomBytes(32).toString('hex'),workspace=randomUUID()
+  const draft=blank()
+  draft.url='https://app.example/start'
+  draft.scenes[0].steps=[step('assert','Example','heading')]
+  const revision=customRevision(draft),live=livePolicy([],revision,true)
+  const job={protocol:2,kind:'record',id:randomUUID(),workspace,target:'managed',device:null,
+    project:'studio',revision:revision.id,draft:revision.draft,live:live.id,storage:null,profile:false,lease:randomUUID()}
+  let claims=0,backlog=0,queued=false,cancelling=false
+  const states=[],uploaded=[],violations=[]
+  const packet={suggestions:[]},control=[]
+  const api=createServer(async(req,res)=>{
+    const chunks=[]
+    for await (const chunk of req) chunks.push(chunk)
+    const bytes=Buffer.concat(chunks)
+    const reply=data=>res.end(JSON.stringify(data))
+    if (req.headers.authorization!=='Bearer '+token) violations.push('credential')
+    if (req.url.startsWith('/v1/runner/trial/')) {
+      if (req.headers['x-recording-workspace']!==workspace) violations.push('scope')
+      if (req.url.endsWith('/backlog')) return reply({backlog,private:'hidden'})
+      if (req.url.endsWith('/claim')) {
+        claims++
+        const available=queued
+        queued=false
+        return reply(available?job:null)
+      }
+    }
+    if (req.headers['x-job-lease']!==job.lease) violations.push('lease')
+    if (req.url.endsWith('/resources')) return reply([])
+    if (req.url.endsWith('/control')) {
+      control.push(JSON.parse(bytes))
+      return reply({accepted:true})
+    }
+    if (req.url.endsWith('/suggestions')) {
+      if (JSON.stringify(JSON.parse(bytes))!==JSON.stringify({sites:packet.suggestions})) violations.push('suggestions')
+      return reply({})
+    }
+    if (req.url.endsWith('/progress')) {
+      const {state}=JSON.parse(bytes)
+      states.push(state)
+      return reply({state:cancelling?'cancelling':state})
+    }
+    if (req.url.endsWith('/begin')) return reply({id:'upload',blockSize:65536,next:0})
+    if (req.url.endsWith('/part')) uploaded.push(bytes)
+    if (req.url.endsWith('/finish')) states.push('finished')
+    reply({})
+  })
+  const origin='http://127.0.0.1:'+await bind(api)
+  const service=orchestrator({origin,token,workspace,tls,admit:async key=>{
+    if (key!=='browser') throw Error('denied')
+  }})
+  t.after(async()=>{await service.close();api.close()})
+  const metric='http://127.0.0.1:'+await bind(service.metrics)+'/backlog'
+  const options={address:'127.0.0.1',port:await bind(service.relay),ca:tls.cert,token:'browser'}
+  assert.deepEqual(await (await fetch(metric)).json(),{backlog:0})
+  backlog=1
+  assert.deepEqual(await (await fetch(metric)).json(),{backlog:1})
+  backlog=2
+  assert.equal((await fetch(metric)).status,503)
+  assert.equal((await fetch(metric+'/claim')).status,404)
+  await assert.rejects(take({...options,ca:(await certificate(t)).cert},assert.fail))
+  await assert.rejects(take({...options,token:'other'},assert.fail),/admission/)
+  assert.equal(claims,0)
+  assert.equal(await take(options,assert.fail),false)
+  assert.equal(claims,1)
+  queued=true
+  job.controller=(await endpoint()).publicKey
+  const movie=randomBytes(300000)
+  const recording=await take(options,async stream=>{
+    const chunk=await readRequest(stream)
+    const request=JSON.parse(chunk)
+    for (const secret of [workspace,token,job.lease,job.id]) assert.ok(!chunk.includes(secret))
+    assert.deepEqual(request.live,live)
+    assert.equal(await take(options,assert.fail),false)
+    assert.equal(claims,2)
+    backlog=1
+    assert.deepEqual(await (await fetch(metric)).json(),{backlog:0})
+    const proxy=await liveProxy(live.origins,stream.iterator({destroyOnReturn:false}),stream)
+    assert.equal(request.controller,job.controller)
+    assert.deepEqual(await proxy.exchange({done:true}),{accepted:true})
+    assert.deepEqual(await proxy.exchange(packet),{})
+    assert.deepEqual(control,[{done:true}])
+    proxy.status(0)
+    await until(()=>states.includes('recording'))
+    await proxy.close()
+    const header=Buffer.from(JSON.stringify({kind:'run',status:'complete',scenario:{sha256:revision.id},
+      settings:{profile:false},live:{policy:live.id},output:{bytes:movie.length,
+        sha256:createHash('sha256').update(movie).digest('hex')}}))
+    const size=Buffer.alloc(4)
+    size.writeUInt32BE(header.length)
+    await pipeline([size,header,movie],stream)
+  })
+  assert.ok(recording)
+  await until(()=>states.includes('finished'))
+  assert.deepEqual(Buffer.concat(uploaded),movie)
+  delete job.controller
+  for (const cancel of [false,true]) {
+    await until(async()=>(await (await fetch(metric)).json()).backlog===1)
+    queued=true
+    await take(options,async stream=>{
+      await readRequest(stream)
+      if (cancel) {
+        cancelling=true
+        await new Promise(resolve=>stream.once('close',resolve))
+      } else stream.destroy()
+    })
+    await until(()=>states.includes(cancel?'cancelled':'failed'))
+  }
+  assert.equal(claims,4)
+  assert.equal(states.filter(x=>x==='finished').length,1)
+  assert.deepEqual(violations,[])
+})
+
+// Opt-in smoke test. Docker has no network. Its only pipe forwards opaque
+// TLS bytes to the local relay. Only the relay can reach the public example.
+if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS relay',{timeout:165000},async t=>{
+  const tls=await certificate(t),token=randomBytes(32).toString('hex'),workspace=randomUUID()
+  const revision=customRevision(readEditable(JSON.parse(await readFile(new URL('./examples/live-uuid.json',import.meta.url)))))
+  const job={protocol:2,kind:'record',id:randomUUID(),workspace,target:'managed',device:null,project:'studio',
+    revision:revision.id,draft:revision.draft,live:livePolicy([],revision,true).id,storage:null,profile:false,lease:randomUUID()}
+  const blocks=[]
+  let state,report
+  const api=createServer(async(req,res)=>{
+    const body=Buffer.concat(await Array.fromAsync(req))
+    const reply=value=>res.end(JSON.stringify(value))
+    if (req.url.endsWith('/claim')) return reply(job)
+    if (req.url.endsWith('/resources')) return reply([])
+    if (req.url.endsWith('/progress')) {
+      state=JSON.parse(body).state
+      return reply({state})
+    }
+    if (req.url.endsWith('/begin')) return reply({id:'movie',blockSize:512*1024,next:0})
+    if (req.url.endsWith('/part')) blocks[Number(req.headers['x-block-index'])]=body
+    if (req.url.endsWith('/finish')) report=JSON.parse(body).report
+    reply({})
+  })
+  const origin='http://127.0.0.1:'+await bind(api)
+  const service=orchestrator({origin,token,workspace,tls,admit:async key=>assert.equal(key,'fixture')})
+  t.after(async()=>{await service.close();api.close()})
+  const port=await bind(service.relay)
+  const child=spawn('docker',['run','--rm','--init','--interactive','--network=none','--read-only',
+    '--security-opt=no-new-privileges','--security-opt=seccomp='+await sandboxPath(),'--cap-drop=ALL',
+    '--tmpfs','/tmp:rw,noexec,nosuid,nodev,size=2g,mode=1777','--user=1000:1000','--cpus=2','--memory=3g',
+    '--pids-limit=256','--log-driver=none','--entrypoint','node','itsademo-record:aks-check','--input-type=module','-e',`
+      import { createServer } from 'node:net'
+      import { once } from 'node:events'
+      import { take } from '/app/platform/aks-browser.mjs'
+      import { recordStream } from '/app/platform/record.mjs'
+      console.log=()=>{}
+      setTimeout(()=>process.exit(1),145000).unref()
+      const bridge=createServer(socket=>{
+        process.stdin.pipe(socket).pipe(process.stdout)
+        bridge.close()
+      }).listen(0,'127.0.0.1')
+      await once(bridge,'listening')
+      await take({address:'127.0.0.1',port:bridge.address().port,token:'fixture',
+        ca:Buffer.from('${tls.cert.toString('base64')}','base64')},stream=>recordStream(()=>{},stream))
+    `],{windowsHide:true,timeout:155000})
+  const socket=connect(port,'127.0.0.1')
+  socket.on('error',()=>socket.destroy())
+  child.stdin.on('error',()=>socket.destroy())
+  child.stderr.resume()
+  child.stdout.pipe(socket).pipe(child.stdin)
+  const [code]=await once(child,'close')
+  assert.equal(code,0,'Browser stopped during '+state)
+  await until(()=>report || state==='failed')
+  assert.ok(report,'No completed upload')
+  const bytes=Buffer.concat(blocks)
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),report.output.sha256)
+  assert.equal(report.live.policy,job.live)
+  const dir=await mkdtemp(join(tmpdir(),'itsademo-aks-video-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const movie=join(dir,'movie.mp4')
+  await writeFile(movie,bytes)
+  const details=JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries',
+    'stream=width,height,duration,nb_frames','-of','json',movie],{windowsHide:true})).streams[0]
+  assert.ok(Number(details.duration)>0 && Number(details.nb_frames)>0)
+  t.diagnostic(JSON.stringify(details))
+})

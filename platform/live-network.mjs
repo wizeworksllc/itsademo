@@ -1,16 +1,16 @@
 import { connect } from 'node:net'
-import { channels,frames,OPEN,READY,END,CLOSE,CONTROL,check } from './live-pipe.mjs'
+import { channels,frames,OPEN,READY,END,CLOSE,CONTROL,STATUS,check } from './live-pipe.mjs'
 import { publicAddress } from './snapshot.mjs'
 
 // Host-side enforcement. An untrusted recorder can select only an index into
 // the supervisor's list. Resolve once per origin per take. No system proxy,
 // arbitrary DNS requests, HTTP destination parsing, or credentials in the relay.
-export async function* liveNetwork(input,output,policy,signal,resolve,dial=connect,control) {
+export async function* liveNetwork(input,output,policy,signal,resolve,dial=connect,control,onScene) {
   const addresses=new Map()
   const temporary=new Set()
   let signing=!!policy.signin
   const link=channels(output,()=>input.destroy(Error('Live transfer limit exceeded.')))
-  let last=0,finished=false
+  let last=0,finished=false,nextScene=0
   try {
     for await (const packet of frames(input)) {
       signal.throwIfAborted()
@@ -20,6 +20,11 @@ export async function* liveNetwork(input,output,policy,signal,resolve,dial=conne
         finished=true
         link.close()
         output.end()
+      } else if (type===STATUS) {
+        check(typeof onScene==='function')
+        if (data[0]===255) throw Object.assign(Error('Blocked request.'),{code:'SITE_BLOCKED'})
+        check(data[0]===nextScene && nextScene<10)
+        onScene(nextScene++)
       } else if (type===CONTROL) {
         check(typeof control==='function')
         const message=JSON.parse(data.toString('utf8'))

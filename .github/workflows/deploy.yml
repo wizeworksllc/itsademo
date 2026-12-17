@@ -1,4 +1,4 @@
-# Build the three images and deploy them to the shared AKS cluster.
+# Build the hosted images and the separately gated recording image.
 #
 # The infrastructure (database, vault, storage, routes, DNS and the deploy
 # identity) lives in wizeworksllc/wize-infrastructure (itsademo.tf) and must
@@ -23,6 +23,7 @@ jobs:
       matrix:
         include:
           - { name: platform, file: platform/Dockerfile }
+          - { name: record, file: platform/Record.Dockerfile }
           - { name: site, file: deploy/site/Dockerfile }
           - { name: mcp, file: mcp/Dockerfile }
     steps:

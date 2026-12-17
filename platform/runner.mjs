@@ -104,7 +104,9 @@ async function runManaged(image,request,signal,update,complete,control,owner,scr
   try {
     const deadline=AbortSignal.any([signal,AbortSignal.timeout(request.controller?310000:120000)])
     deadline.throwIfAborted()
-    const container=await createRecorder(image,owner)
+    // An authenticated remote stream is already isolated and ready before
+    // the claim. Only trusted process configuration chooses the transport.
+    const container=typeof image==='string'?await createRecorder(image,owner):image
     const report=await container.run(dir,request,deadline,scene=>update('recording',scene),request.live,control)
     if (report.scenario?.sha256!==request.revision || report.settings?.profile!==false ||
         report.siteCopy?.sha256!==request.snapshot || report.siteCopy?.captured!==request.copy?.captured ||
@@ -115,7 +117,7 @@ async function runManaged(image,request,signal,update,complete,control,owner,scr
 }
 
 export async function listen({origin,token,agent,recorder,site,policies,publicSites=false,liveMicrosoft=false,projectResources=false,log=()=>{},approveTake,
-  owner,scratch,singleJob=false,folder=join(homedir(),'.itsademo','recordings')},shutdown) {
+  owner,scratch,singleJob=false,trialWorkspace,folder=join(homedir(),'.itsademo','recordings')},shutdown) {
   async function call(path,body={},lease,headers={},signal=shutdown) {
     const binary=Buffer.isBuffer(body)
     const timeout=path.endsWith('/finish')?300000:binary?45000:5000
@@ -243,7 +245,8 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
   }
   if (singleJob) {
     if (!recorder || !agent.previewPool || agent.target!=='managed') throw Error('An isolated recorder is required.')
-    const job=await call('claim')
+    const job=trialWorkspace?await call('trial/claim',{},undefined,{'X-Recording-Workspace':trialWorkspace}):await call('claim')
+    if (trialWorkspace && job && job.workspace!==trialWorkspace) throw Error('Unexpected trial workspace.')
     if (job) await perform(job)
     return
   }

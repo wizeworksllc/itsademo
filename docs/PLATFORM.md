@@ -6,7 +6,7 @@ The website, Studio and review player belong on the web. A managed recording mus
 
 The assistant stays with the author. The hosted MCP service can guide and compile drafts. It has no authority to run a draft, publish a video or retrieve a browser session. A future authenticated integration needs explicit workspace grants and an author-reviewed action plan. The recording platform itself needs no model calls.
 
-The [platform preview](../platform/README.md) implements Better Auth, owner workspaces, persistent Studio drafts and the Forma job protocol locally. Azure Blob Storage is the selected hosted media store. No public endpoint, external login provider, cloud account or pricing plan has been configured.
+The [platform](../platform/README.md) serves [hosted Studio](https://studio.itsademo.app/) with Better Auth, PostgreSQL and private Azure Blob storage. A temporary Docker worker completed a live recording through the hosted API. The [AKS recording orchestrator](AKS-RECORDING.md) has passed a local browser trial. Cluster isolation and the phone acceptance tests remain open.
 
 ## Cloud recording launch requirements
 
