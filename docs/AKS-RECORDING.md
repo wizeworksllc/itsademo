@@ -59,11 +59,18 @@ docker build -t itsademo-platform:aks-check -f platform/Dockerfile .
 docker build -t itsademo-record:aks-check -f platform/Record.Dockerfile .
 npm run test:aks:browser --prefix platform
 npm run test:aks:store --prefix platform
+node platform/aks.test.mjs --browser --training
 ```
 
 The [tests](../platform/aks.test.mjs) exercise actual TLS and HTTP/2 with simulated Kubernetes admission and runner responses. They check rejection of a mismatched certificate, one-use pod identity, duplicate capacity, private control handoff, interruption, cancellation, block upload and checksum. The hosted API tests use disposable PostgreSQL databases. The optional smoke test runs real Chromium without a Docker network, bridges only TLS bytes to the local relay, and records the [HTTPBin UUID walkthrough](../platform/examples/live-uuid.json). It verifies the received file with FFprobe and removes it. A local pass does not establish AKS isolation.
 
 The optional `test:aks:store` check runs [Find a product by price](../platform/examples/live-store.json) through the TLS relay. A disposable, phone-sized Studio panel uses the public sample account shown by the SauceDemo training store. The test checks focus, zoom and navigation, approves the protected start, closes the author tab and verifies the four scenes and MP4 checksum. It checks for sample values in the output and compares decoded frames against the empty sign-in form. This visual check only detects similar frames. It cannot rule out arbitrary personal information. The test simulates the Kubernetes and API endpoints locally and leaves the hosted trial unchanged.
+
+## Hosted training store check
+
+For the approved test workspace only, select `start-store` in the [trial workflow](../.github/workflows/recording.yml). This opts the isolated browser into the public sample login for the unchanged [training project](../platform/examples/live-store.json). In Studio, select **Sign in before recording** and **Open private browser**. The test reads the standard sample credentials from SauceDemo at runtime and opens Products before the private preview. Never enter a personal account. Verify Products, choose **Check start page**, then **Start recording**. Check all four scenes, the saved checksum and the first frame. Drain and run `stop` as usual.
+
+The sample requires the exact scenario hash, a private start, and only the training origin. Extra connections, alternate sign-in providers and custom branding are excluded. The default `start` workflow has no sample login. The local `--training` check exercises the same setup. Keep `test:aks:store` for manual field navigation coverage.
 
 ## Running another supervised trial
 

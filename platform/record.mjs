@@ -13,6 +13,7 @@ import { result } from './render-io.mjs'
 import { sitePolicies,livePolicy,livePage,jobPolicy } from './live-sites.mjs'
 import { liveProxy } from './live-proxy.mjs'
 import { privateStart } from './private-start.mjs'
+import { openTrainingCatalog,storeFixture } from './store-trial.mjs'
 
 // Reconstruct the pinned script, including its original port, entirely on
 // container loopback. There is no input for a URL, selector, step or profile.
@@ -108,7 +109,8 @@ export async function recordStream(deadline,stream) {
       restrictPage:live?async(context,page)=>{
         const check=await livePage(context,page,live,stop,stats)
         if (request.controller) {
-          const verify=await privateStart(page,request,proxy.exchange,check)
+          const training=stream && process.env.ITSADEMO_PUBLIC_STORE_TRIAL==='1' && storeFixture(request)
+          const verify=await privateStart(page,request,proxy.exchange,check,training?openTrainingCatalog:undefined)
           verifyStart=async (page,url)=>{
             await verify(page,url)
             check.beginCapture()

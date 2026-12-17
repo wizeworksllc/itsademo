@@ -19,6 +19,7 @@ import { liveProxy } from './live-proxy.mjs'
 import { endpoint } from './private-channel.mjs'
 import { controlRelay } from './control-relay.mjs'
 import { previewFixture,storeLogin } from './preview-fixture.mjs'
+import { storeFixture } from './store-trial.mjs'
 import { orchestrator } from './aks-orchestrator.mjs'
 import { podAdmission } from './aks-identity.mjs'
 import { take } from './aks-browser.mjs'
@@ -26,6 +27,23 @@ import { verifyRenderers } from './aks-sandbox.mjs'
 import { checkCluster,render,probes } from '../deploy/aks-recording/control.mjs'
 
 const image='ghcr.io/wizeworksllc/itsademo-record@sha256:'+'1'.repeat(64)
+
+test('public store trial is operator-only and restricted to the unmodified sample',async()=>{
+  const options={platform:'a'.repeat(64),record:'b'.repeat(64),ip:'10.0.3.1',kedaLabels:{app:'keda-operator'}}
+  const trial=render({...options,training:true})
+  const flag=/ITSADEMO_PUBLIC_STORE_TRIAL/
+  assert.doesNotMatch(JSON.stringify(render(options).docs),flag)
+  assert.match(JSON.stringify(trial.scaled),flag)
+  assert.doesNotMatch(JSON.stringify(trial.relay),flag)
+  assert.doesNotMatch(JSON.stringify(probes(trial,{ip:options.ip,api:'10.0.0.1',studio:'10.0.1.1',external:'192.0.2.1'})),flag)
+  const {draft,id}=customRevision(readEditable(JSON.parse(await readFile(new URL('./examples/live-store.json',import.meta.url)))))
+  const origins=[new URL(draft.url).origin]
+  const request={draft,revision:id,controller:'preview',live:{origins}}
+  assert.ok(storeFixture(request))
+  for (const update of [{controller:null},{revision:'0'.repeat(64)},{draft:{url:'https://other.example/'}},
+    {live:{origins:['https://other.example']}},{live:{origins:[...origins,'https://other.example']}},
+    {live:{origins,signin:['https://example.org']}},{kit:{}}]) assert.ok(!storeFixture({...request,...update}))
+})
 
 test('Chromium must add a filter and a PID namespace over the guest baseline',()=>{
   const status=(filters,pids)=>'NSpid:\t'+pids+'\nNoNewPrivs:\t1\nSeccomp:\t'+(filters?2:0)+'\nSeccomp_filters:\t'+filters+'\n'
@@ -284,7 +302,8 @@ test('one TLS browser per trial, no claims on polls, verified upload and no repl
 
 // Opt-in smoke test. Docker has no network. Its only pipe forwards opaque
 // TLS bytes to the local relay. The author uses a separate disposable tab.
-const store=process.argv.includes('--store')
+const training=process.argv.includes('--training')
+const store=training || process.argv.includes('--store')
 if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS relay'+(store?' with private sign-in':''),{timeout:165000},async t=>{
   const tls=await certificate(t),token=randomBytes(32).toString('hex'),workspace=randomUUID()
   const example=store?'./examples/live-store.json':'./examples/live-uuid.json'
@@ -306,7 +325,7 @@ if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS
     authorize=async()=>{
       await phone.waitForSelector('#private-screen:visible')
       assert.equal(state,'preparing')
-      const verify=await storeLogin(browser,phone)
+      const verify=await storeLogin(browser,phone,training)
       await phone.tap('#private-check')
       await phone.tap('#private-resume')
       await phone.waitForSelector('#private-panel',{state:'hidden'})
@@ -347,6 +366,7 @@ if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS
   t.after(async()=>{await service.close();api.close()})
   const port=await bind(service.relay)
   const child=spawn('docker',['run','--rm','--init','--interactive','--network=none','--read-only',
+    ...(training?['--env','ITSADEMO_PUBLIC_STORE_TRIAL=1']:[]),
     '--security-opt=no-new-privileges','--security-opt=seccomp='+await sandboxPath(),'--cap-drop=ALL',
     '--tmpfs','/tmp:rw,noexec,nosuid,nodev,size=2g,mode=1777','--user=1000:1000','--cpus=2','--memory=3g',
     '--pids-limit=256','--log-driver=none','--entrypoint','node','itsademo-record:aks-check','--input-type=module','-e',`
