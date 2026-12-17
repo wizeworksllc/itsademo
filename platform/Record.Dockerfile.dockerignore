@@ -37,6 +37,7 @@
 !web/record-script.mjs
 !platform/record.mjs
 !platform/aks-browser.mjs
+!platform/aks-sandbox.mjs
 !platform/site-copy.mjs
 !platform/live-sites.mjs
 !platform/private-channel.mjs
