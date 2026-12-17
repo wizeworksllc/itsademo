@@ -4,6 +4,7 @@ import { connectMedia } from './record.mjs'
 import { checkReport,offsets } from './evidence.mjs'
 import { lengthOf,maxClips } from './cut-plan.mjs'
 import { icon } from './ui.mjs'
+import { watchAccess } from './watch-access.mjs'
 
 const $=id=>document.getElementById(id)
 const label=record=>(record.take?'Recording':'Assembly')+' · '+new Date(record.updated).toLocaleString(undefined,
@@ -203,6 +204,7 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
     <p id="review-state" role="status"></p>
     <div class="review-body" hidden><video id="review-video" controls playsinline aria-label="Workspace video"></video>
       <div class="moments"></div></div>
+    <section id="sharing" hidden aria-label="Recording visibility"></section>
     <footer hidden><span id="review-details"></span>
       <button class="btn secondary" id="take-report">Report</button>
       <a class="btn secondary" id="take-download" download>Save original</a>
@@ -210,13 +212,20 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
       <button class="btn primary" id="take-add">Add to assembly</button></footer>`
   document.body.append(panel)
   const pick=$('review-pick'),video=$('review-video'),message=$('review-state')
+  const access=watchAccess($('sharing'),post,(id,shared)=>{
+    const record=records.find(item=>item.id===id)
+    record.shared=shared
+    pick.selectedOptions[0].textContent=label(record)
+  })
   let ticket=0
+  const projectHash='#'+space+'/'+project
   function notice(text) {
     message.textContent=text
     message.hidden=!text
     panel.querySelector('.review-body').hidden=panel.querySelector('footer').hidden=!!text
   }
   function release() {
+    access.close()
     ticket++
     video.pause()
     video.removeAttribute('src')
@@ -226,7 +235,8 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
   async function show(record) {
     release()
     const current=ticket
-    if (!record) return notice('Save a recording in this workspace to review it here.')
+    if (!record) return notice(records.length?'This recording is unavailable. Choose another video.':'Save a recording in this workspace to review it here.')
+    history.replaceState(null,'',projectHash+'/review/'+record.id)
     notice('Checking recording…')
     try {
       const report=checkReport(await post('jobs/'+record.id+'/report'))
@@ -250,6 +260,7 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
       }
       video.onerror=()=>{if (current===ticket) notice('Playback unavailable. Reopen the recording to retry.')}
       video.src=media(record.id)
+      access.show(record.id)
       $('take-mask').onclick=()=>masks(record,report,video)
       $('take-download').href=media(record.id,'download')
       $('take-report').onclick=()=>{
@@ -267,7 +278,10 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
     } catch (error) {if (current===ticket) notice(error.message)}
   }
   panel.querySelector('.close').onclick=()=>panel.close()
-  panel.onclose=release
+  panel.onclose=()=>{
+    release()
+    history.replaceState(null,'',projectHash)
+  }
   pick.onchange=()=>show(records.find(r=>r.id===pick.value))
   async function open(mode,id) {
     if (busy || !await flush() || (dirty() && !await sync())) return

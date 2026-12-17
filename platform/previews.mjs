@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process'
 import { createHash,randomBytes } from 'node:crypto'
 import { createCanvas,loadImage } from '@napi-rs/canvas'
 
-// Email preview pictures. Mail apps load images without cookies, so a picture
-// in an email must be public. Only this one still frame is ever public:
+// Private email pictures travel as inline attachments with no public URL.
+// For an unlisted public video, the hosted preview uses a separate link:
 // - The API cuts it from the verified, stored video. No worker sends it.
 // - Its link carries 256 random bits. Only the email holds the link; the
 //   database keeps a hash of it.
@@ -73,14 +73,20 @@ export async function posterImage(frame) {
 }
 
 export function previews(db,jobs,now=Date.now) {
+  async function inline(workspace,id) {
+    const movie=await jobs.movie(workspace,id)
+    const bytes=await posterImage(await grabFrame(movie.read()))
+    if (bytes.length>1024*1024) throw Error('Preview too large.')
+    return bytes
+  }
   return {
+    inline,
     // Returns the random part of the picture's link for a completed video, or null.
     async create(workspace,id) {
       const {rows:[job]}=await db.query(`SELECT media_id,share_id FROM jobs WHERE workspace=$1 AND id=$2
         AND state='completed' AND share_id IS NOT NULL AND controller IS NULL`,[workspace,id])
       if (!job) return null
-      const movie=await jobs.movie(workspace,id)
-      const image=await posterImage(await grabFrame(movie.read()))
+      const image=await inline(workspace,id)
       const token=randomBytes(32).toString('base64url')
       const {rowCount}=await db.query(`INSERT INTO previews(token_hash,workspace,job,media_id,image,created)
           SELECT $1,$2,$3,$4,$5,$6 FROM jobs WHERE id=$3 AND share_id=$7 AND state='completed' FOR UPDATE

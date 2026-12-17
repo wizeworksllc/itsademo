@@ -31,7 +31,8 @@ export function storagePanel(workspace,post,refresh,current) {
     $('storage-which').textContent=label(item)+' · '+date(item.finished)+' · '+size(item.bytes)
     $('storage-effect').textContent=deleting?
       'The video and report will be permanently removed from this workspace. You can’t undo this. Downloaded copies stay on your devices.':
-      restore?'The video and report will be available again in the original project.':
+      restore?'The original project will get the video and report back. The video will be private.':
+      (item.shared?'The public link will stop working, even after a restore. ':'')+
       'The video and report will be unavailable to everyone in this workspace. You can restore them for '+data.days+' days. After that they’ll be deleted automatically.'
     const error=$('storage-error')
     error.hidden=true

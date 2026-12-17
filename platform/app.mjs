@@ -1,4 +1,5 @@
 import '/ui.mjs'
+import { watchAccess } from '/watch-access.mjs'
 import { endpoint } from '/private-channel.mjs'
 import { privatePanel } from '/private-panel.mjs'
 import { connections } from '/connections.mjs'
@@ -14,6 +15,10 @@ Object.assign(status,{awaiting:'Approve in the CLI',declined:'Declined',saved:'S
 const finished=['completed','failed','interrupted','cancelled','declined','saved']
 let workspace,busy=false,refreshId=0,previous,signedIn=false
 let space=sessionStorage.getItem('space'),project=sessionStorage.getItem('project')
+// When Studio redirects a signed-out visitor to /, the browser keeps the
+// email's fragment. Only resume a review in a workspace they can access.
+const reviewRoute=/^#([0-9a-f-]{36})\/[0-9a-f-]{36}\/review\/[0-9a-f-]{36}$/
+if (reviewRoute.test(location.hash)) sessionStorage.setItem('pendingReview',location.hash)
 const changes=new BroadcastChannel('itsademo-platform')
 changes.onmessage=()=>location.reload()
 function select(spaceId,projectId) {
@@ -237,48 +242,7 @@ async function decide(approve) {
 }
 $('approve').onclick=()=>decide(true)
 $('decline').onclick=()=>decide(false)
-let reviewing
-async function sharing(id,visibility) {
-  const request=reviewing={id}
-  const toggle=$('change-access'),copy=$('copy-link'),note=$('audience-note'),url=$('share-url')
-  const controls=$('sharing')
-  controls.hidden=workspace.active.role!=='owner'
-  if (controls.hidden) return
-  toggle.hidden=copy.hidden=url.hidden=true
-  url.value=''
-  $('audience-label').textContent='Checking access…'
-  note.textContent=''
-  try {
-    const data=await post('jobs/'+id+'/visibility',{visibility})
-    if (reviewing!==request) return
-    const shared=data.visibility==='public'
-    $('audience-label').textContent=shared?'Public · Anyone with the link':'Private · Workspace only'
-    note.textContent=shared?'Anyone with the link can watch. The video is unlisted.':'Only members of this workspace can watch.'
-    toggle.hidden=false
-    toggle.textContent=shared?'Make private':'Create public link'
-    toggle.onclick=()=>sharing(id,shared?'private':'public')
-    copy.hidden=!shared
-    copy.onclick=async()=>{
-      try {
-        await navigator.clipboard.writeText(data.url)
-        if (reviewing===request) note.textContent='Public watch link copied.'
-      } catch {
-        if (reviewing!==request) return
-        url.hidden=false
-        url.value=data.url
-        url.select()
-        note.textContent='Copy the selected link.'
-      }
-    }
-    if (visibility) await refresh()
-  } catch {
-    if (reviewing!==request) return
-    $('audience-label').textContent='Access unconfirmed'
-    toggle.hidden=false
-    toggle.textContent='Check access'
-    toggle.onclick=()=>sharing(id)
-  }
-}
+const sharing=watchAccess($('sharing'),post,refresh)
 function row(job) {
   const article=el('article',''),title=el('div','')
   article.dataset.job=job.id
@@ -357,7 +321,7 @@ function row(job) {
           } catch { dialog.close();error('Could not load this report. Try again.') }
         }
         dialog.showModal()
-        sharing(job.id)
+        if (workspace.active.role==='owner') sharing.show(job.id)
       } catch (e) {error(e.message)}
       finally {action.disabled=job.state==='cancelling'}
     }
@@ -388,9 +352,7 @@ player.onerror=()=>{
   error('Could not play this recording. Check your connection and try again.')
 }
 dialog.onclose=()=>{
-  reviewing=null
-  $('share-url').value=''
-  $('copy-link').onclick=$('change-access').onclick=null
+  sharing.close()
   player.pause()
   player.removeAttribute('src')
   player.load()
@@ -455,6 +417,15 @@ async function refresh() {
   try {
     const next=await post('workspace')
     if (id!==refreshId) return
+    const resume=sessionStorage.getItem('pendingReview')
+    if (resume) {
+      sessionStorage.removeItem('pendingReview')
+      const target=reviewRoute.exec(resume)
+      if (target && next.spaces.some(s=>s.id===target[1])) {
+        location.replace('/studio'+resume)
+        return
+      }
+    }
     showProjects(next)
     if (!workspace || workspace.selected.id!==next.selected.id || workspace.selected.version!==next.selected.version)
       $('scenes').replaceChildren(...next.scenes.map(s=>el('li',s || 'Untitled scene')))

@@ -38,7 +38,7 @@ Each OS user can pair one workspace per Studio address. Hosted pairing defaults 
 
 ### Who can watch a recording?
 
-**Private** is the default. Signed-in workspace members can watch. Signing in to the site being recorded is a separate step. Successful cloud recordings can trigger an email even after a private sign-in. A private recording's email opens Studio and contains no video frame.
+**Private** is the default. Signed-in workspace members can watch. Signing in to the site being recorded is a separate step. Successful cloud recordings and exports email the author. A private success email includes one still from the finished video as an inline attachment without a public image URL. Anyone who receives a forwarded copy can see that still. The review link requires workspace access.
 
 **Public** means anyone with the link can watch without signing in. Videos are unlisted. The watch link grants access to the finished video only. Your script, report and workspace stay private. Anyone who can watch can also save a copy.
 

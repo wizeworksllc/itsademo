@@ -75,7 +75,7 @@ const lede=text=>`<p style="margin:0;font-family:${sans};font-size:16px;line-hei
 // 16:9 screen with a play button. The frame has its play button drawn in.
 function poster({title,length,image,url}) {
   const screen=image?
-    `<tr><td style="padding:0"><img src="${href(image)}" width="516" alt="${esc('Play '+title)}" style="display:block;width:100%;height:auto;border:0;border-radius:8px 8px 0 0"></td></tr>`:
+    `<tr><td style="padding:0"><img src="${image==='cid:recording-still'?image:href(image)}" width="516" alt="${esc('Play '+title)}" style="display:block;width:100%;height:auto;border:0;border-radius:8px 8px 0 0"></td></tr>`:
     `<tr><td align="center" height="226" style="height:226px;vertical-align:middle">${table(' style="border-collapse:separate"')}<tr>
 <td width="76" height="76" align="center" style="width:76px;height:76px;background:${brand.red};border-radius:38px;font-family:${sans};font-size:28px;line-height:76px;color:${brand.white}">${icons.play}</td>
 </tr></table></td></tr>`

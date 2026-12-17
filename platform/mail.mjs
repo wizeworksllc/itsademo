@@ -13,12 +13,12 @@ export function providers(env) {
   if (!!key!==!!from) throw Error('Set both RESEND_API_KEY and ITSADEMO_MAIL_FROM.')
   return {
     google:clientId?{clientId,clientSecret}:undefined,
-    send:key?async({to,subject,text,html,idempotencyKey})=>{
+    send:key?async({to,subject,text,html,idempotencyKey,attachments})=>{
       const response=await fetch('https://api.resend.com/emails',{
         method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
         headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',
           ...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
-        body:JSON.stringify({from,to:[to],subject,text,html})
+        body:JSON.stringify({from,to:[to],subject,text,html,attachments})
       })
       if (!response.ok) throw Object.assign(Error('Mail delivery failed.'),{status:response.status})
     }:undefined
@@ -32,12 +32,15 @@ export function providers(env) {
 export function mailer(origin,folder,send) {
   const directory=join(folder,'mail')
   async function deliver(kind,to,data,idempotencyKey) {
-    const {subject,html,text}=render(kind,{origin,...data})
+    const still=Buffer.isBuffer(data.image) && ['recording','ready'].includes(kind)
+    const attachments=still?[{filename:'recording.jpg',content_id:'recording-still',
+      content_type:'image/jpeg',content:data.image.toString('base64')}]:undefined
+    const {subject,html,text}=render(kind,{origin,...data,image:still?'cid:recording-still':data.image})
     if (send) {
       if (idempotencyKey) {
         // Retry the identical message, including its preview URL, on a transient failure.
         for (let attempt=0;;attempt++) {
-          try {return await send({to,subject,text,html,idempotencyKey})}
+          try {return await send({to,subject,text,html,idempotencyKey,attachments})}
           catch (error) {
             if (attempt>=2 || (error.status && error.status<500 && error.status!==429)) throw error
             await wait(1000*2**attempt)
@@ -51,7 +54,8 @@ export function mailer(origin,folder,send) {
     await mkdir(directory,{recursive:true,mode:0o700})
     const id=createHash('sha256').update(to).digest('hex').slice(0,16)
     await writeFile(join(directory,kind+'-'+id+'.txt'),'To: '+to+'\n'+text+'\n',{mode:0o600})
-    await writeFile(join(directory,kind+'-'+id+'.html'),html,{mode:0o600})
+    const preview=still?html.replace('src="cid:recording-still"','src="data:image/jpeg;base64,'+attachments[0].content+'"'):html
+    await writeFile(join(directory,kind+'-'+id+'.html'),preview,{mode:0o600})
   }
   const account=kind=>async({user,token})=>
     deliver(kind,user.email,{name:user.name,url:origin+'/#'+kind+'='+encodeURIComponent(token)})

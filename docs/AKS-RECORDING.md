@@ -46,7 +46,20 @@ The separate [automated Azure check](https://github.com/wizeworksllc/itsademo/ac
 
 The test verified zoom, forward and backward navigation, focus outlines on both fields and private text submission. All 19 reported steps across four scenes completed. The H.264 movie ran 25.767 seconds at 1440 × 810. Its SHA-256 matched the report. All 773 frames decoded and passed the login-screen comparison. No sample values were found in the movie bytes or serialized job and report. Two resource requests were blocked. Visual review confirmed Products, the open price menu, the $9.99 bike light and the return to Products. The test left the cart alone.
 
-A separate local Studio run with PostgreSQL and Azurite passed background capture, playback, download, checksum verification and cancellation before approval. The Azure check saved its video locally. A complete authenticated recording through hosted Studio and a physical phone test remain open.
+A separate local Studio run with PostgreSQL and Azurite passed background capture, playback, download, checksum verification and cancellation before approval.
+
+### Live Studio verification
+
+The [hosted release](https://github.com/wizeworksllc/itsademo/actions/runs/49997300316) and [scoped Azure trial](https://github.com/wizeworksllc/itsademo/actions/runs/49997584563) passed both paths on 16 December 2026. The author signed in to hosted Studio in a fresh Chrome window. Both private videos played to the end in Studio. Downloads matched the reports and storage checksums. Anonymous media requests were denied.
+
+| Recording path | Request to completion | Video | Result |
+| --- | ---: | ---: | --- |
+| Hosted Studio to paired CLI | 19.2 s | 12.167 s | Recorded Forma, uploaded and reviewed. Revoked the test device and removed its local credential. |
+| Hosted Studio to AKS | 70.5 s | 25.767 s | Signed in to SauceDemo with the public sample through the regular private panel. Recorded and reviewed all four scenes. |
+
+The second take ran with the CLI unpaired and the normal `start` configuration. The browser was already provisioned for isolation checks. Timing includes the private handoff and excludes pool startup. The test closed the author tab during recording, then reopened Studio for playback and download. All 773 frames passed comparison against the sign-in form. Neither the downloaded report nor movie bytes contained the sample values. The author confirmed receipt of the completion email. This run predates inline email stills.
+
+The [stop workflow](https://github.com/wizeworksllc/itsademo/actions/runs/49998343482) removed temporary access. Physical phone testing with the desktop switched off remains a separate launch check.
 
 ## Readiness checks
 

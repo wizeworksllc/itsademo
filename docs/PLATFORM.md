@@ -6,13 +6,13 @@ The website, Studio and review player belong on the web. A managed recording mus
 
 The assistant stays with the author. The hosted MCP service can guide and compile drafts. It has no authority to run a draft, publish a video or retrieve a browser session. A future authenticated integration needs explicit workspace grants and an author-reviewed action plan. The recording platform itself needs no model calls.
 
-The [platform](../platform/README.md) serves [hosted Studio](https://studio.itsademo.app/) with Better Auth, PostgreSQL and private Azure Blob storage. The [AKS recording orchestrator](AKS-RECORDING.md) passed the isolation probe and saved two signed-out public walkthroughs in a single production test workspace. A [separate Azure browser test](AKS-RECORDING.md#authenticated-browser-results) passed private sign-in, field navigation and capture with the public SauceDemo account and a local controller. Cloud capture remains gated. Complete signed-in capture and playback through hosted Studio, physical phone testing, cold-start cancellation and eviction checks remain open.
+The [platform](../platform/README.md) serves [hosted Studio](https://studio.itsademo.app/) with Better Auth, PostgreSQL and private Azure Blob storage. [Live Studio verification](AKS-RECORDING.md#live-studio-verification) passed recording, playback and download with a paired CLI and with an authenticated public site on AKS. The signed-in cloud run completed with the CLI unpaired and the author tab closed. Signed-out HTTPBin recording also passed on AKS. Cloud capture remains gated. Physical phone testing, cold-start cancellation and eviction checks remain open.
 
 A recording starts private unless the author explicitly selects Public. [Unlisted watch links](../platform/README.md#who-can-watch-a-recording) allow video playback without project or report access. A completed managed recording sends a notification even after private sign-in. Private recordings have no public thumbnail.
 
 ## Cloud recording launch requirements
 
-**Open. Both live workflows must pass before hosted launch.** A public app is reachable over the internet, even if every useful screen requires authentication. Signing in to ItsaDemo and signing in to the app being recorded are separate steps.
+**Both workflows passed on hosted Studio in desktop Chrome. Physical mobile acceptance remains open.** A public app is reachable over the internet, even if every useful screen requires authentication. Signing in to ItsaDemo and signing in to the app being recorded are separate steps.
 
 | Target | Managed cloud at launch | CLI |
 | --- | --- | --- |

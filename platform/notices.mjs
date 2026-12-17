@@ -1,3 +1,5 @@
+import { setTimeout as wait } from 'node:timers/promises'
+
 // A completed cloud recording can finish after the author closes Studio.
 // Keep unsuccessful private previews quiet and never publish their frames.
 // Each API instance sweeps; the notified flag and SKIP LOCKED keep one email
@@ -6,20 +8,36 @@
 const day=24*60*60*1000
 const ended=['completed','failed','interrupted']
 
-// picture(workspace, id) returns a public preview picture link, or null.
-export function notices(db,deliver,origin,{now=Date.now,picture=async()=>null}={}) {
+// Only public, signed-out recordings may use a hosted preview URL.
+export function notices(db,deliver,origin,{now=Date.now,picture=async()=>null,inline}={}) {
+  async function still(job) {
+    if (job.shared && !job.private_start) return picture(job.workspace,job.id).catch(()=>{
+      console.warn('No public preview picture for this email.')
+      return null
+    })
+    for (let attempt=0;;attempt++) {
+      try {
+        const image=await inline(job.workspace,job.id)
+        if (!Buffer.isBuffer(image) || !image.length) throw Error('Missing inline still')
+        return image
+      } catch (error) {
+        if (attempt>=2) throw error
+        await wait(1000*2**attempt)
+      }
+    }
+  }
   async function tell(job) {
+    const image=job.state==='completed'?await still(job):null
+    // Check membership after preparing the frame. Forwarded copies of an
+    // inline attachment cannot be revoked once the message has been sent.
     const {rows:[who]}=await db.query(`SELECT u.email,u.name,p.name AS project FROM "user" u
-      JOIN projects p ON p.workspace=$2 AND p.id=$3 WHERE u.id=$1`,[job.author,job.workspace,job.project_id])
+      JOIN members m ON m.user_id=u.id AND m.workspace=$2
+      JOIN projects p ON p.workspace=m.workspace AND p.id=$3 WHERE u.id=$1 AND u."emailVerified"`,[job.author,job.workspace,job.project_id])
     if (!who) throw Error('Missing recipient')
     const send=(kind,data)=>deliver(kind,who.email,data,'job/'+job.id)
     const studio=origin+'/studio#'+job.workspace+'/'+job.project_id
     const data={name:who.name,project:who.project,finished:job.updated}
     if (job.state==='completed') {
-      const image=!job.shared || job.private_start?null:await picture(job.workspace,job.id).catch(()=>{
-        console.warn('No preview picture for this email. It shows a drawn screen.')
-        return null
-      })
       const shared={...data,seconds:job.seconds,url:studio+'/review/'+job.id,image,
         visibility:job.shared?'Public · Anyone with the link':'Private · Workspace only'}
       return job.export?send('ready',shared):send('recording',{...shared,studio})
