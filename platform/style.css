@@ -22,6 +22,10 @@ small{display:block}
 #recording label>span.online:last-child,#list .completed{color:#086747}
 form p{margin:18px 0}
 #record{width:100%}
+#cloud-usage{margin:16px 0;font-size:13px;line-height:1.5}
+#cloud-usage summary{cursor:pointer;font-weight:600;color:var(--ink)}
+#cloud-usage p{margin:6px 0}
+#view-queue{background:none;padding:10px 0;border:0;color:var(--pressed);font-size:14px;font-weight:600;text-decoration:underline;cursor:pointer;margin:-12px 0 10px}
 #recording{min-width:0}
 #permissions{border-top:1px solid var(--line);margin-top:16px;padding-top:16px;overflow-wrap:anywhere;font-size:14px}
 #permissions small{margin-top:4px}
@@ -31,10 +35,43 @@ form p{margin:18px 0}
 #list .saved{color:#086747}
 #list .awaiting{color:var(--pressed)}
 .recent{margin-top:36px}
-.recent h2{margin-bottom:16px}
+.recent-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+#manage-storage{min-height:38px;font-size:13px;padding:0 12px}
+#storage-panel{width:min(94vw,680px)}
+#storage-panel h2{margin-bottom:4px}
+#storage-workspace,#storage-which,.storage-file{overflow-wrap:anywhere}
+.storage-overview{margin:18px 0;background:var(--fog);border-radius:12px;padding:16px}
+.storage-overview strong{font:700 20px var(--heading);letter-spacing:-.04em}
+#storage-breakdown{margin:4px 0 12px}
+#storage-policy{border-top:1px solid var(--line);font-size:13px}
+#storage-policy summary{cursor:pointer;padding-top:12px;font-weight:600}
+#trash-days{min-height:44px;padding:0 10px;background:var(--paper);border:1px solid var(--line);border-radius:9px}
+.storage-filter{display:flex;gap:20px;border-bottom:1px solid var(--line)}
+.storage-filter button{font-weight:700;font-size:14px;color:var(--muted);min-height:44px;border-bottom:3px solid transparent}
+.storage-filter [aria-pressed=true]{color:var(--ink);border-color:var(--red)}
+#storage-panel p,.storage-file{font-size:14px;line-height:1.5}
+.storage-file{padding:14px 0;border-top:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.storage-file>div:first-child{flex:1 1 245px;min-width:0}
+.storage-file .btn{font-size:13px;padding:0 12px;min-height:40px}
+.storage-file video{flex-basis:100%;min-width:0}
+.storage-file [data-action=delete],#storage-error,#storage-notice{color:var(--pressed)}
+#storage-notice.success{color:#086747}
+#storage-notice:empty{display:none}
+.storage-help{display:inline-block;padding-top:12px;font-size:13px;color:var(--pressed);font-weight:600}
+#storage-confirm{width:min(94vw,470px)}
+#storage-confirm .downloads{flex-wrap:wrap}
 #empty{border-block:1px solid var(--line);padding:20px 0}
 article{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:17px 0;border-top:1px solid var(--line);font-size:14px}
 article>div{margin-right:auto}
+.interruption{flex-basis:100%;overflow-wrap:anywhere;line-height:1.55}
+.interruption p{max-width:64ch;margin:4px 0}
+.interruption a{display:inline-block;color:var(--pressed);font-weight:600;text-decoration:underline;text-underline-offset:3px;padding:7px 0}
+.interruption a:hover{color:var(--ink)}
+#list .interrupted{color:var(--pressed)}
+.connection-note{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;flex-basis:100%;color:var(--muted);line-height:1.5}
+article .connection-note span{font-weight:400}
+.connection-note button{color:var(--pressed);font-weight:600;text-decoration:underline;text-underline-offset:3px;padding:6px 0}
+.connection-note button:hover{color:var(--ink)}
 article span{font-weight:600}
 article .btn{font-size:13px;min-height:38px;padding:0 14px}
 #error{color:var(--pressed);padding-top:18px}
@@ -159,6 +196,9 @@ nav select{min-width:0;flex:1;text-overflow:ellipsis}
 #private-time{font:13px var(--mono);white-space:nowrap}
 #private-panel h2{font-size:clamp(16px,4.6vw,21px)}
 #private-site{overflow-wrap:anywhere;margin:5px 0 12px}
+#recording #provider-option label{padding:0;border:0;font-size:13px;font-weight:600;margin:14px 0 6px}
+#private-provider{width:100%;min-height:44px;padding:0 8px;background:var(--paper);border:1px solid var(--line);border-radius:8px;font-size:15px}
+#private-location{overflow-wrap:anywhere;font-weight:600;color:#24203f;background:#eeedf7;padding:8px 10px;margin:0 0 10px;border-radius:8px}
 #private-hint{margin:12px 0;line-height:1.5}
 #private-view{overflow:auto;max-height:51dvh;border-radius:8px;background:var(--fog);border:1px solid var(--line)}
 #private-screen:not([hidden]){display:block;width:100%;cursor:crosshair}
@@ -167,3 +207,22 @@ nav select{min-width:0;flex:1;text-overflow:ellipsis}
 #private-panel .btn{min-height:40px;font-size:14px;padding-inline:12px}
 #private-cancel{margin-right:auto}
 #private-controls .btn{flex:auto}
+#connections,#private-blocked{background:none;border:0;color:var(--pressed);padding:8px 0;font-size:14px;font-weight:600;cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:3px}
+#private-blocked{padding:0 0 12px}
+#resource-panel{width:min(94vw,520px);max-height:94dvh;overflow:auto;color:#24212d}
+#resource-panel p,#resource-hint{margin:10px 0 16px;line-height:1.5}
+#resource-site{font-weight:600;overflow-wrap:anywhere;color:#413857}
+#resource-list label{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:12px 0;font-size:14px;cursor:pointer}
+#resource-list input{flex:none}
+#resource-list span{overflow-wrap:anywhere}
+#resource-list small{margin-top:3px}
+#resource-add{padding:14px 0 0;border-top:1px solid var(--line)}
+#resource-add label{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
+#resource-origin{flex:1;min-width:120px;height:42px;width:0;border:1px solid #c6c4cb;border-radius:8px;padding:0 10px;font:16px var(--body,sans-serif)}
+#resource-error{color:var(--pressed)}
+#resource-panel .btn{min-height:42px;font-size:14px;padding-inline:14px}
+#resource-cancel{margin-right:auto}
+#connection-links{display:flex;align-items:center;gap:0 14px;flex-wrap:wrap}
+#connection-links a,#resource-panel a{font-size:14px;color:var(--pressed);text-decoration:underline;text-underline-offset:3px}
+#resource-panel a{display:inline-block;margin:0 0 20px}
+#connections:hover,#private-blocked:hover,#connection-links a:hover,#resource-panel a:hover{color:var(--ink)}

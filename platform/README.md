@@ -2,7 +2,7 @@
 
 Studio will run in a browser. Someone using the managed service on a phone should be able to create a walkthrough, start a recording, leave and come back to the result with no desktop setup. The local preview can send Forma and approved Studio projects to a paired CLI. Independent CLI use stays available.
 
-**Cloud recording is still in development.** The local Cloud runner can [record live public sites](#live-public-recording) in a fresh browser, with optional private sign-in on the same origin. Use the paired CLI for internal sites and flows that need a trusted desktop or external sign-in provider. Hosted launch requires [live signed-in and signed-out recording](../docs/PLATFORM.md#cloud-recording-launch-requirements) directly from Studio.
+**Cloud recording is still in development.** The local Cloud runner can [record live public sites](#live-public-recording) in a fresh browser, with private same-site sign-in and an optional [Microsoft preview](#microsoft-work-or-school-preview). Use the paired CLI for internal sites or flows that need a trusted desktop. Hosted launch requires [live signed-in and signed-out recording](../docs/PLATFORM.md#cloud-recording-launch-requirements) directly from Studio.
 
 ## Try the local preview
 
@@ -62,6 +62,16 @@ The library belongs to one workspace. Each change checks a version to prevent co
 
 The preview supports up to 24 clips including cards, one hour of video and a 1 GiB output file. It uses the selected project brand or the built-in template and the recordings' audio. Device-only takes stay on the paired computer. Use standalone Studio for local media imports, additional audio tracks, named cuts, backups and sharing.
 
+### Download a masked copy
+
+In **Review in Studio**, open **Privacy masks** on a recording or an assembled export. Drag over a private detail, then adjust its first and last frames. Both endpoints are included. The editor keeps these settings in the current tab only. Choose **Create masked copy**, watch the result, then **Save masked MP4**. The new file has opaque masks and no audio. Watch for details that move during zooms or appear in burned-in captions.
+
+The original video, report and assembly stay unchanged. **Save original** still downloads the unmasked file. A mask does not follow a source into an assembly. Apply masks to the final export before sharing it. The platform never saves a second workspace video for this operation.
+
+The workspace owner sends a video ID and checksum to `/v1/assembly/mask-info`, then includes the validated plan in `/v1/assembly/mask`. Both require the active workspace and project. The worker checks the original hash, frame count, dimensions and orientation. It processes the first video stream with the CLI redactor, drops audio and chapters, checks the output and streams the result through the authenticated API. Keep this tab open until review and download are complete. Large files may exceed mobile memory or the five-minute worker deadline.
+
+Rebuild the Docker render image with `npm run build:render --prefix platform`. Run `node platform/check.mjs --azurite --docker-render` to check the silent output frame by frame and verify the original and workspace boundaries. Run `node web/qa/masks.mjs` for standalone Studio.
+
 ### Render workers
 
 By default the preview starts two separate render workers and replaces a worker that exits. Each handles one export, preview or metadata inspection at a time. Studio shows **Waiting for renderer** until a worker picks up an export. A queued export survives an API restart and uses the timeline and brand saved at submission. If a worker stops during an export, the lease expires after 15 seconds. The job becomes **Interrupted**. Reopen **Assemble** and choose **Create video** for a new attempt. The saved timeline and original recordings remain available.
@@ -108,26 +118,93 @@ node platform/dev.mjs --docker-render --docker-record --live-public
 2. Review the actions in Studio, then choose **Done**. Keep credentials and private links out of drafts. Live clicks and form submissions can change real data.
 3. Select **Cloud runner** and check the site, revision and any extra destinations. For a signed-out take, choose **Record live site**. Once recording starts, close the tab and reopen the project to review or download the private video. The report includes the destination policy hash, successful document and API response counts and the number of subresource requests blocked by the page guard.
 
-The pilot supports up to 10 scenes and 100 compiled steps with voice off. Each job starts with a clean browser and has two minutes for recording and rendering. Popups, downloads and leaving the starting origin stop the job. Background requests to other origins are denied unless configured below. A page may render incompletely when a dependency is blocked.
+The pilot supports up to 10 scenes and 100 compiled steps with voice off. Each job starts with a clean browser and has two minutes for recording and rendering. During capture, popups, downloads and leaving the starting origin stop the job. Background requests to other origins are denied unless configured below. A page may render incompletely when a dependency is blocked.
+
+#### Project site connections
+
+The public [site connections guide](../web/public/site-connections.html) is available at [the local website](http://127.0.0.1:4174/site-connections) and [the workspace](http://127.0.0.1:4175/site-connections). Serve `/site-connections`, `/site-connections.css` and `/site-connections.mjs` on both hosts with the shared fonts, logo, favicon and `base.css`.
+
+For the local preview, apply migrations through [013](migrations/013_recording_trash.sql) and rebuild the recorder. The preview runs migrations on startup. Enable the same options on the API and managed supervisor. Microsoft sign-in is independent and optional.
+
+```sh
+npm run build:record --prefix platform
+node platform/dev.mjs --docker-render --docker-record --live-public --project-resources --live-microsoft
+```
+
+Project connections default to off. With `--project-resources` and `--live-public`, a workspace owner can open **Manage site connections** on an eligible custom project. **Check site** starts a private session with capture off. **Stop and review blocked sites** cancels the take and presents up to 15 distinct eligible addresses with request types. Suggestions are unchecked. Only origins and request categories travel in the encrypted preview. No request paths, parameters or headers are included in the suggestions. A check uses a real cloud browser and can change the target app.
+
+The workspace reports `manageResources` and `live.origins`. Owners save the complete list of up to 15 additional public HTTPS origins via `POST /v1/projects/resources` with `{site, version, origins}` and the current project and workspace headers. Saving increments the project version. The list stays with that project across page changes on the same origin. Changing the starting origin clears it. Drafts, copies and imports carry no approvals.
+
+The supervisor reads the list via `POST /v1/runner/{id}/resources` using the active preparing lease and checks the policy hash before starting a browser. An outdated queued request fails closed. An active browser retains its original policy. Approval covers requests to an entire origin, including writes, but does not authorize navigating there. Operator settings for the starting site take precedence, even with an empty list. Disabling the flag ignores saved permissions without deleting them.
+
+During a take, the recorder starts a fresh list of blocked resources after private approval. For signed-out takes the list includes initial page loads. **Recent recordings** offers **Review blocked sites** on completed or failed takes when eligible requests were blocked. Saving only changes future permissions. No steps are replayed. See the [user guide](http://127.0.0.1:4174/site-connections#after).
+
+The managed supervisor submits at most one list over `POST /v1/runner/{id}/suggestions` using the active lease. By default the API holds up to 256 lists in process memory for up to 30 minutes each. It returns only a count in the workspace response. The author must still be an owner of the same workspace with the same project, revision and policy to read the addresses via `POST /v1/jobs/{id}/suggestions`. No list goes into PostgreSQL, object storage or the report. Project edits, permission changes, expiry, eviction and API restarts can clear suggestions. Do not log request bodies. Use the [shared session cache](#shared-session-cache) for multi-instance reviews. No new migration or flag is required beyond the setup above. Rebuild the recorder image when updating the supervisor.
+
+Run `npm run test:connections --prefix platform` with the local infrastructure running. It uses HTTPBin and the Google Fonts stylesheet in a disposable project. The phone-sized test covers a reopened take, private preview isolation, stale approvals, playback, download, manual entry, removal and a deliberately failed assertion. The local unit suite separately tests API and image requests with independent permissions.
 
 #### Private sign-in
 
-1. Set the project URL to the protected page where the video should begin. Use a trusted site and a disposable demo account. Review the script and the allowed destinations before starting.
-2. Select **Sign in before recording** and **Open private browser**. Sign in within three minutes. Tap a field in the preview, type in the masked box and choose **Send text**. Use **Tab** or **Enter** to advance. The site receives the text just as it would in a normal browser. Keep this tab open and active.
-3. Choose **Check start page**. The same browser reloads the exact starting URL. A redirect or a detected password, username or one-time-code field keeps capture off. Inspect the preview for sensitive data. Choose **Back** to keep working or **Cancel** to discard the session.
+1. Set the project URL to the exact protected page where the video should begin. Start the first scene with an `assert` step for something unique to that screen, such as the catalog heading. Use a trusted site and a disposable demo account. Review the script and the allowed destinations before starting.
+2. Select **Sign in before recording** and **Open private browser**. Sign in within three minutes. If the protected address returns an error or has no login link, choose **Open site home**. This opens the root of the same site and keeps the project URL unchanged. Tap a field in the preview, type in the masked box and choose **Send text**. Use **Tab** or **Enter** to advance. The site receives the text just as it would in a normal browser. Keep this tab open and active.
+3. Choose **Check start page**. If the URL already matches and the first step is `assert`, the recorder checks that target in place. Otherwise it loads the starting URL in the same browser. An error response, a different URL, a missing assertion target or a detected sign-in field keeps capture off. Inspect the preview for sensitive data. Choose **Back** to keep working or **Cancel** to discard the session.
 4. Choose **Start recording** only when the page is safe to share. The recorder rechecks the document before capture. Once recording starts you may close the tab. The workspace receives the video and report. The `live.privateStart` flag records an approved handoff. It does not prove authentication or redact anything displayed during recording.
 
-This preview supports same-origin sign-in forms. External identity providers, popups and reusable cloud profiles remain unsupported. Closing or reloading the tab loses the session key. A 20-second gap in polling during the preview stops the handoff. Sign-in cannot be resumed from another tab.
+The default sign-in method keeps navigation on the original site. Every take starts with a fresh profile. Closing or reloading the tab loses the session key. A 20-second gap in polling during the preview stops the handoff. Sign-in cannot be resumed from another tab.
 
-The [tab](private-panel.mjs) and [recorder](private-start.mjs) use per-take [Web Crypto keys](private-channel.mjs). The API persists the tab’s public key and relays encrypted screen and input packets in process memory. The recorder handles the plaintext in its disposable browser. The API, served code, browser and worker remain trusted. Require HTTPS outside loopback, disable request body logging, and route both sides to the same API process. Restarting that process loses the handoff.
+The [tab](private-panel.mjs) and [recorder](private-start.mjs) use per-take [Web Crypto keys](private-channel.mjs). The API persists the tab’s public key and relays encrypted screen and input packets. The recorder handles the plaintext in its disposable browser. The API, served code, browser and worker remain trusted. Require HTTPS outside loopback and disable request body logging. By default both sides must reach the same API process. Use the [shared session cache](#shared-session-cache) when author requests can reach different instances.
 
-Run `npm run test:private --prefix platform` with Chrome and FFmpeg for an intercepted same-origin login using an ephemeral password and an HttpOnly cookie. It checks the recorded frames, logs and output files. Run `npm run test:live:private --prefix platform` for a phone-sized preview, approval, playback, download, cancellation and redirect checks against HTTPBin in Docker. That test sends no credentials to HTTPBin.
+Run `npm run test:private --prefix platform` with Chrome and FFmpeg for intercepted same-site, client-side route, redirect and popup logins using an ephemeral password and an HttpOnly cookie. It checks the recorded frames, logs and output files. Run `npm run test:live:private --prefix platform` for a phone-sized preview, approval, playback, download, cancellation and redirect checks against HTTPBin in Docker. That test sends no credentials to HTTPBin.
+
+#### Shared session cache
+
+Single-instance development works without Redis. For a local multi-instance check, install the platform dependencies, start PostgreSQL and Azurite and build the recorder image. Run these commands from the repository root.
+
+```sh
+npm run cache:up --prefix platform
+npm run test:cache --prefix platform
+npm run test:live:shared --prefix platform
+node platform/dev.mjs --docker-render --docker-record --live-public --project-resources --local-cache
+```
+
+The optional Compose profile runs Redis on loopback port 56379 with persistence disabled, a 128 MiB memory cap and no eviction. The bootstrap creates a private seed under `platform/.local/` and a hashed Redis ACL. Stop it with `npm run cache:stop --prefix platform`. Tests use the local cache only. The live test starts a second API after a recording, signs into the same workspace there, retrieves the first API’s list and alternates encrypted preview requests between the servers. It uses HTTPBin and its public stylesheet.
+
+For hosted deployment, omit `--local-cache`. Configure both secrets on every API instance. Leave both unset for process memory.
+
+- `ITSADEMO_CACHE_URL` must be a TLS Redis URL such as `rediss://USER:PASSWORD@HOST:PORT`. Percent-encode credentials. Use a dedicated private endpoint with certificate verification, no persistence or payload logging and enough memory for peak previews. Use a single endpoint that routes keys server-side. The client does not follow Redis Cluster redirects.
+- `ITSADEMO_CACHE_KEY` must be a separate random 32-byte secret encoded as 64 hexadecimal characters. Share it only among API replicas of the same environment. Rotation makes existing entries inaccessible. Keep Better Auth’s signing secret, the public origin, database, private media store and recording policy consistent across instances.
+
+The cache needs the commands in [the local ACL](local-keys.mjs), including single-key Lua scripts and batched reads. The [preview relay](shared-control.mjs) holds a public key, counters, the latest encrypted frame and up to four encrypted input packets. Each update consumes pending inputs once. The slot expires after at most 190 seconds. A 20-second author polling gap stops the handoff. Approval and cancellation request immediate deletion. A lost cache stops private sign-in. Do not automatically retry recorded actions.
+
+Blocked-site lists use authenticated encryption bound to the job ID, a 30-minute expiry and the current project version. Saving the project or changing permissions invalidates older entries across replicas. A cache outage hides optional lists without blocking the workspace. A configured but unavailable cache stops startup. Never fall back to process memory on one replica.
+
+Only the preview and site lists are shared. The managed supervisor still calls its own API with that process’s runner credential. A cache cannot transfer a live browser between hosts or restore a closed tab. Test hosted routing, capacity, authentication and container isolation in staging. The cache itself needs no extra SQL migration.
+
+#### Live sign-in example
+
+Import [Find a product by price](examples/live-store.json) as a Studio project. Choose **Cloud runner**, **Sign in before recording**, then **Open private browser**. Use the standard sample account displayed on the [Sauce Labs training store](https://www.saucedemo.com/) in the private preview. Once Products appears, check the start page and approve the first screen. The walkthrough sorts by price, opens the bike light and returns to the catalog. It leaves the cart alone.
+
+`npm run test:live:store --prefix platform` exercises this project using a phone-sized touch viewport, local Docker and the public store. It reads the sample values from the training page at runtime. The test closes the author tab after capture starts, checks playback and the downloaded checksum, compares each frame against the empty login form and abandons a second private session. The visual comparison catches a matching login screen. It cannot detect arbitrary personal data. Review the video before sharing it.
+
+#### Microsoft work or school preview
+
+Start `node platform/dev.mjs --docker-render --docker-record --live-public --live-microsoft` after building the recorder. The Microsoft flag is separate from public recording and defaults to off.
+
+1. Choose **Sign in before recording** and **Microsoft work or school**. Open the private browser and choose Microsoft in the target app. It can redirect in the same tab or open one sign-in window.
+2. Verify the current address above the preview. Text entry in this mode is limited to `https://login.microsoftonline.com`. Enter one field at a time. Pending text is discarded when the displayed document changes.
+3. Complete sign-in yourself. Wait for the app to return. If a popup stays open after the app confirms success, choose **Close sign-in window**. Check the starting page and review it before recording.
+
+The [policy](live-sites.mjs) pins the app and temporary Microsoft hosts to a separate policy ID. Only the sign-in host can open as an external page. The four CDN hosts only serve resources. If an app already lists any of these hosts in its permanent policy, the Microsoft option is unavailable. The [supervisor](live-network.mjs) closes temporary connections and denies new ones before capture. Apps needing further Microsoft access during recording, federated domains, personal Microsoft accounts and detached popups may fail. Use a test tenant. A real tenant sign-in still needs verification.
+
+`npm run test:microsoft --prefix platform` fetches [public discovery metadata](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc) and verifies the cutoff. It never signs in. The interactive tests use a synthetic provider and check that sign-in pages stay out of the video.
+
+For Google, use a [paired computer and dedicated Chrome profile](#record-a-custom-studio-project). [Google’s OAuth policy](https://developers.google.com/identity/protocols/oauth2/policies) restricts authorization in developer-controlled embedded browsers. This limitation concerns sign-in to a recorded app. ItsaDemo account authentication is separate.
 
 #### Runner configuration for deployment
 
-The API and trusted recorder supervisor must use the same destination policy. Live access defaults to off. Use `--docker-record` and a freshly built image. Apply migrations through [010](migrations/010_private_control.sql) and rebuild `itsademo-record:sandbox-v2` before switching workers. Avoid mixed versions. A live job pins its exact script revision and origin policy and fails if either no longer matches.
+The API and trusted recorder supervisor must use the same destination policy. Live access defaults to off. Use `--docker-record` and a freshly built image. Apply migrations through [013](migrations/013_recording_trash.sql) and rebuild `itsademo-record:sandbox-v3` before switching workers. Avoid mixed versions. A live job pins its exact script revision and origin policy and fails if either no longer matches.
 
-`ITSADEMO_LIVE_SITES` is a JSON map of exact starting origins to their required asset and API origins. Without `--live-public`, only the listed starting origins are eligible. With that flag, other eligible sites can contact their own starting origin only. A configured offline copy takes precedence for its matching revision. Example for PowerShell with an explicit allowlist only
+`ITSADEMO_LIVE_SITES` is a JSON map of exact starting origins to their required asset and API origins. Without `--live-public`, only the listed starting origins are eligible. With that flag, other eligible sites can contact their own starting origin plus any enabled [project site connections](#project-site-connections). A configured offline copy takes precedence for its matching revision. Example for PowerShell with an explicit allowlist only
 
 ```powershell
 $env:ITSADEMO_LIVE_SITES = '{"https://httpbin.org":[],"https://app.example":["https://api.example","https://cdn.example"]}'
@@ -136,11 +213,11 @@ npm run dev:docker --prefix platform
 
 The Chromium container keeps `--network=none` and uses a [loopback proxy](live-proxy.mjs). The [host relay](live-network.mjs) accepts an index into the approved list and connects to port 443 only. It checks every returned IPv4 address against the special-range exclusions, then pins one address for that origin for the take. Chromium handles TLS, site cookies and certificate verification. The relay limits each take to 32 concurrent connections, 256 total and 96 MiB of framed traffic per direction. The supervisor retains workspace tokens, job leases and storage access.
 
-Keep this preview behind local development access. Before enabling public traffic in a hosted environment, use a separate egress boundary that denies private, infrastructure and deployment-specific addresses, enforce workspace quotas and verify tenant isolation. The supervisor needs a supported isolated container runtime. Never mount the engine socket in a recording container. The [network tests](live.test.mjs) use synthetic addresses. `npm run test:live --prefix platform` is an explicit external test using HTTPBin's public demo API, including closed-tab recovery, cancellation and redirect denial.
+Keep this preview behind local development access. Before enabling public traffic in a hosted environment, use a separate egress boundary that denies private, infrastructure and deployment-specific addresses, configure [account limits](#account-cloud-starts) alongside the [workspace queue limits](#cloud-recording-capacity) and verify tenant isolation. The supervisor needs a supported isolated container runtime. Never mount the engine socket in a recording container. The [network tests](live.test.mjs) use synthetic addresses. `npm run test:live --prefix platform` is an explicit external test using HTTPBin's public demo API, including closed-tab recovery, cancellation and redirect denial.
 
 ### Offline Forma recordings
 
-`npm run dev:docker --prefix platform` enables both `--docker-record` and `--docker-render`. To isolate just the browser, run `npm run build:record --prefix platform` followed by `npm run dev --prefix platform -- --docker-record`. Rebuild the [recorder image](Record.Dockerfile) and restart the preview when the sample or recorder changes. The API resolves `itsademo-record:sandbox-v2` to an image ID at startup. If Docker recording fails, the job stops without opening a host browser.
+`npm run dev:docker --prefix platform` enables both `--docker-record` and `--docker-render`. To isolate just the browser, run `npm run build:record --prefix platform` followed by `npm run dev --prefix platform -- --docker-record`. Rebuild the [recorder image](Record.Dockerfile) and restart the preview when the sample or recorder changes. The API resolves `itsademo-record:sandbox-v3` to an image ID at startup. If Docker recording fails, the job stops without opening a host browser.
 
 Choose **Cloud runner** on the Forma sample. The host validates the claim and sends only the original port, title, example, presentation options, revision hash and any verified kit to a fresh [recorder](record.mjs). It reconstructs the script and checks the revision before launching Chromium. The page and two Inter fonts load from the container's own loopback interface. Matching the port keeps the script hash identical across the editor, browser and final report. The recording has a two-minute limit. Cancellation removes the container. Inspect leftovers after a crash with `docker ps -a --filter label=app.itsademo.role=record`.
 
@@ -240,7 +317,24 @@ The API assigns one upload ID per job and keeps the object names private. The ru
 
 The API assembles the accepted blocks, reads them back, verifies the complete movie and report against their SHA-256 hashes and checks the lease before publishing both files together. Startup and minute-by-minute cleanup retry removal of unpublished files after the lease ends. Completed videos support authenticated [HTTP byte ranges](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Range_requests). Seeking verifies only the blocks that overlap the request. Older videos without a block index keep their original whole-file verification.
 
-Completed recordings remain until separately removed. Back up the media directory or container together with the PostgreSQL database. Removing the database alone leaves files behind. Changing backends does not move existing files. Restore the original storage settings to access recordings from that backend. Never point a shared development setup at production media.
+Back up the media directory or container together with the PostgreSQL database. Removing the database alone leaves files behind. Changing backends does not move existing files. Restore the original storage settings to access recordings from that backend. Never point a shared development setup at production media.
+
+### Storage and trash
+
+Apply [migration 013](migrations/013_recording_trash.sql) before switching all API instances to this version. The preview applies it on startup. Workspace owners open **Storage & trash** beside **Recent recordings**. The [author guide](../web/public/recording-storage.html) is served at `/recording-storage` by both sites.
+
+- Videos stay available until an owner moves them to Trash. The video and report leave the dashboard and assembly library together. New playback and report requests fail immediately. Earlier downloads or already buffered data cannot be recalled.
+- The default recovery window is 30 days. Owners can choose 7, 30 or 90 days for future removals. Deadlines belong to individual items. The API checks the deadline again on restore. **Delete forever** ends recovery early.
+- Original recordings are protected by saved cuts, waiting and running exports, completed exports and exports in Trash. The final save, export submission and trash operations lock the same project. Unsaved browser edits do not protect recordings.
+- The API detaches expired files on startup and every minute. Permanent deletion attempts removal immediately. Unavailable storage or partial failure leaves a cleanup record for another attempt. Job history, request IDs, cloud start accounting and saved drafts remain. Review the storage provider’s separate backup, version and deletion settings before promising a physical erasure date.
+
+Set `ITSADEMO_WORKSPACE_MEDIA_BYTES` consistently across the API tier to a positive whole number of bytes to cap video and report storage per workspace. Leave it unset to disable this cap. New workspace uploads reserve both file sizes in PostgreSQL before sending any blocks. Concurrent uploads cannot spend the same remaining space. Trash, in-progress uploads and files awaiting cleanup still count. Brand kits, device-only saves, temporary processing files and provider backups are outside this figure.
+
+When storage is full the API rejects new workspace recordings and exports. The final size is known only after recording. An oversized result fails without publication and shows a storage warning. Check external actions before making another take. Existing downloads, recovery and file removal still work.
+
+All `/v1/storage/` actions use authenticated POSTs with the current workspace and project headers. `list` accepts `trash` and a `before` cursor, returns up to 20 workspace items, totals, the recovery period and a `next` cursor. `trash`, `restore` and `delete` require the item's `project`, `id` and `version`. Moving to Trash also requires the current `days`. `policy` takes `previous` and `days`. Reload on a conflict. The API never accepts an object path.
+
+Run `node platform/check.mjs --azurite` to check preview, source protection, restore, permanent deletion and removal of both objects in a disposable container. The platform tests cover expired restores, partial cleanup failures and simultaneous upload reservations.
 
 ### Test with Azurite
 
@@ -265,7 +359,7 @@ The API owns the job lifecycle. The browser can disappear at any time after subm
 
 ### Runner protocol version 2
 
-Better Auth handles sign-up, sign-in, verification, recovery and sign-out under `/api/auth/`. The only GET callback is `/api/auth/callback/google` when configured. Browser calls to `/v1/` other than media playback and downloads use POST, the session cookie and `X-Itsademo: preview`. The first `/v1/workspace` request can omit the workspace and project. Subsequent scoped calls send `X-Workspace` and `X-Project`. The server checks the user's membership and the selected project's owner workspace on each request. The managed process receives a runner credential through process IPC and gets its workspace from the claimed job. A CLI uses its own device token and checks the workspace and device ID on every claim. Runner credentials and leases never appear in browser responses.
+Better Auth handles sign-up, sign-in, verification, recovery and sign-out under `/api/auth/`. The only GET callback is `/api/auth/callback/google` when configured. Browser calls to `/v1/` other than media playback and downloads use POST, the session cookie and `X-Itsademo: preview`. The first `/v1/workspace` request can omit the workspace and project. Subsequent scoped calls send `X-Workspace` and `X-Project`. The server checks the user's membership and the selected project's owner workspace on each request. Local workers receive a runner credential through process IPC. External recording workers use a separate environment credential. Each worker gets its workspace from the claimed job. A CLI uses its own device token and checks the workspace and device ID on every claim. Runner credentials and leases never appear in browser responses.
 
 | API path | Meaning |
 | --- | --- |
@@ -291,6 +385,7 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/devices/review`, `decide` or `revoke` | Workspace owner looks up a code, approves or declines a request, or removes a device |
 | `/v1/pair/start`, `poll` or `activate` | CLI starts a request, checks for approval and binds a token digest with the one-time polling secret |
 | `/v1/pair/status` or `unpair` | CLI checks or revokes its own grant with the device token |
+| `GET /v1/runner/backlog` | Authorized external scheduler only. Returns ${"backlog":0}` when no live workspace can start |
 | `/v1/runner/claim` | Atomically acquire one matching queued job or receive JSON null |
 | `/v1/runner/{id}/progress` | Renew the lease with a state and optional zero-based scene number |
 | `/v1/runner/{id}/begin` | Send `{report}` to start or resume. Returns the upload `id`, `blockSize` and zero-based `next` block index |
@@ -308,7 +403,7 @@ queued → awaiting → preparing → recording → rendering → uploading → 
 queued → cancelled
 active → cancelling → cancelled
 active → failed
-active or cancelling → interrupted on lease expiry
+active or cancelling → interrupted on recording worker exit or lease expiry
 ```
 
 A fast job can skip progress notifications. State and scene numbers never move backward. A cancellation during upload prevents publication of either file. If a cancellation is never acknowledged, the result becomes interrupted. The 15-second lease expires on the next queue operation. A missing heartbeat cannot trigger another recording. Inspect any side effects before deliberately starting a new take.
@@ -316,6 +411,62 @@ A fast job can skip progress notifications. State and scene numbers never move b
 The author, workspace and request UUID identify a single submission. Retrying those values returns the same job. Reusing the request for a different destination or revision fails. Claiming a job pins an exact runner until completion or interruption. New requests require an online device. Already queued jobs wait if that device goes offline. Neither runner class falls back to the other.
 
 The API checks report shape, expected script and step identities, successful steps, MP4 signature, file size, duration metadata and SHA-256. It checks the lease again at commit. These checks detect mismatched files. They do not establish that an untrusted runner recorded a genuine business outcome.
+
+### External recording workers
+
+In hosted mode `serve.mjs` starts no browsers. With `ITSADEMO_RUNNER_TOKEN` configured, the API accepts external live recordings of public HTTPS projects with project connections and optional same-site private sign-in. Use a separate random 32-byte credential encoded as 64 lowercase hex digits. Keep it out of the application being recorded, Studio, scripts and logs. The hosted entry point leaves Microsoft provider sign-in disabled. Forma and site copies stay on the local preview.
+
+The scheduler calls `GET /v1/runner/backlog` with `Authorization: Bearer <runner token>`. Only the count is returned. It counts distinct idle workspaces with eligible queued live work, excluding stale private previews, exports and paired devices. One workspace gets one active browser. Two database slots bound total external concurrency. Studio shows **On demand** after a successful poll and pauses new starts after 90 seconds without one. Existing work keeps its lease. Multiple API replicas need the [shared session cache](#shared-session-cache) to share that signal and private previews.
+
+On a dedicated, trusted Docker host, install the repository and platform dependencies and run `npm run build:record --prefix platform`. Supply `ITSADEMO_API_ORIGIN` (canonical HTTPS origin without a path) and `ITSADEMO_RUNNER_TOKEN` to `node platform/record-worker.mjs`. The only HTTP exception is a local test API at `127.0.0.1` with an explicit port. Each process checks the image and sandbox profile, claims once and exits if no job is available. Each subsequent request needs both the credential and that job’s unexpired lease. The worker has no database or Blob credentials. The browser runs without a network interface to the outside and uses the supervisor’s restricted HTTPS relay. See the [deployment checklist](../deploy/README.md#external-recording-rollout) for the remaining Azure work.
+
+For a dedicated Docker host without an external scheduler, use `node platform/record-worker.mjs --watch` with the same settings. It checks for work every three seconds and runs up to two isolated browsers. Use only one scheduling method per pool. The host stays running when idle. Allow capacity for both containers (each limited to two CPUs and 3 GiB) plus the supervisor. Run it under a service manager that restarts on failure. A failed demand check ends polling and lets current jobs finish before exit. Stopping the process directly can interrupt active takes.
+
+With the local test services, Chrome and recorder image ready, run these checks from the repository root. They call public training sites and use disposable accounts.
+
+```sh
+npm run test:external --prefix platform
+node platform/live-check.mjs --external --capacity
+node platform/live-check.mjs --external --watch --capacity
+# Also requires the local cache and Azurite
+node platform/live-check.mjs --external --shared --azurite
+```
+
+### Cloud recording capacity
+
+The local preview defaults to one browser. Set `ITSADEMO_RECORD_WORKERS=2` in the platform environment before starting with `--docker-record` to let two workspaces record in parallel. Valid values are 1 through 4. Only Docker mode supports multiple browsers. Allow enough CPU, RAM and temporary storage for all slots and any separate render workers on one host.
+
+Use the same count, site policies, images and storage on every API host sharing PostgreSQL. Each starts a supervisor per slot. Identical slot names share one database lease, so adding API replicas does not multiply the configured browser limit. For private starts across hosts configure the [shared session cache](#shared-session-cache). Restart all instances on this version before enabling extra slots.
+
+The [queue](jobs.mjs) picks the oldest eligible take. A workspace can have one active cloud recording and up to five total active and waiting takes across projects. Private previews, uploads and takes still stopping count as active. Device recordings and assembly exports have separate queues. A full workspace returns HTTP 429 for a new request. Retrying an accepted request with the same details and request ID returns its original job. `/v1/workspace` returns `recordingQueue` with `running`, `waiting` and `limit` for the selected workspace. `nextProject` links to the project with the oldest waiting take and is null if none is waiting.
+
+While a private preview waits, the author’s tab polls once per second. PostgreSQL saves a check-in at most every five seconds. After 30 seconds without a saved check-in, the next queue operation cancels the waiting preview. The three-minute sign-in timer starts on the worker. Signed-out requests and recordings already underway can continue after the tab closes.
+
+Run `npm run test:live:capacity --prefix platform` with local PostgreSQL and the recorder image. The test uses HTTPBin, two temporary accounts and three phone-sized previews. It checks concurrent browsers, workspace isolation, full-queue messaging, cancellation and the next waiting preview. Verify sustained load, host cleanup, storage budgets and signup abuse controls separately before public launch.
+
+### Account cloud starts
+
+Set `ITSADEMO_CLOUD_STARTS_24H` on every API instance to limit how often one signed-in person can start a cloud browser across all their workspaces. For example, use `ITSADEMO_CLOUD_STARTS_24H=20` for a staging test. This is a rolling 24-hour window. The setting accepts whole numbers from 1 through 999999. Leave it unset for unrestricted development. The separate workspace queue and worker limits still apply.
+
+Start tracking uses [migration 012](migrations/012_cloud_starts.sql). The preview applies it automatically. Use the same setting and version on every server and keep their clocks synchronized. PostgreSQL records the start time at worker claim even when the limit is off. Older takes with no recorded start time are excluded. Lowering a limit leaves accepted work in place and can delay the next available start.
+
+- A waiting request reserves one start. Cancelling before a worker claims it returns that reservation. An abandoned private request releases it when it expires.
+- Once a worker claims a take, it counts for 24 hours, including setup failures, private previews, site checks, interruptions and cancellations. Continuing from sign-in into recording uses the same start. A repeated submission with the original request ID and details returns the original job.
+- Paired devices and assembly exports never use cloud starts. Storage size, rendering time, multiple signups and request rates need separate controls.
+
+`/v1/workspace` returns `cloudUsage` for the signed-in account only. It is null when disabled. Otherwise it contains `limit`, `started`, `reserved`, `available` and `availableAt`. The last field gives the next opening in Unix milliseconds when exhausted, or null if a start is already available or all places are reserved. While full, `waiting` can link to the author's oldest waiting project in a workspace they still belong to. A new submission over the limit returns HTTP 429. Refresh the workspace before starting another take.
+
+Run `npm run test:live:capacity --prefix platform` to verify the mobile shortcut from an empty workspace to a waiting project. Run `node platform/check.mjs` to check a one-start limit through sign-out, playback, paired recording and export. The [public site guide](../web/public/site-connections.html) explains starts in plain language.
+
+### Recording worker recovery
+
+If the local recording process exits, its [supervisor](recording-supervisor.mjs) retires the credential, interrupts only the matching workspace, job, worker and lease, and clears its private preview and temporary connection list. In Docker mode each process gets a fresh scratch directory and a unique `app.itsademo.worker` label. The supervisor attempts cleanup for that process only. Replacement starts after one second, with exponential backoff up to 30 seconds for repeated short-lived failures. An intentional shutdown stops replacement.
+
+The next worker can run queued work. It never reopens an interrupted take or restores a private session. The dashboard shows the last reported scene if known. Only the matching script revision supplies a scene name. The author can inspect the current draft in Studio before deciding whether to record again. Check for real actions that may have completed, even if the last scene was never reported.
+
+If the entire API or host goes down, another queue operation marks the take interrupted after the 15-second lease expires. The local supervisor cannot clean up an unavailable host. Inspect orphaned containers and scratch storage there, and configure host-level cleanup before deploying.
+
+Run `npm run test:live:recovery --prefix platform` with the recording image and local PostgreSQL ready. The phone-sized HTTPBin test stops its own disposable worker in private preview and again during capture. It verifies credential rotation, container and scratch cleanup, no partial downloads, the Studio link, and playback and checksum of a new explicitly requested take. With the optional Redis service running, use `node platform/live-check.mjs --recovery --local-cache` to verify deletion of the shared preview on interruption.
 
 ## Checks
 

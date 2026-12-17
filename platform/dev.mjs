@@ -1,12 +1,12 @@
 import { createServer } from 'node:http'
-import { randomBytes } from 'node:crypto'
+import { randomBytes,timingSafeEqual } from 'node:crypto'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir,mkdtemp,writeFile,readFile,rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadScenario } from '../src/scenario.js'
-import { queue,fixtureRevision,requireThat,blockSize } from './jobs.mjs'
+import { queue,fixtureRevision,requireThat,blockSize,cloudStartLimit,storageLimit,sha } from './jobs.mjs'
 import { sendVideo } from './video.mjs'
 import { accounts } from './auth.mjs'
 import { providers } from './mail.mjs'
@@ -16,24 +16,32 @@ import { devices } from './devices.mjs'
 import { recordingOptions } from './custom.mjs'
 import { assemblyService } from './assembly-service.mjs'
 import { mediaStore } from './media.mjs'
+import { recordingStorage } from './recording-storage.mjs'
 import { brandService } from './brands.mjs'
 import { prepare } from '../web/local-takes.mjs'
 import { renderImage,recordImage } from './docker-render.mjs'
 import { eligible,verifyCopy } from './site-copy.mjs'
-import { sitePolicies,livePolicy } from './live-sites.mjs'
+import { sitePolicies,livePolicy,jobPolicy,microsoftPolicy,projectPolicies } from './live-sites.mjs'
 import { controlRelay } from './control-relay.mjs'
+import { connectionHints } from './connection-hints.mjs'
+import { cacheConfig,openCache } from './session-cache.mjs'
+import { recordingSlots,recordingPool } from './recording-supervisor.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
+  ['/site-connections','../web/public/site-connections.html'],
+  ['/recording-storage','../web/public/recording-storage.html'],
+  ['/connections.mjs','connections.mjs'],
+  ['/storage-panel.mjs','storage-panel.mjs'],
   ['/private-channel.mjs','private-channel.mjs'],['/private-panel.mjs','private-panel.mjs'],
   ['/','index.html'],['/app.mjs','app.mjs'],['/access.mjs','access.mjs'],['/style.css','style.css'],
   ['/logo.png','../images/logo-full.png'],['/favicon.png','../images/favicon-128.png'],
   ['/studio','../web/public/studio.html'],['/studio.mjs','studio.mjs'],
   ['/record.mjs','workspace-media.mjs'],['/workspace-cuts.mjs','workspace-cuts.mjs'],
   ['/workspace-cuts.css','workspace-cuts.css'],['/mark.png','../images/logo-mark.png'],
-  ...['base.css','ui.mjs','forma.html','frame-1.png','frame-6.png','frame-11.png','showcase.mp4',
+  ...['base.css','ui.mjs','site-connections.css','site-connections.mjs','forma.html','frame-1.png','frame-6.png','frame-11.png','showcase.mp4',
     'assembly.mjs','mix-plan.mjs','captions.mjs','caption-plan.mjs','cut-plan.mjs','annotation-plan.mjs',
-    'camera-plan.mjs','mixer.mjs','annotations.mjs','camera.mjs','evidence.mjs','mask-plan.mjs','brand-kit.mjs',
+    'camera-plan.mjs','mixer.mjs','annotations.mjs','camera.mjs','evidence.mjs','masks.mjs','mask-plan.mjs','brand-kit.mjs',
     'title-card.mjs','join-preview.mjs','sequence.mjs','feedback.mjs','replacement.mjs','replacement-timing.mjs',
     'cut-preview.mjs','follow-edits.mjs','saved-cuts.mjs','cut-playback.mjs','chapter-reuse.mjs','chapter-selection.mjs',
     'model.mjs','editor.mjs','brands.mjs','studio.css','review.css','brands.css','record.css','history.css',
@@ -66,10 +74,35 @@ async function read(req,binary,bodyLimit=4096) {
   return bytes
 }
 
-// host, publicOrigin, internalHost and clientIpHeader exist for the hosted
-// deployment (serve.mjs). The defaults keep the loopback preview unchanged.
+// Short-lived production verification uses a random worker key. Only its
+// fingerprint, workspace UUID and absolute expiry go into the deployment.
+export function recordingTrial(value,now=Date.now()) {
+  if (value===undefined) return
+  const match=typeof value==='string' && /^([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}):(\d{13}):([a-f0-9]{64})$/.exec(value)
+  if (!match || Number(match[2])>now+3600000) throw Error('Invalid recording trial. Use a workspace and a deadline within one hour.')
+  return {workspace:match[1],expires:Number(match[2]),fingerprint:match[3]}
+}
+
+// Hosted settings come from serve.mjs. Keep loopback defaults for the preview.
 export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHost,clientIpHeader,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
-  dockerRender=false,dockerRecord=false,site,liveSites,publicSites=false,authOptions,storage={},database}={}) {
+  dockerRender=false,dockerRecord=false,recordWorkers=1,runnerToken,runnerTrial,site,liveSites,publicSites=false,liveMicrosoft=false,
+  projectResources=false,authOptions,storage={},database,sessionCache,launchRecorder,cloudStarts,mediaBytes}={}) {
+  const trial=recordingTrial(runnerTrial)
+  const external=runnerToken!==undefined || !!trial
+  const fingerprint=trial?.fingerprint ?? (typeof runnerToken==='string'?sha(runnerToken):null)
+  const trialActive=()=>!trial || Date.now()<trial.expires
+  if (external) {
+    if (trial && runnerToken!==undefined) throw Error('Choose a recording trial or a full pool.')
+    if ((!trial && (typeof runnerToken!=='string' || !/^[a-f0-9]{64}$/.test(runnerToken))) ||
+        (typeof renderToken==='string' && fingerprint===sha(renderToken)))
+      throw Error('Use a separate 32-byte hex recording credential.')
+    if (workers || dockerRecord || site || liveSites || !publicSites || !projectResources)
+      throw Error('External recording requires public sites and project connections without local workers or site overrides.')
+  }
+  const slots=recordingSlots(dockerRecord,recordWorkers)
+  cloudStartLimit(cloudStarts)
+  storageLimit(mediaBytes)
+  if (projectResources && !publicSites) throw Error('Project connections require public live recording.')
   if (renderToken!==undefined && !/^[a-f0-9]{64}$/.test(renderToken)) throw Error('Expected a 32-byte hex render credential.')
   if (renderToken && dockerRender) throw Error('For an external renderer, select Docker on the worker itself.')
   const image=dockerRender?await renderImage():undefined
@@ -78,15 +111,27 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     throw Error('An approved site copy requires a workspace and Docker recording.')
   const snapshot=site?verifyCopy(site.copy):null
   const policies=sitePolicies(liveSites)
-  if ((publicSites || policies.length) && (!recorder || !workers)) throw Error('Live sites require Docker recording.')
-  const agents=[{id:recorder?'managed-docker-1':'managed-1',target:'managed',previewPool:true}]
+  if (!external && (publicSites || policies.length) && (!recorder || !workers)) throw Error('Live sites require Docker recording.')
   await mkdir(folder,{recursive:true})
   const media=await mediaStore(folder,storage)
   if (!database) throw Error('A PostgreSQL database is required.')
   const db=pool(database)
   const links=devices(db)
-  const jobs=queue(db,Date.now,media)
-  const controls=controlRelay(jobs)
+  const jobs=queue(db,Date.now,media,cloudStarts,mediaBytes)
+  const files=recordingStorage(db,jobs)
+  let cache,controls,hints
+  // A scale-to-zero pool has no idle browser heartbeat. Accept new work
+  // only while its scheduler has recently asked for demand.
+  const pollWindow=90000
+  let lastPoll=0
+  async function scalerActive() {
+    if (!external) return false
+    if (Date.now()-lastPoll<pollWindow) return true
+    if (!cache) return false
+    // Cache keys are HMACs scoped to this pool. A cache outage should
+    // disable new starts without preventing review of existing videos.
+    return await cache.run(client=>client.get(cache.name('scaler',fingerprint))).catch(()=>null)==='1'
+  }
   const brands=brandService(db,media)
   const assembly=assemblyService(db,jobs,brands)
   const renderers=new Map(),renderChildren=new Set()
@@ -106,8 +151,12 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     })
     child.send({origin,token:key,image})
   }
-  const credentials=new Map(agents.map(agent=>[token(),{...agent,lastSeen:0}]))
-  const children=[]
+  let supervisor
+  async function interrupt(agent,claim) {
+    const stopped=await jobs.interrupt(agent,claim)
+    if (!stopped) return
+    await Promise.all([hints.drop(stopped.id),stopped.interactive && controls.drop(stopped.id)])
+  }
   let origin,identity,library,cleanupTimer,cleaning
   async function validate(revision,workspace) {
     const temp=await mkdtemp(join(folder,'validate-'))
@@ -167,6 +216,16 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         return await sendVideo(req,res,await jobs.movie(workspace,id),
           action==='download'?'recording-'+id.slice(0,8)+'.mp4':null)
       }
+      const auth=req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
+      const remote=external && trialActive() && !!auth && timingSafeEqual(Buffer.from(sha(auth)),Buffer.from(fingerprint))
+      if (req.method==='GET' && path==='/v1/runner/backlog') {
+        requireThat(remote && !req.headers.origin && !req.headers.cookie,403)
+        const demand=await jobs.backlog(trial?.workspace)
+        if (cache) await cache.run(client=>client.set(cache.name('scaler',fingerprint),'1',
+          {expiration:{type:'PX',value:pollWindow}}))
+        lastPoll=Date.now()
+        return reply(demand)
+      }
       const callback=req.method==='GET' && identity.settings.google && path.split('?')[0]==='/api/auth/callback/google'
       requireThat(callback || req.method==='POST',405)
       if (path.startsWith('/api/auth/')) {
@@ -181,7 +240,6 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         res.setHeader('Referrer-Policy','no-referrer')
         return await identity.handle(req,res)
       }
-      const auth=req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
       async function upload(agent,id,lease,action) {
         const body=await read(req,action==='part',256*1024+1024)
         if (action==='begin') return jobs.begin(agent,id,lease,body.report)
@@ -212,11 +270,31 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       }
       if (path.startsWith('/v1/runner/')) {
         requireThat(!req.headers.origin && !req.headers.cookie,403)
-        const agent=credentials.get(auth)??await links.authenticate(auth,path==='/v1/runner/claim' || path.endsWith('/progress'))
-        agent.lastSeen=Date.now()
+        let agent
+        if (!remote) {
+          agent=supervisor?.authenticate(auth)??await links.authenticate(auth,path==='/v1/runner/claim' || path.endsWith('/progress'))
+          agent.lastSeen=Date.now()
+        }
         if (path==='/v1/runner/claim') {
           await read(req,false)
-          const claimed=await jobs.claim(agent)
+          let claimed
+          if (remote) {
+            // Each slot is exclusive across API replicas through the database claim lock.
+            for (const id of ['managed-external-1','managed-external-2']) {
+              agent={id,target:'managed',previewPool:true,external:true,scope:trial?.workspace}
+              claimed=await jobs.claim(agent)
+              if (claimed) break
+            }
+          } else claimed=await jobs.claim(agent)
+          if (claimed && agent.previewPool && !remote) {
+            const {id,workspace,lease}=claimed
+            agent.claim={id,workspace,lease}
+            // The child can exit while PostgreSQL is committing its claim.
+            if (agent.retired) {
+              await interrupt(agent,agent.claim)
+              return reply(null)
+            }
+          }
           if (claimed) agent.workspace=claimed.workspace
           if (claimed?.draft.brand) {
             try {claimed.kit=await brands.get(claimed.workspace,claimed.draft.brand.id)}
@@ -227,14 +305,29 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
           }
           return reply(claimed)
         }
-        const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|begin|part|finish|control)$/.exec(path)
+        const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|begin|part|finish|control|resources|suggestions)$/.exec(path)
         requireThat(route,404)
-        requireThat(agent.workspace,409)
         const [,id,action]=route,lease=req.headers['x-job-lease']
+        if (remote) agent=await jobs.externalAgent(id,lease,trial?.workspace)
+        requireThat(agent.workspace,409)
+        if (action==='suggestions') {
+          requireThat(projectResources,403)
+          const {sites}=await read(req,false,16384)
+          const source=await jobs.suggestionSource(agent,id,lease)
+          requireThat(!policies.some(p=>p.origins[0]===source.site),403)
+          await hints.save(id,source,sites)
+          return reply({})
+        }
+        if (action==='resources') {
+          requireThat(projectResources,403)
+          await read(req,false)
+          return reply(await jobs.resources(agent,id,lease))
+        }
         if (action==='control') return reply(await controls.publish(agent,id,lease,await read(req,false,1024**2)))
         if (action==='progress') {
           const result=await jobs.progress(agent,id,lease,await read(req,false))
-          if (result.state!=='preparing') controls.drop(id)
+          if (result.interactive && ['failed','cancelled','cancelling'].includes(result.state))
+            await Promise.resolve(controls.drop(id)).catch(()=>{})
           return reply(result)
         }
         return reply(await upload(agent,id,lease,action))
@@ -245,13 +338,18 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       requireThat(account,401,'Sign in to continue.')
       const writing=path==='/v1/projects/create' || path==='/v1/projects/update'
       const limit=path==='/v1/projects/create'?11_010_000:path==='/v1/brands/save'?9_010_000:
-        writing || path.startsWith('/v1/assembly/')?2_010_000:path.endsWith('/control')?16384:4096
+        writing || path.startsWith('/v1/assembly/')?2_010_000:path.endsWith('/control') || path==='/v1/projects/resources'?16384:4096
       const body=await read(req,false,limit)
       const workspace=req.headers['x-workspace'],project=req.headers['x-project']
       if (path!=='/v1/workspace') requireThat(workspace && project,400,'Choose a workspace and project.')
       const scope=await library.resolve(account,workspace,project)
       const {spaces,projects,active,selected,revision}=scope
       const user={id:account.id,workspace:active.id,project:selected.id,version:selected.version}
+      if (path.startsWith('/v1/storage/')) {
+        requireThat(active.role==='owner',403)
+        const action=path.slice('/v1/storage/'.length)
+        return reply(action==='list'?await files.list(user,body):await files.change(user,action,body))
+      }
       if (path.startsWith('/v1/brands/')) {
         requireThat(active.role==='owner',403)
         if (path==='/v1/brands/library') return reply(await brands.library(user.workspace))
@@ -269,6 +367,8 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         if (path==='/v1/assembly/save') return reply(await assembly.save(user,body))
         if (path==='/v1/assembly/create') return reply(await assembly.create(user,body),202)
         if (path==='/v1/assembly/preview') return await assembly.preview(user,body,res,controller.signal)
+        if (path==='/v1/assembly/mask-info') return reply(await assembly.maskInfo(user,body,controller.signal))
+        if (path==='/v1/assembly/mask') return await assembly.mask(user,body,res,controller.signal)
         requireThat(false,404)
       }
       if (path.startsWith('/v1/devices/')) {
@@ -279,22 +379,51 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         requireThat(false,404)
       }
       if (path==='/v1/workspaces/create') return reply(await library.create(user.id,body.name),201)
-      if (writing) return reply(await library.write(scope,body,path.endsWith('/update')))
+      if (writing) {
+        const edit=path.endsWith('/update')
+        const result=await library.write(scope,body,edit)
+        if (edit) hints.changed(user.workspace,user.project)
+        return reply(result)
+      }
       if (path==='/v1/projects/open') return reply({workspace:active.name,version:selected.version,
         recordable:!!revision,custom:selected.custom,draft:scope.draft})
       if (path==='/v1/projects/version') return reply({version:selected.version})
       const copy=site?.workspace===user.workspace && eligible(site.copy,revision)?snapshot:null
-      const live=copy?null:livePolicy(policies,revision,publicSites)
-      const approved={snapshot:copy,live:live?.id}
+      const originSite=revision?.plan?.site
+      const enabled=!trial || (trialActive() && trial.workspace===user.workspace)
+      const editable=enabled && projectResources && originSite && !policies.some(p=>p.origins[0]===originSite)
+      const approvedSites=editable?projectPolicies(policies,originSite,scope.resources):policies
+      const live=copy || !enabled?null:livePolicy(approvedSites,revision,publicSites)
+      const manageResources=!!(live && editable && active.role==='owner')
+      const microsoft=liveMicrosoft?microsoftPolicy(live):null
+      const suggestions=items=>manageResources?hints.lookup(items,user,revision.id,live,microsoft):new Map()
+      if (path==='/v1/projects/resources') {
+        requireThat(manageResources,403,'Connections are managed by the runner for this site.')
+        const result=await library.saveResources(scope,body)
+        hints.changed(user.workspace,user.project)
+        return reply(result)
+      }
       if (path==='/v1/workspace') {
-        const runners=Array.from(credentials.values(),a=>({id:a.id,target:a.target,online:Date.now()-a.lastSeen<6000}))
+        const runners=[supervisor?.status()??{id:'managed-1',target:'managed',online:!!live && await scalerActive(),onDemand:external && enabled}]
         runners.push(...await links.list(user.workspace))
+        const recent=await jobs.list(user.workspace,user.project)
+        const lists=await suggestions(recent)
+        for (const job of recent) {
+          const count=lists.get(job.id)?.length
+          if (count) job.blockedSites=count
+        }
         return reply({account,spaces,projects,active,selected,revision:revision?.id??null,
-          siteCopy:copy?{sha256:copy,captured:site.copy.captured}:null,live,
+          siteCopy:copy?{sha256:copy,captured:site.copy.captured}:null,live,manageResources,
+          microsoft,
           brand:scope.draft.brand?.name,plan:revision?.plan,issue:scope.issue,scenes:scope.draft.scenes.map(s=>s.name),
-          runners,jobs:await jobs.list(user.workspace,user.project)})
+          runners,jobs:recent,recordingQueue:await jobs.recordingQueue(user.workspace),
+          cloudUsage:await jobs.cloudUsage(user.id),storageFull:await jobs.storageFull(user.workspace)})
       }
       if (path==='/v1/jobs') {
+        if (body.target==='managed' && (external || (publicOrigin && !workers)))
+          requireThat(external && live,409,'Cloud recording is unavailable for this project.')
+        const approved={snapshot:copy,live:jobPolicy(live,liveMicrosoft,body)?.id}
+        if (external && body.target==='managed') approved.available=await scalerActive()
         requireThat(revision,409,scope.issue??'Finish the draft in Studio first.')
         requireThat(Object.keys(body).every(k=>['target','device','revision','request','profile','storage','snapshot','live','controller'].includes(k)))
         requireThat(recordingOptions(revision.plan,body,approved),400,
@@ -304,14 +433,20 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         await jobs.publish(user.workspace,revision)
         return reply(await jobs.submit(user,body,revision.plan,approved),202)
       }
-      const route=/^\/v1\/jobs\/([a-f0-9-]{36})\/(status|cancel|movie|report|control)$/.exec(path)
+      const route=/^\/v1\/jobs\/([a-f0-9-]{36})\/(status|cancel|movie|report|control|suggestions)$/.exec(path)
       requireThat(route,404)
       const [,id,action]=route
       requireThat(await jobs.inProject(user.workspace,user.project,id),404,'Recording unavailable.')
+      if (action==='suggestions') {
+        const sites=(await suggestions([await jobs.get(user.workspace,id)])).get(id)
+        requireThat(sites?.length,404,'This list is no longer available. Choose Manage site connections, then Check site.')
+        return reply({sites})
+      }
       if (action==='control') return reply(await controls.poll(user,id,body))
       if (action==='cancel') {
         const cancelled=await jobs.cancel(user,id)
-        controls.drop(id)
+        if (['cancelled','cancelling'].includes(cancelled.state) && cancelled.live)
+          await Promise.allSettled([hints.drop(id),cancelled.interactive && controls.drop(id)])
         return reply(cancelled)
       }
       if (action==='status') return reply(await jobs.get(user.workspace,id))
@@ -324,7 +459,8 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
   })
   async function close() {
     closing=true
-    controls.close()
+    controls?.close()
+    hints?.close()
     clearInterval(cleanupTimer)
     await assembly.close()
     const stopping=Array.from(renderChildren,child=>{
@@ -332,13 +468,17 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       if (child.connected) child.disconnect()
       return ended
     })
-    for (const child of children) if (child.connected) child.disconnect()
+    if (supervisor) stopping.push(supervisor.close())
     await new Promise(resolve=>server.close(resolve))
     await Promise.allSettled(stopping)
     await cleaning
+    cache?.close()
     await db.end()
   }
   try {
+    if (sessionCache) cache=await openCache(sessionCache)
+    controls=controlRelay(jobs,Date.now,cache)
+    hints=connectionHints(Date.now,cache)
     await migrate(db)
     const cleanup=()=>Promise.all([jobs.cleanup(),links.clean()])
     await cleanup()
@@ -357,17 +497,8 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     library=workspaces(db,origin,brands)
     if (renderToken) renderer('render-external',renderToken)
     else for (let i=0;i<renderWorkers;i++) renderer((image?'render-docker-':'render-')+(i+1),token())
-    if (workers) for (const [key,agent] of credentials) {
-      const env=recorder?Object.fromEntries(Object.entries(process.env).filter(([name])=>
-        /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE)$/i.test(name))):{...process.env}
-      for (const key of Object.keys(env))
-        if (/^(AZURE_|ITSADEMO_RENDER_|ITSADEMO_MEDIA_|IDENTITY_|MSI_|ITSADEMO_DATABASE_|DATABASE_URL|PG)/i.test(key)) delete env[key]
-      for (const key of ['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','RESEND_API_KEY','ITSADEMO_MAIL_FROM','BETTER_AUTH_SECRET'])
-        delete env[key]
-      const child=fork(new URL('./runner.mjs',import.meta.url),[],{windowsHide:true,execArgv:[],env})
-      children.push(child)
-      child.send({origin,token:key,agent,recorder,site,policies,publicSites})
-    }
+    if (workers) supervisor=recordingPool(slots,{origin,recorder,site,policies,publicSites,
+      liveMicrosoft,projectResources},interrupt,launchRecorder)
     return {origin,close}
   } catch (error) {await close();throw error}
 }
@@ -376,9 +507,15 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
   const sitePath=process.env.ITSADEMO_SITE_COPY
   const site=sitePath?JSON.parse(await readFile(sitePath,'utf8')):undefined
   const app=await start({authOptions:providers(process.env),storage:{ITSADEMO_MEDIA_BACKEND:'azurite',...process.env},
+    sessionCache:await cacheConfig(process.env,process.argv.includes('--local-cache')),
     database:await databaseConfig(process.env),renderToken:process.env.ITSADEMO_RENDER_TOKEN,
     liveSites:JSON.parse(process.env.ITSADEMO_LIVE_SITES??'{}'),
+    recordWorkers:process.env.ITSADEMO_RECORD_WORKERS,
+    cloudStarts:process.env.ITSADEMO_CLOUD_STARTS_24H,
+    mediaBytes:process.env.ITSADEMO_WORKSPACE_MEDIA_BYTES,
     publicSites:process.argv.includes('--live-public'),
+    projectResources:process.argv.includes('--project-resources'),
+    liveMicrosoft:process.argv.includes('--live-microsoft'),
     dockerRender:process.argv.includes('--docker-render'),dockerRecord:process.argv.includes('--docker-record'),site})
   console.log('ItsaDemo! runner preview   '+app.origin)
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,app.close)

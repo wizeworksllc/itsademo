@@ -1,10 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { superviseRecorder,recordingSlots } from './recording-supervisor.mjs'
 import { join } from 'node:path'
 import { mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { queue,leaseMs,fixtureRevision,sha,blockSize } from './jobs.mjs'
+import { queue,leaseMs,fixtureRevision,sha,blockSize,cloudStartLimit } from './jobs.mjs'
 import { accept,sampleRequest,uploadRecording } from './runner.mjs'
 import { sampleFiles } from './record.mjs'
 import { forma,presentation } from './forma.mjs'
@@ -18,8 +20,11 @@ import { customRevision } from './custom.mjs'
 import { blank } from '../web/public/model.mjs'
 import { start } from './dev.mjs'
 import { assemblyService } from './assembly-service.mjs'
+import { recordingStorage } from './recording-storage.mjs'
 import { endpoint } from './private-channel.mjs'
 import { controlRelay } from './control-relay.mjs'
+import { workspaces } from './workspaces.mjs'
+import { resourcePolicy } from './live-sites.mjs'
 
 const origin='http://127.0.0.1:4175'
 const revision=fixtureRevision(origin)
@@ -44,6 +49,46 @@ async function setup(t,media,clock=Date.now) {
   await jobs.publish('a',revision)
   return jobs
 }
+
+test('only owners save connections, only active managed leases read them and changing sites clears them',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  let now=Date.now()
+  const library=workspaces(db,origin),jobs=queue(db,()=>now)
+  const site='https://demo.example',origins=['https://api.example']
+  const draft={...blank(),url:site+'/account'}
+  await db.query('UPDATE projects SET draft=$1 WHERE id=$2',[JSON.stringify(draft),user.project])
+  const scope=()=>library.resolve(user,'a','p')
+  const first=await scope(),body={site,origins,version:1}
+  await assert.rejects(library.saveResources({...first,active:{...first.active,role:'member'}},body),{status:403})
+  await assert.rejects(library.saveResources(first,{...body,site:origins[0]}),{status:409})
+  await library.saveResources(first,body)
+  await assert.rejects(library.saveResources(first,body),{status:409})
+  const next=await scope(),custom=next.revision,policy=resourcePolicy(site,origins)
+  assert.equal(custom.id,first.revision.id)
+  assert.deepEqual(next.resources,policy.origins)
+  assert.equal((await library.resolve(user,'b','q')).resources,null)
+  assert.ok(!JSON.stringify(next.projects).includes(origins[0]))
+  await jobs.publish('a',custom)
+  const {id}=await jobs.submit({...user,version:2},{...request(),revision:custom.id,live:policy.id},custom.plan,{live:policy.id})
+  const runner={...agent,previewPool:true}
+  const {lease}=await jobs.claim(runner)
+  assert.deepEqual(await jobs.resources(runner,id,lease),policy.origins)
+  assert.deepEqual(await jobs.suggestionSource(runner,id,lease),{author:user.id,project:'p',workspace:'a',site,version:2})
+  await assert.rejects(jobs.suggestionSource(agent,id,lease),{status:403})
+  await assert.rejects(jobs.suggestionSource({...runner,workspace:'b'},id,lease),{status:409})
+  await assert.rejects(jobs.suggestionSource(runner,id,randomUUID()),{status:409})
+  await assert.rejects(jobs.resources(agent,id,lease),{status:403})
+  await assert.rejects(jobs.resources({...runner,workspace:'b'},id,lease),{status:409})
+  await assert.rejects(jobs.resources(runner,id,randomUUID()),{status:409})
+  now+=leaseMs+1
+  await assert.rejects(jobs.resources(runner,id,lease),{status:409})
+  await assert.rejects(jobs.suggestionSource(runner,id,lease),{status:409})
+  await library.write(next,{draft:{...draft,url:site+'/settings'},version:2},true)
+  assert.deepEqual((await scope()).resources,policy.origins)
+  await library.write(await scope(),{draft:{...draft,url:'https://other.example/'},version:3},true)
+  assert.equal((await scope()).resources,null)
+})
 
 test('offline Forma accepts only the pinned sample and matching artwork',()=>{
   const logo='data:image/png;base64,'+readFileSync(new URL('../images/logo-full.png',import.meta.url),'base64')
@@ -120,9 +165,169 @@ test('independent PostgreSQL clients serialize duplicate submissions and skip lo
     await a.submit(user,request())
     await a.submit(user,request())
     const same={...shared,id:'runner-three'}
+    assert.equal(await a.claim(same),null)
+    await b.submit({...user,workspace:'b',project:'q'},request())
     const attempts=await Promise.all([a.claim(same),b.claim(same)])
     assert.equal(attempts.filter(Boolean).length,1)
+    assert.equal(attempts.find(Boolean).workspace,'b')
   } finally {await second.end()}
+})
+
+test('external demand counts runnable live workspaces and reconstructs only active recording leases',async t=>{
+  let now=Date.now()
+  const {db}=await fixture(t)
+  await seed(db)
+  const jobs=queue(db,()=>now),peer=queue(db,()=>now)
+  const remote={id:'managed-external-1',external:true,target:'managed',previewPool:true}
+  const draft={...blank(),url:'https://demo.example/account'}
+  const custom=customRevision(draft),live='a'.repeat(64)
+  await jobs.publish('a',revision)
+  await jobs.submit(user,request())
+  assert.equal(await jobs.claim(remote),null)
+  assert.deepEqual(await jobs.backlog(),{backlog:0})
+  await db.query('UPDATE projects SET draft=$1',[JSON.stringify(draft)])
+  const submit=(u,controller)=>jobs.submit(u,{...request(),revision:custom.id,live,controller},custom.plan,{live})
+  const other={...user,workspace:'b',project:'q'}
+  for (const workspace of ['a','b']) await jobs.publish(workspace,custom)
+  const body={...request(),revision:custom.id,live}
+  const retry=()=>jobs.submit(user,body,custom.plan,{live,available:false})
+  await assert.rejects(retry(),{status:503})
+  const first=await jobs.submit(user,body,custom.plan,{live,available:true})
+  assert.equal((await retry()).id,first.id)
+  const waiting=await submit(user)
+  const abandoned=await submit(other,'B'+'a'.repeat(86)+'=')
+  assert.deepEqual(await jobs.backlog(),{backlog:2})
+  assert.deepEqual(await jobs.backlog('b'),{backlog:1})
+  now+=30001
+  assert.deepEqual(await jobs.backlog(),{backlog:1})
+  assert.equal((await jobs.get('b',abandoned.id)).state,'cancelled')
+  assert.equal(await jobs.claim({...remote,scope:'b'}),null)
+  const claim=await jobs.claim({...remote,scope:'a'})
+  assert.equal(claim.id,first.id)
+  assert.deepEqual(await peer.backlog(),{backlog:0})
+  assert.deepEqual(await peer.externalAgent(first.id,claim.lease),{...remote,workspace:'a'})
+  await assert.rejects(peer.externalAgent(first.id,claim.lease,'b'),{status:409})
+  await assert.rejects(peer.externalAgent(first.id,randomUUID()),{status:409})
+  await assert.rejects(peer.externalAgent(waiting.id,claim.lease),{status:409})
+  await submit(other)
+  assert.equal(await peer.claim(remote),null)
+  const second=await peer.claim({...remote,id:'managed-external-2'})
+  assert.equal(second.workspace,'b')
+  await assert.rejects(jobs.externalAgent(first.id,second.lease),{status:409})
+  now+=leaseMs+1
+  await assert.rejects(peer.externalAgent(first.id,claim.lease),{status:409})
+  assert.deepEqual(await jobs.backlog(),{backlog:1})
+  assert.equal((await jobs.get('a',first.id)).state,'interrupted')
+  assert.equal((await jobs.claim(remote)).id,waiting.id)
+})
+
+test('managed slots are bounded and require isolation for concurrent takes',()=>{
+  assert.deepEqual(recordingSlots(false),['managed-1'])
+  assert.deepEqual(recordingSlots(true,'2'),['managed-docker-1','managed-docker-2'])
+  assert.equal(recordingSlots(true,4).length,4)
+  for (const n of [0,5,'',' 2','2x',1.5,null,[2]]) assert.throws(()=>recordingSlots(true,n))
+  assert.throws(()=>recordingSlots(false,2),/Docker/)
+})
+
+test('cloud capacity is atomic across API instances, with independent workspaces and devices',async t=>{
+  const {db,config,close}=await fixture()
+  const second=pool(config)
+  t.after(async()=>{await second.end();await close()})
+  await seed(db)
+  const a=queue(db),b=queue(second)
+  await a.publish('a',revision)
+  await b.publish('b',revision)
+  const inputs=Array.from({length:8},request)
+  const results=await Promise.allSettled(inputs.map((body,i)=>(i%2?a:b).submit(user,body)))
+  const rejected=results.filter(r=>r.status==='rejected')
+  assert.equal(rejected.length,3)
+  assert.ok(rejected.every(r=>r.reason.status===429))
+  const index=results.findIndex(r=>r.status==='fulfilled')
+  assert.equal((await b.submit(user,inputs[index])).id,results[index].value.id)
+  const first={...agent,previewPool:true},other={...first,id:'pool-2'}
+  const claims=await Promise.all([a.claim(first),b.claim(other)])
+  assert.equal(claims.filter(Boolean).length,1)
+  const running=claims.find(Boolean),free=claims[0]?other:first
+  assert.deepEqual(await a.recordingQueue('a'),{waiting:4,running:1,limit:5,nextProject:'p'})
+  assert.deepEqual(await b.recordingQueue('b'),{waiting:0,running:0,limit:5,nextProject:null})
+  await a.submit(user,{...request(),target:'device',device:machine.id})
+  assert.ok(await b.claim(machine))
+  const parallel=await b.submit({...user,workspace:'b',project:'q'},request())
+  assert.equal((await a.claim(free)).id,parallel.id)
+  await a.cancel(user,running.id)
+  await assert.rejects(b.submit(user,request()),{status:429})
+  const third={...first,id:'pool-3'}
+  assert.equal(await b.claim(third),null)
+  await a.progress(claims[0]?first:other,running.id,running.lease,{state:'cancelled'})
+  const oldest=(await b.list('a')).filter(j=>j.state==='queued').at(-1)
+  assert.equal((await b.claim(third)).id,oldest.id)
+  assert.ok(await a.submit(user,request()))
+})
+
+test('cloud start limits are opt-in and invalid settings fail closed',()=>{
+  assert.equal(cloudStartLimit(),null)
+  assert.equal(cloudStartLimit('25'),25)
+  for (const n of ['',0,1.2,'-1','5x',null,' 2',[],[1],1000000]) assert.throws(()=>cloudStartLimit(n))
+})
+
+test('account reservations serialize across workspaces, survive restart and release on queued cancellation',async t=>{
+  const {db,config,close}=await fixture()
+  const second=pool(config)
+  t.after(async()=>{await second.end();await close()})
+  await seed(db)
+  await db.query(`INSERT INTO "user"(id,name,email,"emailVerified") VALUES('peer','Peer','peer@example.com',true);
+    INSERT INTO members(workspace,user_id,role) VALUES('a','peer','owner')`)
+  const jobs=queue(db,Date.now,undefined,1),peer=queue(second,Date.now,undefined,'1')
+  const users=[user,{...user,workspace:'b',project:'q'}],inputs=[request(),request()]
+  await jobs.publish('a',revision)
+  await jobs.publish('b',revision)
+  const results=await Promise.allSettled(users.map((u,i)=>(i?peer:jobs).submit(u,inputs[i])))
+  const won=results.findIndex(r=>r.status==='fulfilled')
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
+  assert.equal(results[1-won].reason.status,429)
+  const accepted=results[won].value
+  assert.equal((await peer.submit(users[won],inputs[won])).id,accepted.id)
+  assert.equal((await jobs.list(users[1-won].workspace)).length,0)
+  assert.deepEqual(await queue(second,Date.now,undefined,1).cloudUsage(user.id),
+    {limit:1,started:0,reserved:1,available:0,availableAt:null,waiting:{workspace:users[won].workspace,project:users[won].project}})
+  assert.equal((await jobs.cloudUsage('peer')).available,1)
+  await peer.submit({...user,id:'peer'},request())
+  await jobs.submit(user,{...request(),target:'device',device:machine.id})
+  assert.ok(await jobs.claim(machine))
+  await peer.cancel(users[won],accepted.id)
+  assert.equal((await jobs.cloudUsage(user.id)).available,1)
+  assert.ok(await jobs.submit(users[1-won],inputs[1-won]))
+  assert.equal(await queue(db).cloudUsage(user.id),null)
+})
+
+test('a cloud start expires 24 hours after claim, even after cancellation, failure or a lower limit',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  let now=1000
+  const jobs=queue(db,()=>now,undefined,2)
+  await jobs.publish('a',revision)
+  const one=request(),first=await jobs.submit(user,one)
+  now=2000
+  const a=await jobs.claim(agent)
+  await jobs.cancel(user,first.id)
+  await jobs.progress(agent,a.id,a.lease,{state:'cancelled'})
+  const second=await jobs.submit(user,request())
+  assert.deepEqual(await jobs.cloudUsage(user.id),{limit:2,started:1,reserved:1,available:0,
+    availableAt:86402000,waiting:{workspace:'a',project:'p'}})
+  now=3000
+  const b=await jobs.claim(agent)
+  now=4000
+  await jobs.progress(agent,second.id,b.lease,{state:'failed'})
+  assert.equal((await jobs.submit(user,one)).id,first.id)
+  await assert.rejects(jobs.submit(user,request()),{status:429})
+  assert.equal((await queue(db,()=>now,undefined,1).cloudUsage(user.id)).availableAt,86403000)
+  now=86401999
+  assert.equal((await jobs.cloudUsage(user.id)).available,0)
+  now++
+  assert.equal((await jobs.cloudUsage(user.id)).available,1)
+  await jobs.submit(user,request())
+  now+=1000
+  assert.deepEqual(await jobs.cloudUsage(user.id),{limit:2,started:0,reserved:1,available:1,availableAt:null})
 })
 
 test('queued jobs survive restart, abandoned work is interrupted once and never replayed',async t=>{
@@ -153,6 +358,49 @@ test('queued jobs survive restart, abandoned work is interrupted once and never 
   await assert.rejects(jobs.progress(machine,job.id,lease,{state:'uploading'}),{status:409})
 })
 
+test('closing the managed supervisor retires its credential and stops replacement',async()=>{
+  let config,started=0
+  const child=new EventEmitter()
+  child.connected=true
+  child.send=(message,callback)=>{config=message;callback()}
+  child.disconnect=()=>{child.connected=false;queueMicrotask(()=>child.emit('exit',0))}
+  const supervisor=superviseRecorder({},assert.fail,()=>{started++;return child})
+  const agent=supervisor.authenticate(config.token)
+  assert.ok(agent)
+  agent.lastSeen=Date.now()
+  assert.equal(supervisor.status().online,true)
+  const closing=supervisor.close()
+  assert.equal(supervisor.authenticate(config.token),undefined)
+  await closing
+  assert.equal(supervisor.status().online,false)
+  assert.equal(started,1)
+})
+
+test('a stopped recording worker can interrupt only its own current lease and never replay it',async t=>{
+  const jobs=await setup(t)
+  const runner={...agent,previewPool:true}
+  const first=request(),second=request()
+  const job=await jobs.submit(user,first)
+  const waiting=await jobs.submit(user,second)
+  const claim=await jobs.claim(runner)
+  await jobs.progress(runner,claim.id,claim.lease,{state:'recording',scene:1})
+  await assert.rejects(jobs.interrupt(machine,claim),{status:403})
+  await assert.rejects(jobs.interrupt({...runner,render:true},claim),{status:403})
+  for (const changed of [{workspace:'b'},{lease:randomUUID()},{id:waiting.id}])
+    assert.equal(await jobs.interrupt(runner,{...claim,...changed}),undefined)
+  assert.equal(await jobs.interrupt({...runner,id:'another'},claim),undefined)
+  assert.equal((await jobs.get('a',job.id)).state,'recording')
+  assert.equal((await jobs.interrupt(runner,claim)).id,job.id)
+  const stopped=await jobs.submit(user,first)
+  assert.equal(stopped.state,'interrupted')
+  assert.equal(stopped.scene,1)
+  await assert.rejects(jobs.progress(runner,job.id,claim.lease,{state:'uploading'}),{status:409})
+  const next=await jobs.claim(runner)
+  assert.equal(next.id,waiting.id)
+  assert.equal(await jobs.interrupt(runner,claim),undefined)
+  assert.equal((await jobs.get('a',waiting.id)).state,'preparing')
+})
+
 async function artifact(jobs,workspace,id,type) {
   if (type==='report') return jobs.report(workspace,id)
   const movie=await jobs.movie(workspace,id)
@@ -173,6 +421,110 @@ function files() {
   return {report,movie}
 }
 
+test('concurrent uploads reserve workspace bytes once, including reports, through trash and deletion',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  const {movie,report}=files()
+  const size=movie.length+Buffer.byteLength(JSON.stringify(report))
+  const folder=mkdtempSync(join(tmpdir(),'itsademo-limit-'))
+  t.after(()=>rmSync(folder,{recursive:true,force:true}))
+  const media=localMedia(folder),jobs=queue(db,Date.now,media,undefined,String(size))
+  for (const n of [0,-1,NaN,'1.5',true,Number.MAX_SAFE_INTEGER+1])
+    assert.throws(()=>queue(db,Date.now,media,undefined,n))
+  await jobs.publish('a',revision)
+  const cloud=request(),device={...request(),target:'device',device:machine.id}
+  await jobs.submit(user,cloud)
+  await jobs.submit(user,device)
+  const claims=await Promise.all([agent,machine].map(async worker=>{
+    const {id,lease}=await jobs.claim(worker)
+    await jobs.progress(worker,id,lease,{state:'uploading'})
+    return [worker,id,lease]
+  }))
+  const starts=await Promise.allSettled(claims.map(args=>jobs.begin(...args,report)))
+  assert.equal(starts.filter(r=>r.status==='fulfilled').length,1)
+  const index=starts.findIndex(r=>r.status==='fulfilled')
+  assert.equal(starts[1-index].reason.status,413)
+  const rejected=await jobs.get('a',claims[1-index][1])
+  assert.equal(rejected.state,'failed')
+  assert.equal(rejected.mediaFull,true)
+  assert.equal(await jobs.storageFull('a'),true)
+  assert.equal(await jobs.storageFull('b'),false)
+  const storage=recordingStorage(db,jobs)
+  assert.equal((await storage.list(user,{})).pending,size)
+  const args=claims[index],id=args[1]
+  assert.equal((await jobs.begin(...args,report)).id,starts[index].value.id)
+  await complete(jobs,...args,report,movie)
+  assert.equal((await jobs.submit(user,index?device:cloud)).id,id)
+  const body={id,project:'p',days:30,version:0}
+  await storage.change(user,'trash',body)
+  await assert.rejects(jobs.submit(user,request()),/storage is full/)
+  assert.equal((await storage.list(user,{})).trashBytes,size)
+  await storage.change(user,'delete',{...body,version:1})
+  assert.equal(await jobs.storageFull('a'),false)
+  assert.ok(await jobs.submit(user,request()))
+})
+
+test('trash is private, restorable until its original deadline and cleaned up after partial failure',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  const folder=mkdtempSync(join(tmpdir(),'itsademo-trash-'))
+  t.after(()=>rmSync(folder,{recursive:true,force:true}))
+  let now=1700000000000
+  const media=localMedia(folder),jobs=queue(db,()=>now,media,1)
+  await jobs.publish('a',revision)
+  const input=request(),{id}=await jobs.submit(user,input)
+  const {lease}=await jobs.claim(agent)
+  const {movie,report}=files()
+  await jobs.progress(agent,id,lease,{state:'uploading'})
+  await complete(jobs,agent,id,lease,report,movie)
+  const library=assemblyService(db,jobs)
+  t.after(()=>library.close())
+  const storage=recordingStorage(db,jobs,()=>now)
+  const list=(trash=false)=>storage.list(user,{trash})
+  const change=(action,version,days=30)=>storage.change(user,action,{id,project:'p',version,days})
+  const initial=await list()
+  assert.equal(initial.bytes,movie.length+Buffer.byteLength(JSON.stringify(report)))
+  assert.equal(initial.items[0].version,0)
+  assert.equal((await storage.list({...user,workspace:'b'},{})).bytes,0)
+  await assert.rejects(storage.change({...user,id:'other'},'trash',{id,project:'p',version:0,days:30}),{status:403})
+  await assert.rejects(storage.change({...user,workspace:'b'},'trash',{id,project:'q',version:0,days:30}),{status:404})
+  await assert.rejects(change('delete',0),{status:409})
+  const first=await change('trash',0)
+  assert.equal(first.deadline,now+30*86400000)
+  assert.equal((await list()).active,0)
+  assert.equal((await list(true)).trashBytes,initial.bytes)
+  assert.deepEqual(await jobs.list('a'),[])
+  assert.deepEqual((await library.library(user)).sources,[])
+  for (const kind of ['movie','report']) await assert.rejects(artifact(jobs,'a',id,kind),{status:404})
+  await jobs.cleanup()
+  await change('restore',1)
+  assert.deepEqual(await artifact(jobs,'a',id,'movie'),movie)
+  await assert.rejects(change('trash',0),{status:409})
+  await storage.change(user,'policy',{previous:30,days:7})
+  await assert.rejects(storage.change(user,'policy',{previous:30,days:90}),{status:409})
+  await assert.rejects(change('trash',2),{status:409})
+  const second=await change('trash',2,7)
+  assert.equal(second.deadline,now+7*86400000)
+  await assert.rejects(change('delete',1),{status:409})
+  await storage.change(user,'policy',{previous:7,days:90})
+  assert.equal((await list(true)).items[0].deadline,second.deadline)
+  now=second.deadline
+  await assert.rejects(change('restore',3),{status:410})
+  const remove=media.remove
+  media.remove=async function(file,kind) {
+    if (kind==='report') throw Error('Temporary outage')
+    return remove.call(media,file,kind)
+  }
+  await jobs.cleanup()
+  assert.equal((await list()).pending,initial.bytes)
+  assert.equal((await jobs.submit(user,input)).state,'deleted')
+  await assert.rejects(change('restore',3),{status:404})
+  media.remove=remove
+  await jobs.cleanup()
+  assert.equal((await list()).bytes,0)
+  assert.equal((await db.query('SELECT * FROM recording_files')).rowCount,0)
+})
+
 test('render claims survive queued restarts, isolate inputs and reject cancelled or expired leases',async t=>{
   const {db,config}=await fixture(t)
   await seed(db)
@@ -192,6 +544,9 @@ test('render claims survive queued restarts, isolate inputs and reject cancelled
     const take=sha(original.id)
     const clip={take,sha256:sha(movie),first:0,last:29,finishedAt:report.finishedAt,title:'Original',mute:false}
     await cuts.save(user,{version:0,plan:{clips:[clip]}})
+    const storage=recordingStorage(db,jobs)
+    const trash=()=>storage.change(user,'trash',{project:user.project,id:original.id,version:0,days:30})
+    await assert.rejects(trash(),/saved assembly/)
     const submit=(version=1)=>cuts.create(user,{request:randomUUID(),version})
     server=await boot()
     const cancelled=await submit()
@@ -200,6 +555,9 @@ test('render claims survive queued restarts, isolate inputs and reject cancelled
     assert.equal((await jobs.get('a',queued.id)).state,'queued')
     assert.equal(await jobs.claim({...agent,previewPool:true}),null)
     await cuts.save(user,{version:1,plan:{clips:[{...clip,title:'Next version'}]}})
+    await cuts.save(user,{version:2,plan:{clips:[]}})
+    await assert.rejects(trash(),/export in progress/)
+    await cuts.save(user,{version:3,plan:{clips:[{...clip,title:'Next version'}]}})
     await server.close()
     server=await boot()
     const call=(path,body={},lease='',token=renderToken)=>fetch(server.origin+'/v1/'+path,{method:'POST',
@@ -222,7 +580,7 @@ test('render claims survive queued restarts, isolate inputs and reject cancelled
     await jobs.cancel(user,job.id)
     assert.equal((await call(path+'source',{take},job.lease)).status,409)
     assert.equal((await (await call(path+'progress',{state:'cancelled'},job.lease)).json()).state,'cancelled')
-    const abandoned=await submit(2)
+    const abandoned=await submit(4)
     const lost=await claim()
     assert.equal(lost.id,abandoned.id)
     await server.close()
@@ -233,7 +591,7 @@ test('render claims survive queued restarts, isolate inputs and reject cancelled
     assert.equal((await call('render/'+lost.id+'/source',{take},lost.lease)).status,409)
     assert.equal((await cuts.library(user)).plan.clips[0].title,'Next version')
     assert.equal((await cuts.library(user)).exports.length,0)
-    await submit(2)
+    await submit(4)
     assert.equal((await claim()).plan.clips[0].title,'Next version')
   } finally {
     cuts.close()
@@ -301,7 +659,7 @@ test('private control is bound to the author, original tab, project, preparing w
   const {db}=await fixture(t)
   await seed(db)
   let now=Date.now()
-  const jobs=queue(db,()=>now)
+  const jobs=queue(db,()=>now,undefined,2)
   const custom=customRevision({...blank(),url:'https://demo.example/account'})
   await db.query('UPDATE projects SET draft=$1 WHERE id=$2',[JSON.stringify(custom.draft),user.project])
   await jobs.publish(user.workspace,custom)
@@ -310,13 +668,25 @@ test('private control is bound to the author, original tab, project, preparing w
   const submit=body=>jobs.submit(user,body,custom.plan,{live,snapshot:live})
   await assert.rejects(submit({...input,controller:'invalid'}),{status:400})
   await assert.rejects(submit({...input,live:null,snapshot:live}),{status:400})
+  const orphan=await submit({...input,request:randomUUID()})
   const job=await submit(input)
+  now+=20000
+  await assert.rejects(jobs.controlAuthor({...user,id:'someone-else'},orphan.id),{status:404})
+  assert.equal(await jobs.controlAuthor(user,job.id),'queued')
+  assert.equal((await jobs.cloudUsage(user.id)).available,0)
+  now+=11000
+  // No worker poll or dashboard refresh between timeout and resubmission.
+  const replacement=await submit({...input,request:randomUUID()})
+  assert.equal((await jobs.get('a',orphan.id)).state,'cancelled')
+  await jobs.cancel(user,replacement.id)
+  assert.equal((await jobs.cloudUsage(user.id)).available,1)
   assert.equal(job.interactive,true)
   assert.equal(job.controller,undefined)
   await assert.rejects(submit({...input,controller:worker.publicKey}),{status:409})
   const runner={...agent,previewPool:true}
   const {id,lease,controller}=await jobs.claim(runner)
   assert.equal(controller,tab.publicKey)
+  await assert.rejects(jobs.suggestionSource(runner,id,lease),{status:409})
   const relay=controlRelay(jobs,()=>now)
   t.after(()=>relay.close())
   const author=await tab.connect(worker.publicKey,job.revision,'input')

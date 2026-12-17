@@ -1,0 +1,49 @@
+{
+  "name": "Find a product by price",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "embedded": false,
+  "zoom": true,
+  "voice": false,
+  "captions": true,
+  "highlights": true,
+  "scenes": [
+    {
+      "name": "Browse the catalog",
+      "line": "Start in Products to see the full catalog.",
+      "steps": [
+        { "action": "assert", "value": "Products", "by": "text" },
+        { "action": "pause", "duration": 1400 }
+      ]
+    },
+    {
+      "name": "Sort by price",
+      "line": "Sort by price to bring the lowest-priced items to the top.",
+      "steps": [
+        { "action": "focus", "value": ".product_sort_container", "by": "css" },
+        { "action": "select", "value": ".product_sort_container", "by": "css", "input": "Price (low to high)" },
+        { "action": "wide" },
+        { "action": "assert", "value": ".inventory_item:first-child .inventory_item_name:text-is('Sauce Labs Onesie')", "by": "css" },
+        { "action": "pause", "duration": 1400 }
+      ]
+    },
+    {
+      "name": "Inspect the bike light",
+      "line": "Open the bike light to check its price and features.",
+      "steps": [
+        { "action": "click", "value": "Sauce Labs Bike Light", "by": "text" },
+        { "action": "assert", "value": "Back to products", "by": "button" },
+        { "action": "highlight", "value": ".inventory_details_price", "by": "css" },
+        { "action": "pause", "duration": 1800 }
+      ]
+    },
+    {
+      "name": "Return to the catalog",
+      "line": "Choose Back to products to keep browsing.",
+      "steps": [
+        { "action": "click", "value": "Back to products", "by": "button" },
+        { "action": "assert", "value": "Products", "by": "text" },
+        { "action": "pause", "duration": 1400 }
+      ]
+    }
+  ]
+}

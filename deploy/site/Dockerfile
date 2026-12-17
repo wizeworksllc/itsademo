@@ -16,6 +16,8 @@ FROM nginxinc/nginx-unprivileged:1.29-alpine
 COPY deploy/site/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=fonts /out/ /usr/share/nginx/html/
 COPY web/public/index.html web/public/your-ai.html web/public/forma.html \
+     web/public/site-connections.html web/public/recording-storage.html \
+     web/public/site-connections.css web/public/site-connections.mjs \
      web/public/base.css web/public/site.css web/public/your-ai.css \
      web/public/site.mjs web/public/ui.mjs web/public/your-ai.mjs web/public/model.mjs \
      web/public/frame-1.png web/public/frame-6.png web/public/frame-11.png \

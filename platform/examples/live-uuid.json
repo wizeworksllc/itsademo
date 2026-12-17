@@ -11,6 +11,7 @@
       "name": "Open the UUID endpoint",
       "line": "",
       "steps": [
+        { "action": "assert", "value": "Dynamic data", "by": "text" },
         { "action": "click", "value": "Dynamic data", "by": "text" },
         { "action": "click", "value": "/uuid", "by": "text" }
       ]

@@ -97,14 +97,15 @@
     <h2>Common questions</h2>
     <div>
       <details><summary>Can I use my own AI assistant?</summary><p>Yes. Keep working in the conversation that already has your product context. <a href="/your-ai" class="inline">See how to turn it into a walkthrough <i data-icon="arrow"></i></a></p></details>
-      <details><summary>What do I need to record?</summary><p>Start Studio from your local ItsaDemo checkout with a browser and FFmpeg installed. Choose Record, review the planned actions and select Start recording. You can also <button data-dialog="guide">export a script for the CLI</button>.</p></details>
+      <details><summary>What do I need to record?</summary><p>If your workspace offers Cloud runner, you can record a public website from your browser. For an internal app, pair a computer that can reach it. You can also <button data-dialog="guide">export a script for the CLI</button>.</p></details>
+      <details><summary>Why are images or data missing in a cloud recording?</summary><p>Your app may get them from a second site. Check which sites it needs before you record. <a href="/site-connections" class="inline">How to review site connections <i data-icon="arrow"></i></a></p></details>
       <details><summary>What happens if a button moves?</summary><p>A step can find a button by its role and name. It can follow the button to a new position. If the label changes, update the step before recording again.</p></details>
       <details><summary>Can I turn off the voice or captions?</summary><p>Yes. Voice, captions, click highlights, the embedded frame and camera zoom have separate switches. Narration and captions use the text you write for each scene.</p></details>
-      <details><summary>Where are my demos stored?</summary><p>Studio keeps drafts in your browser and recordings in the local checkout. Use History to reopen a take and download an MP4 or run report. Export your editable projects to back them up.</p></details>
+      <details><summary>Where are my demos stored?</summary><p>Find cloud recordings in your workspace under Recent recordings. Workspace owners can check storage, delete videos or recover them from Trash. <a href="/recording-storage" class="inline">Manage your recordings <i data-icon="arrow"></i></a></p><p>If you run Studio locally, your drafts stay in your browser and recordings stay on your computer. Use History to reopen a local take.</p></details>
     </div>
   </section>
 </main>
-<footer><div class="wrap"><a href="/"><img class="logo" src="/logo.png" alt="ItsaDemo!"></a><span>Your app. On cue.</span><a href="/studio" class="inline">Open Studio <i data-icon="northeast"></i></a></div></footer>
+<footer><div class="wrap"><a href="/"><img class="logo" src="/logo.png" alt="ItsaDemo!"></a><a class="inline" href="/site-connections">Site connections guide</a><a href="/studio" class="inline">Open Studio <i data-icon="northeast"></i></a></div></footer>
 <dialog id="guide" aria-labelledby="guide-title">
   <button class="close" aria-label="Close"><i data-icon="close"></i></button>
   <h2 id="guide-title">Record with the CLI</h2>

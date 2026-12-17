@@ -17,6 +17,12 @@
 #project-review .moments button:hover,#project-review .moments button[aria-current=true]{color:var(--pressed);background:#fff3f3}
 #project-review footer{border-top:1px solid var(--line);justify-content:flex-end}
 #project-review footer span{margin-right:auto;color:var(--muted);font-size:13px}
+#project-review footer{flex-wrap:wrap}
+#masked-result{width:min(94vw,900px);padding:clamp(16px,3vw,28px)}
+#masked-result h2{font-size:22px}
+#masked-result video{display:block;position:static;width:100%;height:auto;max-height:58dvh;background:#15161b;border-radius:10px}
+#masked-result>div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:18px}
+#masked-result .btn{font-size:14px}
 #project-review [role=status]{padding:25px}
 .workspace-editor .rail-head{flex-wrap:wrap}
 @media(max-width:760px){

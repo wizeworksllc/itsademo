@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import { endpoint,encode } from './private-channel.mjs'
 import { checkSite } from './site-copy.mjs'
+import { toScenario } from '../web/public/model.mjs'
+import { locate } from '../src/locator.js'
 
 const credentials=['[type=password]','[autocomplete~=one-time-code]','[autocomplete~=username]',
   '[autocomplete~=current-password]','[autocomplete~=new-password]'].map(s=>'input'+s+':visible').join(',')
@@ -10,32 +12,56 @@ const keys=['Tab','Enter','Backspace','ArrowDown','ArrowUp','ArrowLeft','ArrowRi
 
 // This runs before the video recorder is constructed. Never persist browser
 // state, write a screenshot file, or include command contents in diagnostics.
-export async function privateStart(page,request,exchange) {
+export async function privateStart(page,request,exchange,guard) {
   const session=await endpoint()
   const channel=await session.connect(request.controller,request.revision,'screen')
   const url=new URL(request.draft.url).href
-  const {width,height}=page.viewportSize()
+  const site=new URL(url).origin,provider=request.live?.signin?.[0]
   const end=Date.now()+180000
-  let token=null,notice='',ack=0
-  page.on('framenavigated',frame=>{if (frame===page.mainFrame()) token=null})
+  // A client-side route can work after sign-in but fail on a full reload.
+  // Only keep it when the first scripted assertion can verify it in place.
+  const first=toScenario(request.draft).scenes[0].steps.find(step=>!['navigate','narrate','caption'].includes(step.action))
+  const marker=first?.action==='assert'?locate(page,first.target):null
+  let token=null,approvedEpoch,notice='',ack=0,documentOK=false
+  page.on('response',response=>{
+    const req=response.request()
+    if (req.isNavigationRequest() && req.frame()===page.mainFrame())
+      documentOK=response.ok() && URL.parse(response.url())?.origin===site
+  })
   const safeStart=async()=>{
+    if (!documentOK || page.url()!==url) return false
     for (const frame of page.frames()) if (await frame.locator(credentials).count()) return false
-    return page.url()===url
+    if (marker && !await marker.isVisible().catch(()=>false)) return false
+    const {tab,visited}=guard.current()
+    return tab===page && (!provider || visited) && documentOK && page.url()===url
   }
-  const load=async()=>{
+  const load=async(destination=url)=>{
     token=null
-    const response=await page.goto(url,{waitUntil:'domcontentloaded',timeout:20000})
+    await page.goto(destination,{waitUntil:'domcontentloaded',timeout:20000})
     await wait(500)
-    return response?.ok()
   }
   await load()
   while (Date.now()<end) {
-    if (token && !await safeStart()) token=null
+    const {tab,epoch}=guard.current()
+    if (token && (approvedEpoch!==epoch || !await safeStart())) {
+      token=null
+      notice='The first screen changed. Check the start page again.'
+    }
+    const origin=URL.parse(tab.url())?.origin
+    if (tab!==page && tab.url()==='about:blank') {await wait(120);continue}
+    checkSite(origin===site || (provider && origin===provider))
+    const {width,height}=tab.viewportSize()
     const ready=token
-    const jpeg=await page.screenshot({type:'jpeg',quality:52,timeout:4000})
+    const jpeg=await tab.screenshot({type:'jpeg',quality:52,timeout:4000}).catch(error=>{
+      if (tab!==page && tab.isClosed()) return null
+      throw error
+    })
+    if (!jpeg || guard.current().epoch!==epoch) continue
     checkSite(jpeg.length<570000)
-    if (ready!==token) continue
-    const screen=await channel.seal({jpeg:encode(jpeg),ready,notice,ack,seconds:Math.ceil((end-Date.now())/1000)})
+    const home=tab===page && origin===site && (page.url()!==site+'/' || !documentOK)
+    const screen=await channel.seal({jpeg:encode(jpeg),ready,ack,origin,epoch,popup:tab!==page,home,blocked:guard.blocked(),
+      notice:notice || (home && !documentOK?'The site returned an error. Open the site home to sign in.':''),
+      seconds:Math.ceil((end-Date.now())/1000)})
     const {inputs}=await exchange({key:session.publicKey,screen})
     for (const message of inputs) {
       const actions=await channel.open(message)
@@ -44,30 +70,61 @@ export async function privateStart(page,request,exchange) {
       for (const action of actions) {
         checkSite(Date.now()<end)
         notice=''
+        if (action.epoch!==epoch || guard.current().epoch!==epoch) {
+          checkSite(action.type!=='resume')
+          notice='The page changed. Check the site and try again.'
+          continue
+        }
         if (action.type==='resume') {
-          checkSite(await safeStart() && token && action.token===token)
+          checkSite(await safeStart() && token && action.token===token && approvedEpoch===guard.current().epoch)
+          guard.finishSignIn()
           await exchange({done:true})
           // Revalidate the same document immediately before the first frame.
           return async (current,start)=>{
-            checkSite(current===page && new URL(start).href===url && await safeStart() && token===action.token)
+            checkSite(current===page && new URL(start).href===url && await safeStart() &&
+              token===action.token && approvedEpoch===guard.current().epoch)
           }
         }
         if (action.type==='back') {token=null;continue}
         checkSite(!token)
-        if (action.type==='check') {
-          if (await load() && await safeStart()) token=randomUUID()
-          else notice='The starting page redirected or still shows a sign-in field. Finish signing in and check again.'
+        if (action.type==='closePopup' && tab!==page) {
+          await tab.close()
+        } else if (action.type==='home' && home) {
+          await load(site+'/')
+        } else if (action.type==='check') {
+          if (tab!==page || origin!==site) notice='Finish sign-in and return to the app first.'
+          else if (provider && !guard.current().visited) notice='Choose Microsoft in the app before checking the start page.'
+          else {
+            if (!marker || page.url()!==url) await load()
+            const checked=guard.current().epoch
+            if (await safeStart() && checked===guard.current().epoch) {
+              token=randomUUID()
+              approvedEpoch=checked
+            } else if (!documentOK) notice='The site returned an error. Open the site home to sign in.'
+            else if (page.url()!==url || await page.locator(credentials).count())
+              notice='The starting page redirected or still shows a sign-in field. Finish signing in and check again.'
+            else notice='The first screen is missing the expected content. Check your first step and try again.'
+          }
         } else if (action.type==='click') {
           const {x,y}=action
           checkSite(Number.isInteger(x) && Number.isInteger(y) && x>=0 && x<width && y>=0 && y<height)
-          await page.mouse.click(x,y)
+          await tab.mouse.click(x,y)
         } else if (action.type==='text') {
           checkSite(typeof action.value==='string' && action.value.length<=1024)
-          if (await page.locator(editable).count()) await page.keyboard.insertText(action.value)
-          else notice='Select a text field in the preview first.'
-        } else if (action.type==='key' && keys.includes(action.key)) await page.keyboard.press(action.key)
+          checkSite(!provider || origin===provider)
+          // Bind text to the focused element in the displayed document. A
+          // navigation must never retarget queued text to a different site.
+          const field=await tab.$(editable)
+          try {
+            if (field && guard.current().epoch===epoch) {
+              try {await field.fill(action.value,{timeout:2000})}
+              catch {notice='Could not enter text. Check the site and select the field again.'}
+            }
+            else notice='Select a text field in the preview first.'
+          } finally {await field?.dispose()}
+        } else if (action.type==='key' && keys.includes(action.key)) await tab.keyboard.press(action.key)
         else if (action.type==='scroll' && [-1,1].includes(action.direction))
-          await page.mouse.wheel(0,action.direction*320)
+          await tab.mouse.wheel(0,action.direction*320)
         else checkSite(false)
       }
     }

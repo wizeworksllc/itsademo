@@ -114,6 +114,9 @@ footer .inline{margin:auto 0 auto auto}
   article .icon{font-size:25px}
   article h2{margin:2px 0 7px}
   article p{max-width:36ch}
+  footer .wrap{flex-wrap:wrap;gap:16px}
+  footer .wrap a:first-child{width:100%}
+  footer .wrap a:nth-child(2){margin-left:0}
   footer span{display:none}
   footer .inline{font-size:14px}
   .example h3{font-size:25px}

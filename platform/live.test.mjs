@@ -7,12 +7,13 @@ import { request } from 'node:http'
 import { blank,step } from '../web/public/model.mjs'
 import { customRevision } from './custom.mjs'
 import { accept } from './runner.mjs'
-import { sitePolicies,livePolicy,livePage } from './live-sites.mjs'
+import { sitePolicies,livePolicy,livePage,microsoftPolicy,jobPolicy,projectPolicies,resourcePolicy } from './live-sites.mjs'
 import { liveProxy } from './live-proxy.mjs'
 import { liveNetwork } from './live-network.mjs'
 import { endpoint } from './private-channel.mjs'
 import { controlRelay } from './control-relay.mjs'
-import { OPEN,CLOSE,END,DATA,frames } from './live-pipe.mjs'
+import { connectionHints } from './connection-hints.mjs'
+import { OPEN,CLOSE,END,DATA,CONTROL,frames } from './live-pipe.mjs'
 
 const site='https://app.example',cdn='https://assets.example'
 const policies=sitePolicies({[site]:[cdn]})
@@ -54,6 +55,35 @@ test('private preview expires when the tab stops polling and is erased on comple
   await relay.publish(null,'id','lease',{done:true})
   assert.deepEqual(await relay.poll(null,'id',{after:0}),{state:'preparing'})
   relay.close()
+})
+
+test('temporary Microsoft destinations require a private session and a matching supervisor policy',async()=>{
+  const extra=microsoftPolicy(policy),controller=(await endpoint()).publicKey
+  const request={...job,controller,live:extra.id}
+  const run=(input,enabled=true)=>accept(input,'',{target:'managed',previewPool:true},null,policies,false,enabled)
+  assert.deepEqual(run(request),job.draft)
+  assert.throws(()=>run(request,false))
+  assert.throws(()=>run({...request,controller:null}))
+  assert.equal(jobPolicy(policy,true,{...request,live:policy.id}),policy)
+  assert.equal(jobPolicy(policy,true,{...request,live:'1'.repeat(64)}),null)
+  assert.notEqual(extra.id,microsoftPolicy(sitePolicies({[site]:[]})[0]).id)
+  assert.equal(microsoftPolicy(sitePolicies({[site]:[extra.signin[0]]})[0]),null)
+})
+
+test('the supervisor destroys temporary TLS connections and refuses to reopen them before capture',async()=>{
+  const extra=microsoftPolicy(policy),sockets=[]
+  const open=()=>{const socket=new PassThrough();socket.setTimeout=()=>{};sockets.push(socket);return socket}
+  const provider=policy.origins.length
+  const input=Readable.from([frame(OPEN,1,[0]),frame(OPEN,2,[provider]),
+    frame(CONTROL,1,JSON.stringify({done:true})),frame(OPEN,3,[provider]),frame(END)])
+  const output=new PassThrough()
+  await collect(liveNetwork(input,output,extra,AbortSignal.timeout(3000),async()=>['93.184.216.34'],open,async()=>{
+    assert.equal(sockets[0].destroyed,false)
+    assert.equal(sockets[1].destroyed,true)
+    return {}
+  }))
+  assert.equal(sockets.length,2)
+  assert.ok(sockets.every(socket=>socket.destroyed))
 })
 
 test('public mode derives exactly the starting origin and rejects local or literal addresses',()=>{
@@ -166,6 +196,125 @@ test('container proxy refuses unapproved tunnels and plain HTTP without forwardi
     input.end(frame(END))
     await proxy.close()
   }
+})
+
+test('private windows cannot nest, leave approved origins or survive the start of capture',async()=>{
+  const extra=microsoftPolicy(policy),[provider,asset]=extra.signin
+  for (const mode of ['second','after','asset','unknown','download','opener']) {
+    const context=new EventEmitter(),page=new EventEmitter()
+    let blocked=false
+    context.route=async()=>{}
+    context.close=async()=>{}
+    page.mainFrame=()=>page
+    const check=await livePage(context,page,extra,()=>{blocked=true},{documents:1})
+    const popup=new EventEmitter()
+    popup.mainFrame=()=>popup
+    popup.opener=async()=>mode==='opener'?null:page
+    popup.isClosed=()=>false
+    popup.url=()=>provider+'/authorize'
+    assert.throws(check.finishSignIn)
+    context.emit('page',popup)
+    await Promise.resolve()
+    assert.equal(check.current().tab,popup)
+    assert.throws(check.finishSignIn)
+    if (mode==='second') context.emit('page',new EventEmitter())
+    if (mode==='download') popup.emit('download')
+    if (mode==='after') {
+      popup.emit('close')
+      check.finishSignIn()
+      check()
+      page.url=()=>provider+'/authorize'
+      page.emit('framenavigated',page)
+    }
+    if (mode==='asset' || mode==='unknown') {
+      popup.url=()=>mode==='asset'?asset+'/login':'https://other.example/'
+      popup.emit('framenavigated',popup)
+    }
+    assert.ok(blocked,mode)
+    assert.throws(check)
+  }
+})
+
+test('project sites are exact, independent of ordering and subordinate to operator settings',()=>{
+  const api='https://api.example',origins=[site,cdn,api]
+  const approved=resourcePolicy(site,[cdn,api])
+  assert.deepEqual(approved,resourcePolicy(site,[api,cdn]))
+  assert.equal(projectPolicies(policies,site,origins),policies)
+  assert.deepEqual(projectPolicies([],api,origins),[])
+  assert.deepEqual(projectPolicies([],site,origins),[approved])
+  assert.throws(()=>acceptLive({...job,live:approved.id,origins}))
+  for (const value of [null,api,[api,api],[site],['http://api.example'],[api+'/secret'],[api+'?token=secret'],
+    ['https://127.0.0.1'],['https://db.internal'],['https://login.microsoftonline.com'],['https://accounts.google.com'],
+    ['https://*.example'],['https://a:b@api.example'],[api+':8443'],Array.from({length:16},(_,i)=>'https://host'+i+'.example')])
+    assert.throws(()=>resourcePolicy(site,value))
+})
+
+test('the sample store can load prices and photos independently on each new preview',async()=>{
+  const price='https://api.shop.example',photo='https://images.shop.example'
+  for (const approved of [[],[price],[photo],[price,photo]]) {
+    const context=new EventEmitter(),page=new EventEmitter()
+    let route
+    context.route=async(_,callback)=>{route=callback}
+    const guard=await livePage(context,page,resourcePolicy('https://shop.example',approved),assert.fail,{blockedResources:0})
+    for (const [origin,type] of [[price,'fetch'],[photo,'image']]) {
+      let loaded
+      await route({request:()=>({url:()=>origin+'/product/1',resourceType:()=>type,isNavigationRequest:()=>false}),
+        continue:async()=>{loaded=true},abort:async()=>{loaded=false}})
+      assert.equal(loaded,approved.includes(origin))
+    }
+    assert.deepEqual(guard.blocked(),[{origin:price,kinds:['API']},{origin:photo,kinds:['image']}]
+      .filter(item=>!approved.includes(item.origin)))
+  }
+})
+
+test('blocked requests suggest only bounded site names and types, without paths or credentials',async()=>{
+  const context=new EventEmitter(),page=new EventEmitter()
+  let route
+  context.route=async(_,handler)=>{route=handler}
+  const guard=await livePage(context,page,policy,assert.fail,{documents:1,blockedResources:0})
+  const deny=(url,type)=>route({request:()=>({url:()=>url,resourceType:()=>type,isNavigationRequest:()=>false}),
+    continue:assert.fail,abort:async()=>{}})
+  await deny('https://api.example/customer/secret?key=private','fetch')
+  await deny('https://api.example/private','xhr')
+  await deny('https://api.example/icon','image')
+  await deny('https://user:secret@secret.example/','fetch')
+  await deny('https://login.microsoftonline.com/private','script')
+  await deny('https://localhost/private','image')
+  assert.deepEqual(guard.blocked(),[{origin:'https://api.example',kinds:['API','image']}])
+  for (let i=0;i<25;i++) await deny('https://img'+i+'.example/photo','image')
+  assert.equal(guard.blocked().length,15)
+  guard.beginCapture()
+  assert.deepEqual(guard.blocked(),[])
+  await deny('https://catalog.example/items','fetch')
+  assert.deepEqual(guard.blocked(),[{origin:'https://catalog.example',kinds:['API']}])
+})
+
+test('temporary blocked sites require the original author, project, revision and live policy',t=>{
+  let now=0
+  const hints=connectionHints(()=>now)
+  t.after(()=>hints.close())
+  const source={site,author:'a',workspace:'w',project:'p'}
+  const user={id:'a',workspace:'w',project:'p'}
+  const item={origin:'https://api.example',kinds:['API']}
+  const take={...job,state:'completed'}
+  const get=(changes={},account=user)=>hints.available({...take,...changes},account,revision.id,policy,null)
+  for (const invalid of [{origin:item.origin+'/private'},{origin:site},{origin:'https://localhost'},
+    {kinds:['secret']},{kinds:['font','font']},{origin:'https://login.microsoftonline.com'}])
+    assert.throws(()=>hints.save(job.id,source,[{...item,...invalid}]),{status:400})
+  hints.save(job.id,source,[{...item,details:'not retained'},{origin:cdn,kinds:['script']}])
+  assert.deepEqual(get(),[item])
+  assert.deepEqual(get({state:'failed'}),[item])
+  for (const changes of [{state:'preparing'},{state:'cancelled'},{state:'interrupted'},{id:'other'},
+    {revision:'other'},{live:'other'}]) assert.deepEqual(get(changes),[])
+  for (const changes of [{id:'other'},{workspace:'other'},{project:'other'}])
+    assert.deepEqual(get({},{...user,...changes}),[])
+  hints.changed('w','other')
+  assert.deepEqual(get(),[item])
+  hints.changed('w','p')
+  assert.deepEqual(get(),[])
+  hints.save(job.id,source,[item])
+  now+=30*60*1000
+  assert.deepEqual(get(),[])
 })
 
 test('live navigation cannot promote an asset origin to a document or continue after a popup',async()=>{

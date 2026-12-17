@@ -1,6 +1,8 @@
 import '/ui.mjs'
 import { endpoint } from '/private-channel.mjs'
 import { privatePanel } from '/private-panel.mjs'
+import { connections } from '/connections.mjs'
+import { storagePanel } from '/storage-panel.mjs'
 import { access,authenticate } from '/access.mjs'
 import { blank,readEditable } from '/model.mjs'
 
@@ -28,6 +30,9 @@ function signIn() {
   workspace=previous=null
   dialog.close()
   $('private-panel').close()
+  $('resource-panel').close()
+  $('storage-confirm').close()
+  $('storage-panel').close()
   $('editor').close()
   $('device-panel').close()
   $('computers').replaceChildren()
@@ -64,13 +69,43 @@ function el(tag,text) {
 }
 const panel=$('device-panel')
 const selectedDevice=()=>form.querySelector('input[name=target]:checked')?.dataset.device
+function showUsage(usage) {
+  $('cloud-usage').hidden=!usage
+  if (!usage) return false
+  const {available,limit,started,reserved,availableAt}=usage
+  const title='Cloud starts · '+available+' of '+limit+' available'
+  if ($('starts-left').textContent!==title) $('starts-left').textContent=title
+  const lines=[]
+  if (!available && availableAt) {
+    const time=new Date(availableAt).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})
+    lines.push('Your next start is available on '+time+' (local time).')
+  }
+  if (reserved) lines.push(reserved===1?'One start is reserved for a waiting take.':reserved+' starts are reserved for waiting takes.')
+  if (!available && reserved && started<limit) {
+    const needed=started+reserved-limit+1
+    lines.push('Cancel '+(needed===1?'a waiting take':needed+' waiting takes')+' to free a start.')
+  }
+  const help=$('starts-help')
+  help.hidden=!lines.length
+  if (help.textContent!==lines.join(' ')) help.textContent=lines.join(' ')
+  return !available
+}
+function waitingProject() {
+  const own=workspace?.cloudUsage?.waiting
+  if (own) return own
+  return {workspace:space,project:workspace?.recordingQueue?.nextProject}
+}
 function enable() {
   const target=form.elements.target.value,device=selectedDevice()
   const copied=target==='managed' && workspace?.siteCopy
   const live=target==='managed' && workspace?.live
   const managedCustom=!!(live || copied)
   $('private-option').hidden=!live
+  $('connection-links').hidden=!live
+  $('connections').hidden=!live || !workspace.manageResources
   const interactive=live && $('private-start').checked
+  $('provider-option').hidden=!interactive || !workspace.microsoft
+  const microsoft=interactive && workspace.microsoft && $('private-provider').value==='microsoft'
   $('record-label').textContent=interactive?'Open private browser':live?'Record live site':workspace?.selected.custom?'Request recording':'Start recording'
   if (workspace?.plan) $('plan').textContent=workspace.plan.steps+' steps · Revision '+workspace.revision.slice(0,12)+
     (!copied && workspace.plan.inputs?' · Includes clicks or inputs that may change live data.':'')
@@ -81,19 +116,38 @@ function enable() {
   $('destination').textContent=device?(available?'Keep the CLI running. The MP4 and report will be saved in this workspace.':
     'Start itsademo device run on this computer to record.'):'You can close this tab after recording starts.'
   if (workspace?.plan && (!device || available)) {
-    $('destination').textContent=interactive?'Sign in on this site in a fresh browser. Keep this tab open until recording starts. External sign-in providers and popups are unavailable.':
+    $('destination').textContent=microsoft?'Choose Microsoft in the app. You can type only at login.microsoftonline.com. Keep this tab open until recording starts.':
+      interactive?'Sign in on this site and keep the tab open until recording starts. For Google or a trusted browser, use a paired computer.':
       live?'Runs signed out on the live site. The MP4 and report will be saved in this workspace.':
       copied?'Runs offline in a fresh browser. The MP4 and report will be saved in this workspace.':
       !device?'Choose a computer for this recording.':
       'Approve this take in the CLI within two minutes. '+($('storage').value==='local'?
         'Only job status returns to the workspace.':'Anyone with workspace access can review the recording.')
   }
-  $('record').disabled=busy || !available || !workspace.revision || (workspace.selected.custom && !device && !managedCustom) ||
+  if (target==='managed' && workspace?.runners.some(r=>r.onDemand)) {
+    if (available) $('destination').textContent='Starting a cloud browser can take a moment. '+$('destination').textContent
+    else $('destination').textContent=live?'Cloud recording is temporarily offline. This page will update when it’s ready.':
+      'Choose a supported public HTTPS project or use a paired computer.'
+  } else if (target==='managed' && !available) $('destination').textContent='The cloud runner is offline. This page will update when it’s ready.'
+  const noSpace=workspace?.storageFull && !(device && workspace.plan && $('storage').value==='local')
+  if (noSpace) $('destination').textContent='Video storage is full. Open Storage & trash to free space.'
+  const exhausted=showUsage(target==='managed' && workspace?.cloudUsage)
+  const {running,waiting,limit}=workspace?.recordingQueue??{}
+  const full=target==='managed' && running+waiting>=limit
+  const queue=$('cloud-queue')
+  queue.hidden=target!=='managed' || !(running || waiting)
+  const message=queue.hidden?'':'In this workspace · '+running+' active · '+waiting+' waiting. '+
+    (full?'The queue is full.'+(exhausted?'':' Wait for a take to finish or cancel a waiting take.'):'Cloud recordings run one at a time.')
+  if (queue.textContent!==message) queue.textContent=message
+  const next=waitingProject()
+  $('view-queue').hidden=target!=='managed' || !next.project || next.project===project || busy
+  $('record').disabled=busy || full || exhausted || noSpace || !available || !workspace.revision || (workspace.selected.custom && !device && !managedCustom) ||
     workspace.jobs.some(j=>!j.assembled && j.target===target && (!device || j.device===device) && !finished.includes(j.state))
+  $('resource-inspect').disabled=!live || $('record').disabled
 }
 function renderRunners(runners) {
   const managed=runners.find(r=>r.target==='managed')
-  $('managed').textContent=managed.online?'Online':'Offline'
+  $('managed').textContent=managed.onDemand?(managed.online?'On demand':'Unavailable'):managed.online?'Online':'Offline'
   $('managed').classList.toggle('online',managed.online)
   const computers=runners.filter(r=>r.target==='device')
   const key=JSON.stringify(computers)
@@ -185,16 +239,38 @@ function row(job) {
   if (job.storage) title.append(el('small',job.id.slice(0,8)+' · '+(job.profile?'Site profile':'Fresh browser')+
     ' · '+(job.storage==='local'?'Device only':'Workspace')))
   if (job.snapshot) title.append(el('small','Offline copy · '+job.snapshot.slice(0,12)))
+  if (job.mediaFull) title.append(el('small',job.assembled?'Not enough storage for the export. Free space before exporting again.':
+    'Not enough storage to save this take. Check what the recording changed before repeating it.'))
   if (job.live) title.append(el('small',job.interactive?'Live site · Private sign-in':'Live site · Signed out'))
-  if (job.blocked) title.append(el('small',job.live?'The site left the approved page origin, opened another window or started a download.':
+  if (job.blocked) title.append(el('small',job.live?'A page, window or download was blocked. For Google or a trusted browser, use a paired computer.':
     'The page requested something outside the approved copy. Check the included files or use a paired computer.'))
   const state=el('span',job.state==='recording' && job.scene!==null?'Scene '+(job.scene+1)+' of '+workspace.scenes.length:status[job.state])
   if (job.state==='uploading' && job.percent<100) state.textContent='Uploading '+(job.percent??0)+'%'
   if (job.interactive && job.state==='preparing') state.textContent='Private sign-in'
   if (job.assembled && job.state==='queued') state.textContent='Waiting for renderer'
+  if (!job.assembled && job.target==='managed' && job.state==='queued') state.textContent='Waiting for a cloud browser'
   if (job.assembled && job.state==='interrupted') title.append(el('small','Open Assemble to create a new export.'))
   state.className=job.state
   article.append(title,state)
+  if (job.state==='interrupted' && job.target==='managed' && !job.assembled) {
+    const current=workspace.revision===job.revision
+    const note=el('div','')
+    note.className='interruption'
+    if (Number.isInteger(job.scene)) {
+      const label=current && workspace.scenes[job.scene]
+      note.append(el('b','Last reported scene '+(job.scene+1)+(label?' · '+label:'')))
+    }
+    note.append(el('p',job.live?
+      'No video was saved. Some actions may have finished. Check the app for changes before recording again.':
+      'No video was saved. Start a new recording when the cloud runner is online.'))
+    if (job.interactive) note.append(el('p','Open a new private browser if you need to sign in again.'))
+    if (workspace.selected.custom) {
+      const link=el('a',current?'Review steps in Studio':'Open current draft in Studio')
+      link.href='/studio#'+encodeURIComponent(workspace.active.id)+'/'+encodeURIComponent(workspace.selected.id)
+      note.append(link)
+    }
+    article.append(note)
+  }
   const path='jobs/'+job.id+'/'
   const ready=job.state==='completed'
   if (ready || !finished.includes(job.state)) {
@@ -230,6 +306,23 @@ function row(job) {
     }
     article.append(action)
   }
+  if (job.blockedSites) {
+    const note=el('div',''),review=el('button','Review blocked sites ('+job.blockedSites+')')
+    note.className='connection-note'
+    note.append(el('span',ready?'Something missing in the video?':'Missing data or images?'),review)
+    review.onclick=async()=>{
+      const opened=workspace
+      review.disabled=true
+      try {
+        const {sites}=await post(path+'suggestions')
+        if (review.isConnected && opened.selected.id===workspace?.selected.id &&
+            opened.selected.version===workspace.selected.version && opened.live.id===workspace.live?.id)
+          manage(sites,true)
+      } catch (e) {if (review.isConnected) error(e.message)}
+      finally {review.disabled=false}
+    }
+    article.append(note)
+  }
   return article
 }
 player.onerror=()=>{
@@ -249,6 +342,7 @@ function showProjects(next) {
   signedIn=true
   select(next.active.id,next.selected.id)
   $('identity').textContent=next.account.name
+  $('manage-storage').hidden=next.active.role!=='owner'
   $('identity').title=next.account.email
   $('project').textContent=next.selected.name
   const custom=next.selected.custom
@@ -270,9 +364,11 @@ function showProjects(next) {
     $('pair-custom').hidden=!!next.issue
   }
   if (!workspace || workspace.selected.id!==next.selected.id || workspace.revision!==next.revision ||
-      workspace.siteCopy?.sha256!==next.siteCopy?.sha256 || workspace.live?.id!==next.live?.id) {
+      workspace.siteCopy?.sha256!==next.siteCopy?.sha256 || workspace.live?.id!==next.live?.id ||
+      workspace.microsoft?.id!==next.microsoft?.id) {
     $('session-mode').value='fresh'
     $('private-start').checked=false
+    $('private-provider').value='site'
     $('storage').value='local'
     for (const radio of form.querySelectorAll('[name=target]')) radio.checked=cloud && radio.value==='managed'
   }
@@ -303,7 +399,7 @@ async function refresh() {
       $('scenes').replaceChildren(...next.scenes.map(s=>el('li',s || 'Untitled scene')))
     workspace=next
     renderRunners(next.runners)
-    const key=next.jobs.map(j=>[j.id,j.state,j.scene,j.percent].join('/')).join(',')
+    const key=next.revision+'|'+next.jobs.map(j=>[j.id,j.state,j.scene,j.percent,j.blockedSites].join('/')).join(',')
     if (key!==previous) {
       $('empty').hidden=!!next.jobs.length
       $('list').replaceChildren(...next.jobs.map(row))
@@ -337,9 +433,16 @@ async function switchTo(spaceId,projectId) {
   $('edit').disabled=$('new-space').disabled=$('new-project').disabled=false
 }
 $('studio').onclick=()=>{if (workspace) location.assign('/studio')}
+$('manage-storage').onclick=()=>{if (workspace) storagePanel(workspace.active,post,refresh,()=>space)}
 $('assemble').onclick=()=>{if (workspace) location.assign('/studio#'+space+'/'+project+'/assemble')}
 $('spaces').onchange=()=>switchTo($('spaces').value,null)
 $('projects').onchange=()=>switchTo(space,$('projects').value)
+$('view-queue').onclick=async()=>{
+  const next=waitingProject()
+  if (!next.project || busy) return
+  await switchTo(next.workspace,next.project)
+  if (workspace?.selected.id===next.project) $('takes').focus()
+}
 function editor(kind) {
   if (!workspace) return
   const group=kind==='space',edit=kind==='edit'
@@ -405,6 +508,24 @@ $('new-project').onclick=()=>editor('new')
 $('edit').onclick=()=>editor('edit')
 $('cancel-edit').onclick=()=>$('editor').close()
 $('editor').oncancel=e=>{if ($('save').disabled) e.preventDefault()}
+function manage(suggestions=[],fromTake=false) {
+  const opened=workspace
+  if (!opened?.manageResources) return
+  const current=()=>opened.selected.id===workspace?.selected.id && opened.active.id===workspace.active.id &&
+    opened.selected.version===workspace.selected.version && opened.live.id===workspace.live?.id && workspace.manageResources
+  connections(opened.live.origins,suggestions,async origins=>{
+    if (!current()) throw Error('The project changed. Reopen site connections.')
+    await post('projects/resources',{version:opened.selected.version,site:opened.plan.site,origins})
+    await refresh()
+  },()=>{
+    if (!current()) throw Error('The project changed. Reopen site connections.')
+    if (form.elements.target.value!=='managed') throw Error('Select Cloud runner to check this site.')
+    $('private-start').checked=true
+    enable()
+    form.requestSubmit()
+  },fromTake)
+}
+$('connections').onclick=()=>manage()
 form.onchange=enable
 form.onsubmit=async event=>{
   event.preventDefault()
@@ -422,15 +543,23 @@ form.onsubmit=async event=>{
     body.storage=$('storage').value
   }
   try {
+    const opened=workspace
     const site=workspace.plan?.site
+    const provider=body.live && $('private-start').checked && $('private-provider').value==='microsoft'?workspace.microsoft:null
+    if (provider) body.live=provider.id
     const session=body.live && $('private-start').checked?await endpoint():null
     if (session) body.controller=session.publicKey
     const job=await post('jobs',body)
+    let review
     if (session) {
-      try {await privatePanel(post,job,session,site)}
+      try {review=await privatePanel(post,job,session,site,provider?.signin[0],opened.manageResources)}
       catch {error('The private browser disconnected or timed out. Check recent recordings before starting another take.')}
     }
     await refresh()
+    if (review && opened.selected.id===workspace?.selected.id && opened.live.id===workspace.live?.id) {
+      manage(review)
+      return
+    }
     $('takes').scrollIntoView({block:'nearest'})
   } catch (e) {error(e.status && e.status<500?e.message:'Recording request unconfirmed. Check recent recordings before trying again.')}
   finally {busy=false;if (workspace) enable()}

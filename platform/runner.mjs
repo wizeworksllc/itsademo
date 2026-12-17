@@ -11,17 +11,18 @@ import { runScriptedTake,artwork } from '../web/local-takes.mjs'
 import { forma,presentation } from './forma.mjs'
 import { createRecorder } from './docker-render.mjs'
 import { eligible,verifyCopy } from './site-copy.mjs'
-import { livePolicy } from './live-sites.mjs'
+import { livePolicy,jobPolicy,projectPolicies } from './live-sites.mjs'
 
-// An approval comes only from local supervisor configuration, never a job.
-export function accept(job,origin,agent,site,policies,publicSites=false) {
+// Policies come from supervisor configuration and the separate leased
+// project permission lookup. A job or draft cannot extend them.
+export function accept(job,origin,agent,site,policies,publicSites=false,liveMicrosoft=false) {
   const revision=job.project==='studio'?customRevision(job.draft):
     forma(origin,job.draft?.name,job.draft?.scenes?.[1]?.steps?.[2]?.input,job.draft)
   const {draft,id:hash}=revision
   const scope=agent.previewPool?/^[a-f0-9-]{36}$/.test(job.workspace):job.workspace===agent.workspace
   const snapshot=agent.previewPool && site && site.workspace===job.workspace && eligible(site.copy,revision)
     ?verifyCopy(site.copy):null
-  const live=agent.previewPool && !snapshot?livePolicy(policies,revision,publicSites):null
+  const live=agent.previewPool && !snapshot?jobPolicy(livePolicy(policies,revision,publicSites),liveMicrosoft,job):null
   if (job.protocol!==2 || job.kind!=='record' || job.project!==revision.project || !scope ||
       !/^[a-f0-9-]{36}$/.test(job.id) || (revision.plan && agent.previewPool && !job.snapshot && !job.live) ||
       !recordingOptions(revision.plan,job,{snapshot,live:live?.id}) ||
@@ -98,12 +99,12 @@ export function sampleRequest(origin,job,accepted) {
     kit:job.draft.brand?accepted.brand:undefined}
 }
 
-async function runManaged(image,request,signal,update,complete,control) {
-  const dir=await mkdtemp(join(tmpdir(),'itsademo-record-'))
+async function runManaged(image,request,signal,update,complete,control,owner,scratch) {
+  const dir=await mkdtemp(join(scratch??tmpdir(),'itsademo-record-'))
   try {
     const deadline=AbortSignal.any([signal,AbortSignal.timeout(request.controller?310000:120000)])
     deadline.throwIfAborted()
-    const container=await createRecorder(image)
+    const container=await createRecorder(image,owner)
     const report=await container.run(dir,request,deadline,scene=>update('recording',scene),request.live,control)
     if (report.scenario?.sha256!==request.revision || report.settings?.profile!==false ||
         report.siteCopy?.sha256!==request.snapshot || report.siteCopy?.captured!==request.copy?.captured ||
@@ -113,8 +114,8 @@ async function runManaged(image,request,signal,update,complete,control) {
   } finally {await rm(dir,{recursive:true,force:true})}
 }
 
-export async function listen({origin,token,agent,recorder,site,policies,publicSites=false,log=()=>{},approveTake,
-  folder=join(homedir(),'.itsademo','recordings')},shutdown) {
+export async function listen({origin,token,agent,recorder,site,policies,publicSites=false,liveMicrosoft=false,projectResources=false,log=()=>{},approveTake,
+  owner,scratch,singleJob=false,folder=join(homedir(),'.itsademo','recordings')},shutdown) {
   async function call(path,body={},lease,headers={},signal=shutdown) {
     const binary=Buffer.isBuffer(body)
     const timeout=path.endsWith('/finish')?300000:binary?45000:5000
@@ -144,7 +145,14 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
       }
     }
     try {
-      const draft=accept(job,origin,agent,recorder?site:undefined,recorder?policies:undefined,!!recorder && publicSites)
+      if (singleJob && (!job.live || job.project!=='studio' || job.target!=='managed'))
+        throw Error('Expected a live cloud recording.')
+      let approved=recorder?policies:undefined
+      if (recorder && job.live && agent.previewPool && projectResources && publicSites) {
+        const origins=await call(path+'resources',{},job.lease,{},signal)
+        approved=projectPolicies(policies,customRevision(job.draft).plan.site,origins)
+      }
+      const draft=accept(job,origin,agent,recorder?site:undefined,approved,!!recorder && publicSites,liveMicrosoft)
       await beat()
       signal.throwIfAborted()
       let missed=0
@@ -200,10 +208,26 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
       if (recorder) {
         if (!agent.previewPool) throw Error('Expected a managed job.')
         const request=custom?{revision:job.revision,draft:job.draft,controller:job.controller,kit:job.draft.brand?draft.brand:undefined,
-          ...(job.live?{live:livePolicy(policies,customRevision(job.draft),publicSites)}:{copy:site.copy,snapshot:job.snapshot})}
+          ...(job.live?{live:jobPolicy(livePolicy(approved,customRevision(job.draft),publicSites),liveMicrosoft,job)}:
+            {copy:site.copy,snapshot:job.snapshot})}
           :sampleRequest(origin,job,draft)
-        const control=job.controller?packet=>call(path+'control',packet,job.lease,{},signal):undefined
-        await runManaged(recorder,request,signal,update,complete,control)
+        const suggest=!!(request.live && projectResources && publicSites &&
+          !policies.some(p=>p.origins[0]===request.live.origins[0]))
+        if (suggest) request.suggest=true
+        let privateStart=!!job.controller,reported=false
+        const control=privateStart || suggest?async packet=>{
+          if (privateStart) {
+            const reply=await call(path+'control',packet,job.lease,{},signal)
+            if (packet.done===true) privateStart=false
+            return reply
+          }
+          if (!suggest || reported || !Array.isArray(packet.suggestions)) throw Error('Unexpected recorder message.')
+          reported=true
+          // A missed tip must never discard a good recording.
+          await call(path+'suggestions',{sites:packet.suggestions},job.lease,{},signal).catch(()=>{})
+          return {}
+        }:undefined
+        await runManaged(recorder,request,signal,update,complete,control,owner,scratch)
       } else await runScriptedTake(draft,signal,update,complete,custom?(job.profile?'device-profile':'device'):'start')
     } catch (error) {
       clearInterval(heartbeat)
@@ -216,6 +240,12 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
         :progress(cancelling?'cancelled':'failed')).catch(()=>null)
       if (result?.state==='cancelling') await progress('cancelled').catch(()=>{})
     } finally {clearInterval(heartbeat)}
+  }
+  if (singleJob) {
+    if (!recorder || !agent.previewPool || agent.target!=='managed') throw Error('An isolated recorder is required.')
+    const job=await call('claim')
+    if (job) await perform(job)
+    return
   }
   while (!shutdown.aborted) {
     try {
@@ -232,5 +262,6 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
 if (process.send && process.argv[1]===fileURLToPath(import.meta.url)) {
   const stop=new AbortController()
   process.once('disconnect',()=>stop.abort())
-  process.once('message',config=>listen(config,stop.signal).catch(()=>{process.exitCode=1}))
+  process.once('message',config=>listen(config,stop.signal).catch(()=>{process.exitCode=1})
+    .finally(()=>{if (process.connected) process.disconnect()}))
 }
