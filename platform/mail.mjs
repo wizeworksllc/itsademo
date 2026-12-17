@@ -23,12 +23,14 @@ export function providers(env) {
   }
 }
 
+// deliver(kind,to,data) renders any template in email/templates.mjs and
+// sends it. Without a provider it saves the text and HTML under
+// folder/mail/ instead. Calling the mailer with a kind gives Better Auth's
+// verify and reset senders.
 export function mailer(origin,folder,send) {
   const directory=join(folder,'mail')
-  return kind=>async({user,token})=>{
-    const url=origin+'/#'+kind+'='+encodeURIComponent(token)
-    const {subject,html,text}=render(kind,{name:user.name,url,origin})
-    const to=user.email
+  async function deliver(kind,to,data) {
+    const {subject,html,text}=render(kind,{origin,...data})
     if (send) {
       // Avoid making a reset response depend on the recipient's delivery time.
       void send({to,subject,text,html}).catch(()=>console.error('ItsaDemo! could not deliver an account email. Check mail settings.'))
@@ -39,4 +41,7 @@ export function mailer(origin,folder,send) {
     await writeFile(join(directory,kind+'-'+id+'.txt'),'To: '+to+'\n'+text+'\n',{mode:0o600})
     await writeFile(join(directory,kind+'-'+id+'.html'),html,{mode:0o600})
   }
+  const account=kind=>async({user,token})=>
+    deliver(kind,user.email,{name:user.name,url:origin+'/#'+kind+'='+encodeURIComponent(token)})
+  return Object.assign(account,{deliver})
 }
