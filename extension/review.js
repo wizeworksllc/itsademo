@@ -26,12 +26,9 @@ function discard(){
 port.onDisconnect.addListener(discard)
 const watch=setInterval(()=>{if(Date.now()-lastPing>15000)discard()},2000)
 function draw(frame){
-  if(!canvas.width||!output){
-    const scale=Math.min(1,1920/frame.displayWidth,1080/frame.displayHeight)
-    canvas.width=Math.max(2,Math.floor(frame.displayWidth*scale/2)*2)
-    canvas.height=Math.max(2,Math.floor(frame.displayHeight*scale/2)*2)
-  }
-  const scale=Math.min(canvas.width/frame.displayWidth,canvas.height/frame.displayHeight)
+  // Chrome may center the tab in a padded stream. Use the same viewport
+  // as the normalized step coordinates, trimming padding without stretching.
+  const scale=Math.max(canvas.width/frame.displayWidth,canvas.height/frame.displayHeight)
   const w=frame.displayWidth*scale,h=frame.displayHeight*scale
   ctx.fillRect(0,0,canvas.width,canvas.height)
   ctx.drawImage(frame,(canvas.width-w)/2,(canvas.height-h)/2,w,h)
@@ -45,10 +42,15 @@ async function frames(source){
     draw(value)
   }
 }
-async function start(id){
+async function start(id,{width,height}){
   if(!type||stream||finished)throw Error()
+  if(!output){
+    const scale=Math.min(1,1920/width,1080/height)
+    canvas.width=Math.max(2,Math.round(width*scale/2)*2)
+    canvas.height=Math.max(2,Math.round(height*scale/2)*2)
+  }
   const media=await navigator.mediaDevices.getUserMedia({audio:false,video:{mandatory:{
-    chromeMediaSource:'tab',chromeMediaSourceId:id,maxFrameRate:30
+    chromeMediaSource:'tab',chromeMediaSourceId:id,maxFrameRate:30,maxWidth:canvas.width,maxHeight:canvas.height
   }}})
   if(finished){media.getTracks().forEach(t=>t.stop());return}
   stream=media
@@ -108,11 +110,11 @@ async function review(cloud){
   clearInterval(watch)
   finished=true
 }
-port.onMessage.addListener(async({op,id,cloud})=>{
+port.onMessage.addListener(async({op,id,cloud,viewport})=>{
   lastPing=Date.now()
   try{
     if(op==='ping')return
-    if(op==='start')await start(id)
+    if(op==='start')await start(id,viewport)
     else if(op==='private'){
       release()
       if(recorder?.state==='recording')recorder.pause()

@@ -30,8 +30,9 @@ try{
   const file=resolve(extension,name)
   await writeFile(file,(await readFile(file,'utf8')).replaceAll('http://127.0.0.1:4175',origin))
  }
- browser=await chromium.launchPersistentContext('',{channel:'chromium',headless:true,chromiumSandbox:true,
-  viewport:{width:1440,height:900},args:['--enable-unsafe-extension-debugging','--disable-extensions-except='+extension,'--load-extension='+extension]})
+ const native=process.argv.includes('--native-window')
+ browser=await chromium.launchPersistentContext('',{channel:'chromium',headless:!native,chromiumSandbox:true,
+  viewport:native?null:{width:1440,height:900},args:['--enable-unsafe-extension-debugging','--disable-extensions-except='+extension,'--load-extension='+extension]})
  const worker=browser.serviceWorkers()[0]||await browser.waitForEvent('serviceworker')
  const errors=[]
  browser.on('page',tab=>tab.on('pageerror',e=>errors.push(e.message)))
@@ -261,6 +262,10 @@ try{
  await film.saveAs(moviePath)
  const probe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',moviePath]))
  assert.deepEqual(probe.streams.map(s=>s.codec_name),['h264'])
+ const {width,height}=probe.streams[0]
+ const ratio=await site.evaluate(()=>innerWidth/innerHeight)
+ assert.ok(Math.abs(width/height/ratio-1)<0.005,'Video and target positions must use the same proportions')
+ assert.ok(width<=1920&&height<=1080&&width%2===0&&height%2===0)
  const colors=execFileSync('ffmpeg',['-v','error','-i',moviePath,'-vf','scale=1:1','-fps_mode','passthrough','-enc_time_base','1:10000','-f','rawvideo','-pix_fmt','rgb24','-'])
  const channels=[0,0,0]
  for(let i=0;i<colors.length;i+=3){

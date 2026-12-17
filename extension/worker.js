@@ -54,6 +54,14 @@ async function replay(l,plan,run){
   const marks=[]
   let elapsed=0,started
   let recording=false
+  let viewport
+  async function checkFrame(){
+    const next=await safeScreen(l)
+    if(!next.width||!next.height)throw Error('Show the application tab before recording.')
+    viewport??=next
+    if(Math.abs(next.width/next.height/(viewport.width/viewport.height)-1)>0.005)
+      throw Error('The tab changed shape. Keep the window size steady while recording and try again.')
+  }
   const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
   const check=()=>{
     if(playing!==run||run.cancelled)throw Error('Playback stopped.')
@@ -127,16 +135,16 @@ async function replay(l,plan,run){
       await progress('running')
       await loaded()
       if(movie){
-        await safeScreen(l)
+        await checkFrame()
         check()
         if(!recording){
-          await movie.start()
+          await movie.start(viewport)
           started=performance.now()
           recording=true
           await badge(l,'VID')
           await sleep(650)
           await current()
-          await safeScreen(l)
+          await checkFrame()
         }
         check()
       }
@@ -147,13 +155,13 @@ async function replay(l,plan,run){
         while(Date.now()<end){
           await sleep(Math.min(250,end-Date.now()))
           await current()
-          if(movie)await safeScreen(l)
+          if(movie)await checkFrame()
         }
       }else if(step.action!=='wide'){
         const deadline=Date.now()+5500
         for(;;){
           await loaded()
-          if(movie)await safeScreen(l)
+          if(movie)await checkFrame()
           check()
           const [response]=await chrome.scripting.executeScript({
             target:{tabId:l.tab},func:applyInTab,args:[l.origin,step,!!(movie&&plan.cloud)]
@@ -173,14 +181,14 @@ async function replay(l,plan,run){
         await sleep(movie?650:step.action==='click'?220:80)
         await loaded()
       }
-      if(movie)await safeScreen(l)
+      if(movie)await checkFrame()
       await progress('passed')
     }
     if(movie){
       if(recording){
         await sleep(850)
         await loaded()
-        await safeScreen(l)
+        await checkFrame()
       }
       check()
       await movie.finish(plan.cloud?{...plan.cloud,marks,studio:l.studio,document:l.document,link:l.id}:null)

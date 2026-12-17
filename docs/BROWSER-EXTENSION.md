@@ -1,6 +1,6 @@
 # Author a scenario in your browser
 
-ItsaDemo! Scenario Recorder 0.4.0 is an unpacked desktop extension for Chrome and Edge. Build steps, rehearse, or make a silent walkthrough in the application tab you choose. You can keep the original on your device or explicitly upload it for a private Studio render. Neither path launches another browser or repeats your actions.
+ItsaDemo! Scenario Recorder 0.4.1 is an unpacked desktop extension for Chrome and Edge. Build steps, rehearse, or make a silent walkthrough in the application tab you choose. You can keep the original on your device or explicitly upload it for a private Studio render. Neither path launches another browser or repeats your actions.
 
 ## Set up once
 
@@ -31,6 +31,8 @@ For an existing scenario, choose **Use browser extension**, switch to your appli
 | **Run from here** | Starts with the selected step on the current page and continues through the remaining scenes. |
 | **Run in tab** or **Preview all** | Opens the scenario's starting URL in the linked tab, then runs every step. This keeps the browser session and any existing account changes. |
 | **Record video** | Runs the full scenario from its starting URL and opens a local video for review. |
+
+Size the application window before recording. Keep its proportions steady through sign-in and playback so zoom and highlights stay aligned. If the window changes shape, the extension stops the take. Check which actions already ran before starting again.
 
 Review the address, actions and test values. **Confirm and run** uses the current draft, including unsaved edits. Actions can submit forms or change real data. Use test accounts and safe test values. Avoid repeating an action if you aren't sure whether it completed.
 
@@ -74,6 +76,8 @@ Cloud rendering accepts H.264 MP4s up to 256 MiB, ten minutes and 1,000 recorded
 - To update this build, reload the extension from the browser's extensions page and reload Studio. To remove it, choose **Remove** on the same page.
 
 ## Development check
+
+Use `node platform/extension-check.mjs --native-window` to check the actual desktop tab dimensions. The test compares the encoded video's proportions with the target tab. The default run uses a fixed viewport.
 
 With the local database running, use `npm run test:extension --prefix platform` from the repository root. The check uses the Playwright Chromium build in a disposable profile and temporary workspace. It changes the trusted local Studio port in a temporary copy, triggers the actual extension toolbar, verifies capture, review, approval, playback and cancellation on simulated sites, and checks that no cloud job was submitted. It leaves personal browser profiles untouched.
 
