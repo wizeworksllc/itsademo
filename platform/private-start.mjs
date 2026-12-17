@@ -7,8 +7,36 @@ import { locate } from '../src/locator.js'
 
 const credentials=['[type=password]','[autocomplete~=one-time-code]','[autocomplete~=username]',
   '[autocomplete~=current-password]','[autocomplete~=new-password]'].map(s=>'input'+s+':visible').join(',')
-const editable='input:focus:not([readonly]):not([disabled]),textarea:focus:not([readonly]),[contenteditable=true]:focus'
-const keys=['Tab','Enter','Backspace','ArrowDown','ArrowUp','ArrowLeft','ArrowRight']
+const keys=['Tab','Shift+Tab','Enter','Backspace','ArrowDown','ArrowUp','ArrowLeft','ArrowRight']
+
+// The selected element stays in this browser. Only an opaque selection ID,
+// a fixed category and geometry travel inside the encrypted preview.
+async function selection(tab,epoch,previous) {
+  let element,keep=false
+  try {
+    element=await tab.$(':focus')
+    if (!element) return
+    const box=await element.boundingBox()
+    if (!box || box.width<=0 || box.height<=0) return
+    const kind=await element.evaluate(el=>{
+      if (el.matches(':disabled,[readonly]')) return 'Control'
+      if (el.matches('textarea,[contenteditable=true]')) return 'Text'
+      if (!el.matches('input') || !['text','password','email','tel','number','search','url'].includes(el.type)) return 'Control'
+      if (el.type==='password') return 'Password'
+      if (el.autocomplete==='one-time-code') return 'Code'
+      if (el.type==='email') return 'Email'
+      if (/user.?name|login/i.test([el.autocomplete,el.name,el.id,el.placeholder].join(' '))) return 'Username'
+      return 'Text'
+    })
+    const same=previous && previous.epoch===epoch && previous.kind===kind &&
+      await element.evaluate((el,last)=>el===last,previous.element).catch(()=>false)
+    keep=true
+    return {element,epoch,kind,box,id:same?previous.id:randomUUID()}
+  } finally {
+    if (!keep) await element?.dispose().catch(()=>{})
+    await previous?.element.dispose().catch(()=>{})
+  }
+}
 
 // This runs before the video recorder is constructed. Never persist browser
 // state, write a screenshot file, or include command contents in diagnostics.
@@ -22,7 +50,7 @@ export async function privateStart(page,request,exchange,guard) {
   // Only keep it when the first scripted assertion can verify it in place.
   const first=toScenario(request.draft).scenes[0].steps.find(step=>!['navigate','narrate','caption'].includes(step.action))
   const marker=first?.action==='assert'?locate(page,first.target):null
-  let token=null,approvedEpoch,notice='',ack=0,documentOK=false
+  let token=null,approvedEpoch,notice='',ack=0,documentOK=false,selected
   page.on('response',response=>{
     const req=response.request()
     if (req.isNavigationRequest() && req.frame()===page.mainFrame())
@@ -52,6 +80,8 @@ export async function privateStart(page,request,exchange,guard) {
     checkSite(origin===site || (provider && origin===provider))
     const {width,height}=tab.viewportSize()
     const ready=token
+    selected=await selection(tab,epoch,selected).catch(()=>undefined)
+    const focus=!ready && selected && {kind:selected.kind,box:selected.box,id:selected.id}
     const jpeg=await tab.screenshot({type:'jpeg',quality:52,timeout:4000}).catch(error=>{
       if (tab!==page && tab.isClosed()) return null
       throw error
@@ -59,7 +89,7 @@ export async function privateStart(page,request,exchange,guard) {
     if (!jpeg || guard.current().epoch!==epoch) continue
     checkSite(jpeg.length<570000)
     const home=tab===page && origin===site && (page.url()!==site+'/' || !documentOK)
-    const screen=await channel.seal({jpeg:encode(jpeg),ready,ack,origin,epoch,popup:tab!==page,home,blocked:guard.blocked(),
+    const screen=await channel.seal({jpeg:encode(jpeg),focus,ready,ack,origin,epoch,popup:tab!==page,home,blocked:guard.blocked(),
       notice:notice || (home && !documentOK?'The site returned an error. Open the site home to sign in.':''),
       seconds:Math.ceil((end-Date.now())/1000)})
     const {inputs}=await exchange({key:session.publicKey,screen})
@@ -114,14 +144,16 @@ export async function privateStart(page,request,exchange,guard) {
           checkSite(!provider || origin===provider)
           // Bind text to the focused element in the displayed document. A
           // navigation must never retarget queued text to a different site.
-          const field=await tab.$(editable)
+          if (!selected || selected.kind==='Control' || action.field!==selected.id ||
+              !await selected.element.evaluate(el=>el.matches(':focus')).catch(()=>false) ||
+              guard.current().epoch!==epoch) {
+            notice='The selected field changed. Select it again before sending text.'
+            continue
+          }
           try {
-            if (field && guard.current().epoch===epoch) {
-              try {await field.fill(action.value,{timeout:2000})}
-              catch {notice='Could not enter text. Check the site and select the field again.'}
-            }
-            else notice='Select a text field in the preview first.'
-          } finally {await field?.dispose()}
+            await selected.element.fill(action.value,{timeout:2000})
+            notice='Text sent. Choose the next field or sign in on the page above.'
+          } catch {notice='Could not enter text. Check the site and select the field again.'}
         } else if (action.type==='key' && keys.includes(action.key)) await tab.keyboard.press(action.key)
         else if (action.type==='scroll' && [-1,1].includes(action.direction))
           await tab.mouse.wheel(0,action.direction*320)

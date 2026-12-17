@@ -43,9 +43,11 @@ try {
   const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true})
   phone.setDefaultTimeout(15000)
   const html=await readFile(new URL('./index.html',import.meta.url),'utf8')
+  const css=(await Promise.all(['../web/public/base.css','./style.css'].map(path=>readFile(new URL(path,import.meta.url),'utf8')))).join('\n')
   await phone.route('**/*',async route=>{
     const path=new URL(route.request().url()).pathname
-    if (path==='/') return route.fulfill({contentType:'text/html',body:html.match(/<dialog id="private-panel"[\s\S]*?<\/dialog>/)[0]})
+    if (path==='/') return route.fulfill({contentType:'text/html',body:
+      '<style>'+css+'</style>'+html.match(/<dialog id="private-panel"[\s\S]*?<\/dialog>/)[0]})
     if (['/private-panel.mjs','/private-channel.mjs'].includes(path))
       return route.fulfill({contentType:'text/javascript',body:await readFile(new URL('.'+path,import.meta.url))})
     return route.abort()
@@ -64,6 +66,11 @@ try {
     return tab.publicKey
   },{id,revision,site,provider})
   async function signIn(tab) {
+    async function select(method='tap') {
+      const screen=phone.locator('#private-screen')
+      const position=await screen.evaluate(c=>({x:40*c.clientWidth/c.width,y:25*c.clientHeight/c.height}))
+      await screen[method]({position})
+    }
     await phone.tap('#private-check')
     await phone.getByText(clientRoute?/site returned an error/:provider?/before checking the start page/:/still shows a sign-in field/).waitFor()
     assert.equal(await phone.isVisible('#private-resume'),false)
@@ -73,13 +80,35 @@ try {
     }
     if (provider) {
       assert.equal(await phone.isVisible('#private-text'),false)
-      await phone.tap('#private-screen',{position:{x:40,y:25}})
+      await select()
       await phone.waitForSelector('#private-text:visible')
       assert.equal(await phone.textContent('#private-location'),(popup?'Sign-in window · ':'Current site · ')+provider)
       assert.equal(await phone.isVisible('#private-check'),false)
       assert.equal(await phone.isVisible('#private-popup'),popup)
     }
-    await phone.tap('#private-screen',{position:{x:40,y:25}})
+    if (!provider && !clientRoute) {
+      await select('click')
+      await phone.waitForSelector('#private-text:focus')
+      await phone.waitForSelector('#private-ring:visible')
+      await phone.fill('#private-text',password)
+      await phone.tap('[data-key=Tab]')
+      await phone.getByText(/Send or clear/).waitFor()
+      assert.ok(await phone.inputValue('#private-text')===password)
+      // A site can replace a focused element without a navigation. The old
+      // selection must not authorize a fill on its replacement.
+      await tab.locator('input').evaluate(el=>{
+        const replacement=el.cloneNode()
+        el.replaceWith(replacement)
+        replacement.focus()
+      })
+      await phone.tap('#private-send')
+      await phone.waitForFunction(()=>document.querySelector('#private-text').value==='')
+      await phone.waitForSelector('#private-send:enabled')
+      assert.equal(await tab.locator('input').inputValue(),'')
+    }
+    await select()
+    await phone.waitForSelector('#private-text:focus')
+    await phone.getByText('Password field selected',{exact:true}).waitFor()
     await phone.fill('#private-text',password)
     await phone.tap('#private-send')
     await phone.waitForSelector('#private-send:enabled')

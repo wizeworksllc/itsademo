@@ -9,11 +9,43 @@ export async function privatePanel(post,job,session,site,provider,manageResource
   const events=new AbortController(),queue=[]
   const on=(el,type,handler)=>el.addEventListener(type,handler,{signal:events.signal})
   let channel,after=0,ready=null,waiting=0,starting=false,complete=false,epoch
-  let blocked=[],review
+  const ring=$('ring'),field=$('field'),navigation=[...panel.querySelectorAll('[data-key],[data-scroll]')]
+  let blocked=[],review,selected,follow=false
+  const clearField=()=>{
+    selected=undefined
+    ring.hidden=true
+    text.value=''
+    text.disabled=$('send').disabled=true
+    field.textContent='No field selected'
+    text.placeholder='Select a field above'
+  }
+  function showFocus(focus,allowed) {
+    const editable=allowed && focus && focus.kind!=='Control'
+    const changed=selected!==focus?.id
+    if (changed || !editable) clearField()
+    if (!focus) return
+    selected=focus.id
+    const {x,y,width,height}=focus.box
+    Object.assign(ring.style,{left:100*x/canvas.width+'%',top:100*y/canvas.height+'%',
+      width:100*width/canvas.width+'%',height:100*height/canvas.height+'%'})
+    ring.hidden=false
+    if (changed && view.classList.contains('zoomed')) centerRing()
+    if (editable) {
+      text.disabled=$('send').disabled=false
+      field.textContent=focus.kind+' field selected'
+      text.placeholder='Type here'
+      if (follow) text.focus({preventScroll:true})
+    }
+  }
+  function centerRing() {
+    if (ring.hidden) return
+    view.scrollLeft=ring.offsetLeft+(ring.offsetWidth-view.clientWidth)/2
+    view.scrollTop=ring.offsetTop+(ring.offsetHeight-view.clientHeight)/2
+  }
   const hide=()=>{
     canvas.hidden=true
     canvas.width=0
-    text.value=''
+    clearField()
     $('location').hidden=$('popup').hidden=true
     $('blocked').hidden=true
     $('controls').hidden=$('check').hidden=$('back').hidden=$('resume').hidden=true
@@ -31,14 +63,21 @@ export async function privatePanel(post,job,session,site,provider,manageResource
   on($('blocked'),'click',()=>{review=blocked;panel.close()})
   on(window,'pagehide',()=>{hide();panel.close()})
   const send=action=>{
-    if (!after || waiting || starting || queue.length>=32) return
-    if (ready && !['resume','back'].includes(action.type)) return
-    queue.push({...action,epoch})
-    if (['home','check','back','resume','text'].includes(action.type)) {
-      waiting=-1
-      $('home').disabled=$('check').disabled=$('resume').disabled=$('back').disabled=$('send').disabled=true
-      hint.textContent='Waiting for the cloud browser…'
+    if (!after || waiting || starting || queue.length>=32) return false
+    if (ready && !['resume','back'].includes(action.type)) return false
+    if (text.value && action.type!=='text') {
+      hint.textContent='Send or clear the text before moving to another field.'
+      text.focus()
+      return false
     }
+    queue.push({...action,epoch})
+    follow=action.type==='click' || ['Tab','Shift+Tab'].includes(action.key)
+    waiting=-1
+    for (const el of navigation) el.disabled=true
+    $('home').disabled=$('check').disabled=$('resume').disabled=$('back').disabled=$('popup').disabled=true
+    clearField()
+    hint.textContent=follow?'Checking the selected field…':'Waiting for the cloud browser…'
+    return true
   }
   on(canvas,'click',event=>{
     const rect=canvas.getBoundingClientRect()
@@ -47,20 +86,22 @@ export async function privatePanel(post,job,session,site,provider,manageResource
   })
   on($('zoom'),'click',()=>{
     $('zoom').textContent=view.classList.toggle('zoomed')?'Fit screen':'Zoom in'
+    centerRing()
   })
   for (const el of panel.querySelectorAll('[data-key]')) on(el,'click',()=>send({type:'key',key:el.dataset.key}))
   for (const el of panel.querySelectorAll('[data-scroll]')) on(el,'click',()=>send({type:'scroll',direction:Number(el.dataset.scroll)}))
   on($('send'),'click',()=>{
-    if (text.value) send({type:'text',value:text.value})
-    text.value=''
+    if (text.value && selected) send({type:'text',field:selected,value:text.value})
   })
-  on(text,'keydown',event=>{if (event.key==='Enter') $('send').click()})
-  on($('check'),'click',()=>{text.value='';send({type:'check'})})
-  on($('home'),'click',()=>{text.value='';send({type:'home'})})
+  on(text,'keydown',event=>{
+    if (event.key==='Enter' && !event.isComposing) {event.preventDefault();$('send').click()}
+  })
+  on($('check'),'click',()=>send({type:'check'}))
+  on($('home'),'click',()=>send({type:'home'}))
   on($('back'),'click',()=>send({type:'back'}))
   on($('popup'),'click',()=>send({type:'closePopup'}))
   on($('resume'),'click',()=>{
-    send({type:'resume',token:ready})
+    if (!send({type:'resume',token:ready})) return
     starting=true
     hide()
     $('status').textContent='Starting'
@@ -97,7 +138,7 @@ export async function privatePanel(post,job,session,site,provider,manageResource
           canvas.getContext('2d').drawImage(image,0,0)
           canvas.hidden=false
         } finally {image.close()}
-        if (epoch!==frame.epoch) text.value=''
+        if (epoch!==frame.epoch) clearField()
         epoch=frame.epoch
         const atProvider=!!provider && frame.origin===provider
         const canCheck=frame.origin===site && !frame.popup
@@ -107,23 +148,26 @@ export async function privatePanel(post,job,session,site,provider,manageResource
         blocked=frame.blocked??[]
         $('blocked').hidden=!manageResources || !blocked.length || !!frame.ready
         $('blocked').textContent='Stop and review blocked sites ('+blocked.length+')'
-        text.parentElement.hidden=!!provider && !atProvider
+        $('entry').hidden=!!provider && !atProvider
         $('time').textContent=Math.floor(frame.seconds/60)+':'+String(frame.seconds%60).padStart(2,'0')
         if (waiting===0 || (waiting>0 && frame.ack>=waiting)) {
           waiting=0
-          $('home').disabled=$('check').disabled=$('resume').disabled=$('back').disabled=$('send').disabled=false
+          for (const el of navigation) el.disabled=false
+          $('home').disabled=$('check').disabled=$('resume').disabled=$('back').disabled=$('popup').disabled=false
+          showFocus(frame.focus,!$('entry').hidden)
+          follow=false
           $('home').hidden=!frame.home
           ready=frame.ready
           $('controls').hidden=!!ready
           $('check').hidden=!!ready || !canCheck
           $('back').hidden=$('resume').hidden=!ready
           $('title').textContent=ready?'Review the first screen':manageResources && !provider?'Private preview':'Private sign-in'
-          hint.textContent=ready?'Check for personal details. Your workspace can review the video and report.':
+          if (!text.value) hint.textContent=ready?'Check for personal details. Your workspace can review the video and report.':
             frame.notice || (atProvider?'Verify the Microsoft address before sending text. Complete sign-in to return to the app.':
               frame.popup?'Finish in the sign-in window. Close it when the app confirms you’re signed in.':
               provider?'Choose Microsoft in the app. Once you return, check the start page.':
-              manageResources?'Check for missing content. If you need to sign in, tap a field and send text. Choose Check start page when ready.':
-              'Tap a field, then send text. After signing in, check the start page to preview the first screen.')
+              !text.disabled?'Check the highlighted field. Type below and choose Send text.':
+              'Tap a field above or choose Next field. After signing in, choose Check start page.')
         }
       }
       await wait(220)
