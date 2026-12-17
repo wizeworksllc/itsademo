@@ -38,6 +38,16 @@ The initial browser check failed because it assumed Docker's filter count. After
 
 Both private H.264 files were 1440 × 810. Each SHA-256 matched its stored checksum and FFprobe decoded every frame. The first played through to the HTTP 200 response and generated UUID in Studio. The blocked Google Fonts request did not prevent the walkthrough. Leave optional domains blocked unless the user needs them. The [stop workflow](https://github.com/wizeworksllc/itsademo/actions/runs/49969376858) paused KEDA, scaled the relay to zero and removed temporary access. The videos remain in the test workspace.
 
+## Authenticated browser results
+
+On 16 December 2026, the [private Studio trial](https://github.com/wizeworksllc/itsademo/actions/runs/49990025450) reached the protected SauceDemo catalog with capture off. The first-screen review expired before capture. A later preview started after the queue check and was interrupted by shutdown. Neither produced a movie. The stop workflow now checks for active browser pods again before shutdown. Keep checking the queue as well.
+
+The separate [automated Azure check](https://github.com/wizeworksllc/itsademo/actions/runs/49992516834) passed with an Azure Kata browser and a local phone-sized Studio panel. The controller used the published training account. The first attempt stopped at sandbox verification because a Kata exec process lacked the entrypoint's NoNewPrivs flag. The test launcher now applies `setpriv --no-new-privs` before Node starts. The original renderer checks still run.
+
+The test verified zoom, forward and backward navigation, focus outlines on both fields and private text submission. All 19 reported steps across four scenes completed. The H.264 movie ran 25.767 seconds at 1440 × 810. Its SHA-256 matched the report. All 773 frames decoded and passed the login-screen comparison. No sample values were found in the movie bytes or serialized job and report. Two resource requests were blocked. Visual review confirmed Products, the open price menu, the $9.99 bike light and the return to Products. The test left the cart alone.
+
+A separate local Studio run with PostgreSQL and Azurite passed background capture, playback, download, checksum verification and cancellation before approval. The Azure check saved its video locally. A complete authenticated recording through hosted Studio and a physical phone test remain open.
+
 ## Readiness checks
 
 The shared cluster now has Cilium enforcement, managed KEDA and a separate Kata Spot pool capped at $0.06 per allocated compute hour. The first blank check scaled from zero to one and confirmed the relay was reachable while the six restricted TCP destinations were blocked. Repeat the checks on every trial.

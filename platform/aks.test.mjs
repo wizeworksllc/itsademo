@@ -337,7 +337,9 @@ function storePod() {
   assert.deepEqual(spec.volumes.map(v=>v.name),['scratch'])
   assert.equal(spec.containers.length,1)
   assert.match(spec.containers[0].image,/^ghcr\.io\/wizeworksllc\/itsademo-record@sha256:[a-f0-9]{64}$/)
-  return [...kube,'exec','-i',metadata.name,'-c','browser','--','node']
+  // Kata exec sessions can start without the entrypoint's NoNewPrivs bit.
+  // Set it before Node starts and still verify Chromium's additional sandbox.
+  return [...kube,'exec','-i',metadata.name,'-c','browser','--','setpriv','--no-new-privs','node']
 }
 
 if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS relay'+(store?' with private sign-in':''),{timeout:165000},async t=>{

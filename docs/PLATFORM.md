@@ -6,7 +6,7 @@ The website, Studio and review player belong on the web. A managed recording mus
 
 The assistant stays with the author. The hosted MCP service can guide and compile drafts. It has no authority to run a draft, publish a video or retrieve a browser session. A future authenticated integration needs explicit workspace grants and an author-reviewed action plan. The recording platform itself needs no model calls.
 
-The [platform](../platform/README.md) serves [hosted Studio](https://studio.itsademo.app/) with Better Auth, PostgreSQL and private Azure Blob storage. The [AKS recording orchestrator](AKS-RECORDING.md) passed the isolation probe and saved two signed-out public walkthroughs in a single production test workspace. Cloud capture remains gated. Phone, private sign-in, cold-start cancellation and eviction checks remain open on AKS.
+The [platform](../platform/README.md) serves [hosted Studio](https://studio.itsademo.app/) with Better Auth, PostgreSQL and private Azure Blob storage. The [AKS recording orchestrator](AKS-RECORDING.md) passed the isolation probe and saved two signed-out public walkthroughs in a single production test workspace. A [separate Azure browser test](AKS-RECORDING.md#authenticated-browser-results) passed private sign-in, field navigation and capture with the public SauceDemo account and a local controller. Cloud capture remains gated. Complete signed-in capture and playback through hosted Studio, physical phone testing, cold-start cancellation and eviction checks remain open.
 
 ## Cloud recording launch requirements
 
