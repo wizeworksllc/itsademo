@@ -65,7 +65,7 @@ export function renderBroker(jobs,brands,checked) {
       const kit=style?await brands.get(user.workspace,style):undefined
       requireThat(!closed && active.get(worker)===task,409)
       if (task.agent) await jobs.rendering(task.agent,id,lease)
-      return {kind,id,lease,plan,sources,kit}
+      return {kind,id,lease,plan,sources,kit,masks:task.cut.masks}
     } catch (error) {
       if (task) {
         release(task,error)
@@ -82,7 +82,7 @@ export function renderBroker(jobs,brands,checked) {
       await read(req,false)
       return reply(await claim(worker))
     }
-    const route=/^\/v1\/render\/([a-f0-9-]{36})\/(source|progress|preview|details|begin|part|finish)$/.exec(path)
+    const route=/^\/v1\/render\/([a-f0-9-]{36})\/(source|progress|preview|mask|details|begin|part|finish)$/.exec(path)
     requireThat(route,404)
     const [,id,action]=route,task=active.get(worker)
     requireThat(task && task.id===id && task.lease===req.headers['x-job-lease'],409,'Render expired.')
@@ -111,12 +111,17 @@ export function renderBroker(jobs,brands,checked) {
       release(task,null,{width,height,frames,audio})
       return reply({})
     }
-    if (action==='preview') {
+    if (action==='preview' || action==='mask') {
       const length=Number(req.headers['content-length'])
-      requireThat(kind==='preview' && !task.streaming && req.headers['content-type']==='video/mp4' &&
+      requireThat(kind===action && !task.streaming && req.headers['content-type']==='video/mp4' &&
         Number.isSafeInteger(length) && length>8 && length<=maxMovie,422)
       task.streaming=true
       try {
+        if (kind==='mask') {
+          const record=task.cut.selected.values().next().value
+          const current=await jobs.movie(task.user.workspace,record.id)
+          requireThat(current.checksum===record.checksum && active.get(worker)===task,409)
+        }
         task.res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':length,'Cache-Control':'private, no-store'})
         await pipeline(req,task.res,{signal:task.signal})
         release(task)

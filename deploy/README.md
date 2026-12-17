@@ -40,6 +40,12 @@ Mail is required: without it nobody can verify an account, so the API refuses to
 
 [network-policy.yaml](k8s/network-policy.yaml) denies all traffic, then allows Caddy to `site`, `app` and `mcp`, `render` to `app`, and `app` to its database subnet and public HTTPS. The cluster enforces it only after Cilium network policy is turned on in wize-infrastructure.
 
+## Recording and review
+
+The API applies migrations through 013 on startup. Roll out the matching API and render image together. The render worker handles video inspection, assembly exports and interactive privacy masks. Masked copies return directly to the browser for review and download. They do not replace originals. The static site serves the guides at `/site-connections` and `/recording-storage`.
+
+The optional API settings `ITSADEMO_CLOUD_STARTS_24H` and `ITSADEMO_WORKSPACE_MEDIA_BYTES` are unset by default. See [workspace storage](../platform/README.md#storage-and-trash) and [account starts](../platform/README.md#account-cloud-starts). The settings do not start a recording worker.
+
 ## Not here yet
 
 - **Managed cloud recording.** It will run in Azure Container Apps jobs (`itsademo_recorder_enabled` in wize-infrastructure, off by default): zero when idle, at most 2 at a time, never retried. The recorder polls the API with `ITSADEMO-RUNNER-TOKEN`. The API needs a `/v1/runner/backlog` count for the scaler and an external runner credential. Register `Microsoft.App` in the subscription first.

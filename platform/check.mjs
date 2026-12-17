@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir,mkdtemp,readFile,readdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -316,6 +317,10 @@ try {
   await tablet.waitForSelector('#review-video:visible')
   await tablet.waitForFunction(()=>document.querySelector('#review-video').readyState>=2)
   assert.equal(await tablet.locator('#project-review .moments button').count(),3)
+  await tablet.click('#take-mask')
+  await tablet.waitForSelector('#masks .mask-work:visible, #mask-notice:visible')
+  assert.equal(await tablet.textContent('#mask-notice'),'')
+  await tablet.click('#masks .close')
   await tablet.locator('#project-review .moments button').nth(1).click()
   await tablet.waitForFunction(()=>document.querySelector('#review-video').currentTime>0)
   await tablet.screenshot({path:join(folder,'workspace-review.png')})
@@ -367,6 +372,50 @@ try {
   await tablet.waitForSelector('#review-video:visible')
   assert.equal(await tablet.locator('#project-review .moments button').count(),2)
   assert.ok(await tablet.isHidden('#take-add'))
+  await tablet.setViewportSize({width:390,height:844})
+  const originalVideo={id:result.id,checksum:result.checksum}
+  assert.equal((await post(tablet,'assembly/mask-info',originalVideo,separate)).status(),404)
+  await tablet.click('#take-mask')
+  await tablet.waitForSelector('#masks .mask-work:visible, #mask-notice:visible')
+  assert.equal(await tablet.textContent('#mask-notice'),'')
+  await tablet.click('#mask-add')
+  for (const [key,value] of Object.entries({first:3,last:78,x:0,y:0,width:96,height:96})) {
+    await tablet.fill('#mask-'+key,String(value))
+    await tablet.press('#mask-'+key,'Tab')
+  }
+  await tablet.locator('#mask-color').evaluate(el=>{el.value='#ff00ff';el.dispatchEvent(new Event('change'))})
+  await tablet.screenshot({path:join(folder,'mask-editor.png')})
+  assert.ok(await tablet.locator('#masks').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  const submitted=tablet.waitForRequest(r=>r.url().endsWith('/assembly/mask'))
+  await tablet.click('#render-masks')
+  const body=(await submitted).postDataJSON()
+  await tablet.waitForSelector('#masked-result a:visible',{timeout:60000})
+  await tablet.screenshot({path:join(folder,'masked-copy.png')})
+  assert.ok(await tablet.locator('#masked-result').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  assert.ok(await tablet.locator('#masked-result').evaluate(el=>
+    el.querySelector('video').getBoundingClientRect().bottom<=el.querySelector('a').getBoundingClientRect().top))
+  const [copy]=await Promise.all([tablet.waitForEvent('download'),tablet.click('#masked-result a')])
+  assert.match(copy.suggestedFilename(),/^masked-/)
+  const file=await copy.path()
+  const streams=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','stream=codec_type,nb_frames','-of','json',file],
+    {encoding:'utf8',windowsHide:true})).streams
+  assert.deepEqual(streams,[{codec_type:'video',nb_frames:'82'}])
+  const pixels=execFileSync('ffmpeg',['-v','error','-i',file,'-vf','crop=24:24:20:20,scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],{windowsHide:true})
+  assert.equal(pixels.length,82*3)
+  for (let n=0;n<82;n++) {
+    const [r,g,b]=pixels.subarray(n*3,n*3+3)
+    assert.equal(r>230 && g<25 && b>230,n>=3 && n<=78,'Mask at frame '+n)
+  }
+  assert.equal((await post(tablet,'assembly/mask',body,separate)).status(),404)
+  const bad=structuredClone(body)
+  bad.plan.ranges[0].last=82
+  assert.equal((await post(tablet,'assembly/mask',bad,after)).status(),422)
+  bad.plan={...body.plan,sha256:'0'.repeat(64)}
+  assert.equal((await post(tablet,'assembly/mask',bad,after)).status(),409)
+  assert.equal(sha(await (await tablet.request.get(movie.url())).body()),originalVideo.checksum)
+  await tablet.click('#masked-result button')
+  await tablet.click('#masks .close')
+  console.log('Silent masked download checked across 82 decoded frames, untouched original and cross-workspace denial passed.')
   const retry={request:randomUUID(),version:savedCut.version}
   const exportJob=await (await post(tablet,'assembly/create',retry,after)).json()
   assert.ok(exportJob.id)

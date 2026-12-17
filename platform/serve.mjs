@@ -28,6 +28,7 @@ const app=await start({
   host:'0.0.0.0',port:Number(env.PORT || 4175),publicOrigin,
   internalHost:env.ITSADEMO_INTERNAL_HOST,clientIpHeader:'x-client-ip',
   folder:env.ITSADEMO_DATA_DIR || '/tmp/itsademo',workers:false,
+  cloudStarts:env.ITSADEMO_CLOUD_STARTS_24H,mediaBytes:env.ITSADEMO_WORKSPACE_MEDIA_BYTES,
   renderToken:need('ITSADEMO_RENDER_TOKEN'),authOptions,
   storage:{...env,ITSADEMO_MEDIA_BACKEND:'azure'},database:await databaseConfig(env)
 })

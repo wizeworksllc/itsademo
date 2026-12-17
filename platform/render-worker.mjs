@@ -13,6 +13,7 @@ import { captionRange } from '../web/public/caption-plan.mjs'
 import { artwork } from '../web/local-takes.mjs'
 import { uploadRecording } from './runner.mjs'
 import { normalize } from './render-plan.mjs'
+import { validatePlan } from '../web/public/mask-plan.mjs'
 import { createContainer,renderImage } from './docker-render.mjs'
 
 const hex=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value)
@@ -46,11 +47,16 @@ async function render(dir,kind,signal) {
   } finally {signal.removeEventListener('abort',stop)}
 }
 
-async function prepare(dir,{kind,sources,kit,plan:input},request,signal,image) {
-  const plan=kind==='probe'?null:normalize(input)
+async function prepare(dir,{kind,sources,kit,plan:input,masks},request,signal,image) {
+  const plan=kind==='probe' || kind==='mask'?null:normalize(input)
   const expected=new Map()
   if (plan) for (const clip of plan.clips) if (!clip.card) expected.set(clip.take,clip.sha256)
   check(Array.isArray(sources) && sources.length===(plan?expected.size:1))
+  if (kind==='mask') {
+    const checked=validatePlan(masks)
+    check(!input && !kit && checked.sha256===sources[0].checksum)
+    await writeFile(join(dir,'masks.json'),JSON.stringify(checked),{flag:'wx',mode:0o600})
+  }
   let total=0
   for (const {take,checksum} of sources) {
     check(hex(take) && hex(checksum) && (!plan || expected.get(take)===checksum))
@@ -105,7 +111,7 @@ export async function listen({origin,token,folder=tmpdir(),image},shutdown) {
   }
   async function perform(job) {
     const {id,kind,lease}=job
-    check(['export','preview','probe'].includes(kind) && [id,lease].every(s=>typeof s==='string' && /^[a-f0-9-]{36}$/.test(s)))
+    check(['export','preview','probe','mask'].includes(kind) && [id,lease].every(s=>typeof s==='string' && /^[a-f0-9-]{36}$/.test(s)))
     const stop=new AbortController()
     const signal=AbortSignal.any([shutdown,stop.signal,AbortSignal.timeout(kind==='export'?3600000:300000)])
     const request=(action,data,headers)=>send(id+'/'+action,data,lease,signal,headers)
@@ -128,7 +134,8 @@ export async function listen({origin,token,folder=tmpdir(),image},shutdown) {
       if (kind==='probe') return await call('details',report)
       const file=join(dir,'movie.mp4')
       check(report.output.bytes<=maxBytes)
-      if (kind==='preview') return await call('preview',createReadStream(file,{signal}),{
+      if (kind==='mask') check(report.kind==='masked' && report.audio===false && report.frames===job.masks.frames)
+      if (kind==='preview' || kind==='mask') return await call(kind,createReadStream(file,{signal}),{
         'Content-Type':'video/mp4','Content-Length':String(report.output.bytes)})
       state='uploading'
       await pending

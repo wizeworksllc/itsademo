@@ -13,8 +13,12 @@ const fps = 30
 const fields = ['x','y','width','height','color']
 const empty = ()=>({x:0,y:0,width:1,height:1,color:'#191a1f'})
 
-export function setupMasks({save,download,mask,canLeave}) {
+export function setupMasks({save,download,mask,canLeave,copy}) {
   let active,plan,selected,frame,drag,animation
+  if (copy) {
+    exportPlan.hidden=true
+    $('warning').textContent='The copy is silent. Check every frame where private details appear, including captions. The original stays in your workspace unchanged.'
+  }
   const range = ()=>plan.ranges[selected]
   const box = ()=>range().boxes[0]
   function warn(message='') {
@@ -109,7 +113,7 @@ export function setupMasks({save,download,mask,canLeave}) {
     draw()
     if (plan.ranges.length) active.run.maskPlan = validatePlan(plan)
     else delete active.run.maskPlan
-    $('save').textContent = save()?'Saved locally':'Unsaved · export your plan'
+    $('save').textContent = copy?'In this tab only':save()?'Saved locally':'Unsaved · export your plan'
     if (plan.ranges.length) $('empty').hidden = true
   }
   function add(b) {
@@ -210,14 +214,19 @@ export function setupMasks({save,download,mask,canLeave}) {
   }
   exportPlan.onclick = ()=>download('privacy.masks.json',JSON.stringify(validatePlan(plan),null,2)+'\n')
   submit.onclick = ()=>{
-    if (!active || !canLeave()) return
+    if (!active || drag || !canLeave()) return
     try {
+      if (copy) {
+        video.pause()
+        return copy.render(active.take,validatePlan(plan))
+      }
       mask(active.version,active.take,validatePlan(plan))
       dialog.close()
       document.getElementById('review').close()
     } catch (error) { warn(error.message) }
   }
   dialog.onclose = ()=>{
+    active?.stop?.abort()
     cancelAnimationFrame(animation)
     active = plan = drag = null
     video.pause()
@@ -229,14 +238,15 @@ export function setupMasks({save,download,mask,canLeave}) {
     movie.pause()
     const run = version.runs.find(r=>r.take===take)
     if (!run) return
-    const item = active = {run,take,version}
+    const item = active = {run,take,version,stop:copy?new AbortController():null}
     warn()
     dialog.querySelector('.mask-work').hidden = true
     submit.disabled = exportPlan.disabled = true
     $('save').textContent = 'Checking frames…'
     dialog.showModal()
     try {
-      const meta = await request(take,'mask-info',{sha256:report.output.sha256})
+      const meta = copy?await copy.inspect(take,report.output.sha256,item.stop.signal):
+        await request(take,'mask-info',{sha256:report.output.sha256})
       if (active!==item || !dialog.open) return
       const {width,height,frames,sha256} = meta
       if (sha256!==report.output.sha256 || meta.finishedAt!==report.finishedAt) throw Error('Source changed. Reopen Review.')
@@ -247,7 +257,7 @@ export function setupMasks({save,download,mask,canLeave}) {
         plan = validatePlan(run.maskPlan)
       }
       selected = 0
-      $('save').textContent = plan.ranges.length?'Saved locally':''
+      $('save').textContent = copy?'In this tab only':plan.ranges.length?'Saved locally':''
       $('size').textContent = width+' × '+height+' · 30 fps'
       $('stage').style.setProperty('--aspect',String(width/height))
       $('total').textContent = 'of '+(frames-1)

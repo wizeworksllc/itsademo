@@ -42,6 +42,25 @@ test('render files and results survive arbitrary pipe boundaries',async t=>{
   assert.deepEqual(await readFile(join(recording,'movie.mp4')),video)
 })
 
+test('mask workers accept just a source and a bounded plan and cannot return an assembly',async t=>{
+  const source=await folder(t),inside=await folder(t)
+  const bytes=Buffer.from('test movie')
+  await writeFile(join(source,'source.mp4'),bytes)
+  await assert.rejects(unpack(inputs(source,'mask'),inside),/Invalid render stream/)
+  await writeFile(join(source,'masks.json'),'{}')
+  assert.equal(await unpack(fragmented(inputs(source,'mask')),inside),'mask')
+  assert.deepEqual(await readFile(join(inside,'source.mp4')),bytes)
+  for (const extra of [['assembly.json',2],['masks.json',262145],['../masks.json',2]]) {
+    const files=[['source.mp4',bytes.length],extra]
+    await assert.rejects(unpack(message({kind:'mask',files}),inside),/Invalid render stream/)
+  }
+  await writeFile(join(inside,'movie.mp4'),bytes)
+  const report={kind:'masked',status:'complete',audio:false,output:{
+    bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}}
+  await assert.rejects(receive(result({...report,kind:'assembly'},inside),source,'mask'),/Invalid render stream/)
+  assert.deepEqual(await receive(result(report,inside),source,'mask'),report)
+})
+
 test('reject unexpected paths, duplicate names, oversized files and broken streams',async t=>{
   const dir=await folder(t)
   for (const files of [[['../source.mp4',1]],[['source.mp4',1],['source.mp4',1]],[['source.mp4',1024**3+1]]])

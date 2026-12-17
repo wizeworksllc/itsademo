@@ -44,10 +44,10 @@ function filters(plan) {
   }).join(',');
 }
 
-async function verifyMovie(file, plan) {
+async function verifyMovie(file, plan, inputOptions=[]) {
   const { stdout } = await exec(process.env.ITSADEMO_FFPROBE || 'ffprobe', [
     '-v','error','-select_streams','v:0','-show_entries','stream=width,height,nb_frames:stream_side_data=rotation',
-    '-of','json',file,
+    '-of','json',...inputOptions,file,
   ], { windowsHide:true });
   const stream = JSON.parse(stdout).streams[0];
   if (stream?.width !== plan.width || stream.height !== plan.height || Number(stream.nb_frames) !== plan.frames ||
@@ -56,7 +56,7 @@ async function verifyMovie(file, plan) {
   }
 }
 
-export async function redactMovie(input, masks, output) {
+export async function redactMovie(input, masks, output, {mp4Only=false}={}) {
   const source = resolve(input);
   if (extname(source).toLowerCase() !== '.mp4' || extname(output).toLowerCase() !== '.mp4') {
     throw new Error('Redaction requires MP4 input and output');
@@ -69,13 +69,14 @@ export async function redactMovie(input, masks, output) {
     for await (const chunk of createReadStream(source)) hash.update(chunk);
     if (hash.digest('hex') !== plan.sha256.toLowerCase()) throw new Error('Source SHA-256 mismatch. Check the mask file for this take.');
   }
-  await verifyMovie(source, plan);
+  const inputOptions = mp4Only ? ['-protocol_whitelist','file','-f','mov'] : [];
+  await verifyMovie(source, plan, inputOptions);
   await mkdir(dirname(output), {recursive:true});
   const tmp = await mkdtemp(join(dirname(output), '.itsademo-mask-'));
   try {
     const draft = join(tmp, 'masked.mp4');
     await exec(process.env.ITSADEMO_FFMPEG || 'ffmpeg', [
-      '-v','error','-xerror','-n','-i',source,'-map','0:v:0','-map_metadata','-1','-map_chapters','-1',
+      '-v','error','-xerror','-n',...inputOptions,'-i',source,'-map','0:v:0','-map_metadata','-1','-map_chapters','-1',
       '-vf',filter,'-fps_mode','passthrough','-c:v','libx264','-threads','4','-preset','veryfast',
       '-crf','15','-pix_fmt','yuv420p','-movflags','+faststart',draft,
     ], {windowsHide:true});

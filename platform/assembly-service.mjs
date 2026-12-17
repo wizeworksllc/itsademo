@@ -4,6 +4,7 @@ import { requireThat,sha } from './jobs.mjs'
 import { brandOf } from '../web/public/cut-plan.mjs'
 import { normalize } from './render-plan.mjs'
 import { renderBroker } from './render-broker.mjs'
+import { validatePlan } from '../web/public/mask-plan.mjs'
 
 export function assemblyService(db,jobs,brands) {
   const metadata=new Map()
@@ -28,17 +29,44 @@ export function assemblyService(db,jobs,brands) {
     requireThat(record && record.checksum===checksum,404,'Source recording unavailable in this project.')
     return record
   }
-  async function info(user,{take,checksum},signal) {
-    const record=source(await recordings(user),take,checksum)
-    const report=JSON.parse(await jobs.report(user.workspace,record.id))
-    const {draft}=await row(db,'SELECT draft FROM revisions WHERE workspace=$1 AND id=$2',user.workspace,record.revision)
+  async function inspect(user,take,record,signal) {
     let details=metadata.get(record.id)
     if (!details) {
       details=await broker.run('probe',user,{selected:new Map([[take,record]])},signal)
       if (metadata.size>=128) metadata.delete(metadata.keys().next().value)
       metadata.set(record.id,details)
     }
+    return details
+  }
+  async function info(user,{take,checksum},signal) {
+    const record=source(await recordings(user),take,checksum)
+    const report=JSON.parse(await jobs.report(user.workspace,record.id))
+    const {draft}=await row(db,'SELECT draft FROM revisions WHERE workspace=$1 AND id=$2',user.workspace,record.revision)
+    const details=await inspect(user,take,record,signal)
     return {report,draft,details:{...details,sha256:checksum,finishedAt:report.finishedAt}}
+  }
+  async function maskSource(user,{id,checksum}) {
+    requireThat(typeof id==='string' && typeof checksum==='string')
+    const record=await row(db,`SELECT id,checksum FROM jobs WHERE workspace=$1 AND project_id=$2
+      AND id=$3 AND checksum=$4 AND state='completed'`,user.workspace,user.project,id,checksum)
+    requireThat(record,404,'Video unavailable in this project. Reopen Review.')
+    return record
+  }
+  async function maskInfo(user,body,signal) {
+    const record=await maskSource(user,body)
+    const report=JSON.parse(await jobs.report(user.workspace,record.id))
+    const details=await inspect(user,sha(record.id),record,signal)
+    return {...details,sha256:record.checksum,finishedAt:report.finishedAt}
+  }
+  async function mask(user,body,res,signal) {
+    let masks
+    try {masks=validatePlan(body.plan)} catch (error) {requireThat(false,422,error.message)}
+    const record=await maskSource(user,body)
+    requireThat(masks.sha256===record.checksum,409,'The mask plan belongs to a different video.')
+    const take=sha(record.id)
+    const info=await inspect(user,take,record,signal)
+    requireThat(['width','height','frames'].every(k=>info[k]===masks[k]),422,'Mask dimensions or frame count changed.')
+    await broker.run('mask',user,{selected:new Map([[take,record]]),masks},signal,res)
   }
   async function checked(user,input,draft=false) {
     let plan
@@ -105,7 +133,7 @@ export function assemblyService(db,jobs,brands) {
     requireThat(existing && JSON.stringify(existing.assembly)===JSON.stringify(cut.plan),409)
     return {id:existing.id}
   }
-  return {library,save,create,info,worker:broker.handle,close:broker.close,
+  return {library,save,create,info,maskInfo,mask,worker:broker.handle,close:broker.close,
     async preview(user,body,res,signal) {
       await broker.run('preview',user,await checked(user,body),signal,res)
     }

@@ -62,6 +62,16 @@ The library belongs to one workspace. Each change checks a version to prevent co
 
 The preview supports up to 24 clips including cards, one hour of video and a 1 GiB output file. It uses the selected project brand or the built-in template and the recordings' audio. Device-only takes stay on the paired computer. Use standalone Studio for local media imports, additional audio tracks, named cuts, backups and sharing.
 
+### Download a masked copy
+
+In **Review in Studio**, open **Privacy masks** on a recording or an assembled export. Drag over a private detail, then adjust its first and last frames. Both endpoints are included. The editor keeps these settings in the current tab only. Choose **Create masked copy**, watch the result, then **Save masked MP4**. The new file has opaque masks and no audio. Watch for details that move during zooms or appear in burned-in captions.
+
+The original video, report and assembly stay unchanged. **Save original** still downloads the unmasked file. A mask does not follow a source into an assembly. Apply masks to the final export before sharing it. The platform never saves a second workspace video for this operation.
+
+The workspace owner sends a video ID and checksum to `/v1/assembly/mask-info`, then includes the validated plan in `/v1/assembly/mask`. Both require the active workspace and project. The worker checks the original hash, frame count, dimensions and orientation. It processes the first video stream with the CLI redactor, drops audio and chapters, checks the output and streams the result through the authenticated API. Keep this tab open until review and download are complete. Large files may exceed mobile memory or the five-minute worker deadline.
+
+Rebuild the Docker render image with `npm run build:render --prefix platform`. Run `node platform/check.mjs --azurite --docker-render` to check the silent output frame by frame and verify the original and workspace boundaries. Run `node web/qa/masks.mjs` for standalone Studio.
+
 ### Render workers
 
 By default the preview starts two separate render workers and replaces a worker that exits. Each handles one export, preview or metadata inspection at a time. Studio shows **Waiting for renderer** until a worker picks up an export. A queued export survives an API restart and uses the timeline and brand saved at submission. If a worker stops during an export, the lease expires after 15 seconds. The job becomes **Interrupted**. Reopen **Assemble** and choose **Create video** for a new attempt. The saved timeline and original recordings remain available.

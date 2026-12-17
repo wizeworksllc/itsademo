@@ -41,7 +41,7 @@ const assets=new Map([
   ['/workspace-cuts.css','workspace-cuts.css'],['/mark.png','../images/logo-mark.png'],
   ...['base.css','ui.mjs','site-connections.css','site-connections.mjs','forma.html','frame-1.png','frame-6.png','frame-11.png','showcase.mp4',
     'assembly.mjs','mix-plan.mjs','captions.mjs','caption-plan.mjs','cut-plan.mjs','annotation-plan.mjs',
-    'camera-plan.mjs','mixer.mjs','annotations.mjs','camera.mjs','evidence.mjs','mask-plan.mjs','brand-kit.mjs',
+    'camera-plan.mjs','mixer.mjs','annotations.mjs','camera.mjs','evidence.mjs','masks.mjs','mask-plan.mjs','brand-kit.mjs',
     'title-card.mjs','join-preview.mjs','sequence.mjs','feedback.mjs','replacement.mjs','replacement-timing.mjs',
     'cut-preview.mjs','follow-edits.mjs','saved-cuts.mjs','cut-playback.mjs','chapter-reuse.mjs','chapter-selection.mjs',
     'model.mjs','editor.mjs','brands.mjs','studio.css','review.css','brands.css','record.css','history.css',
@@ -313,6 +313,8 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         if (path==='/v1/assembly/save') return reply(await assembly.save(user,body))
         if (path==='/v1/assembly/create') return reply(await assembly.create(user,body),202)
         if (path==='/v1/assembly/preview') return await assembly.preview(user,body,res,controller.signal)
+        if (path==='/v1/assembly/mask-info') return reply(await assembly.maskInfo(user,body,controller.signal))
+        if (path==='/v1/assembly/mask') return await assembly.mask(user,body,res,controller.signal)
         requireThat(false,404)
       }
       if (path.startsWith('/v1/devices/')) {

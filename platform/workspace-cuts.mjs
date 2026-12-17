@@ -1,4 +1,5 @@
 import { setupAssembly } from './assembly.mjs'
+import { setupMasks } from './masks.mjs'
 import { connectMedia } from './record.mjs'
 import { checkReport,offsets } from './evidence.mjs'
 import { lengthOf,maxClips } from './cut-plan.mjs'
@@ -8,6 +9,72 @@ const $=id=>document.getElementById(id)
 const label=record=>(record.take?'Recording':'Assembly')+' · '+new Date(record.updated).toLocaleString(undefined,
   {month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})+' · '+record.seconds.toFixed(1)+'s'
 const clock=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0')
+
+// Only the mask coordinates leave the tab. The worker reads the verified
+// original and returns a transient, flattened video to this review session.
+function privateCopy(post) {
+  const plans=new Map(),result=document.createElement('dialog')
+  result.id='masked-result'
+  result.setAttribute('aria-labelledby','masked-title')
+  result.innerHTML=`<h2 id="masked-title">Masked copy</h2>
+    <p role="status"></p>
+    <video controls playsinline hidden aria-label="Silent masked copy"></video>
+    <div><button class="btn secondary">Cancel</button>
+      <a class="btn primary" hidden download>Save masked MP4</a></div>`
+  document.body.append(result)
+  const video=result.querySelector('video'),link=result.querySelector('a')
+  const back=result.querySelector('button'),status=result.querySelector('p')
+  let controller,url
+  back.onclick=()=>result.close()
+  result.onclose=()=>{
+    controller?.abort()
+    video.pause()
+    video.removeAttribute('src')
+    video.load()
+    link.removeAttribute('href')
+    if (url) URL.revokeObjectURL(url)
+    url=null
+  }
+  const edit=setupMasks({canLeave:()=>true,copy:{
+    inspect:(id,checksum,signal)=>post('assembly/mask-info',{id,checksum},signal),
+    async render(id,plan) {
+      const task=controller=new AbortController()
+      const current=()=>result.open && task===controller
+      status.textContent='Creating a silent copy. Keep this tab open.'
+      back.textContent='Cancel'
+      video.hidden=link.hidden=true
+      result.showModal()
+      try {
+        const blob=await post('assembly/mask',{id,checksum:plan.sha256,plan},
+          AbortSignal.any([task.signal,AbortSignal.timeout(305000)]),true)
+        if (!current()) return
+        if (blob.type!=='video/mp4' || blob.size<=8) throw Error('Could not verify the masked video.')
+        url=URL.createObjectURL(blob)
+        video.onloadeddata=()=>{
+          if (!current()) return
+          status.textContent='Check that the masks cover every private detail. This copy has no audio. Your original is unchanged.'
+          link.href=url
+          link.download='masked-'+id.slice(0,8)+'.mp4'
+          link.hidden=false
+        }
+        video.onerror=()=>{
+          if (!current()) return
+          status.textContent='Unable to play the masked copy. Try again.'
+          video.hidden=link.hidden=true
+        }
+        video.hidden=false
+        video.src=url
+      } catch (error) {
+        if (current()) status.textContent=error.name==='TimeoutError'?'Masking timed out. Try a shorter video.':error.message
+      } finally {if (current()) back.textContent='Edit masks'}
+    }
+  }})
+  return (record,report,movie)=>{
+    const take=record.id
+    if (!plans.has(take)) plans.set(take,{runs:[{take}]})
+    return edit({take,version:plans.get(take),report,movie})
+  }
+}
 
 function markers(report) {
   if (report.kind==='assembly') {
@@ -45,6 +112,7 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
     return binary?res.blob():res.json()
   }
   connectMedia(post,items,media)
+  const masks=privateCopy(post)
   let version,records,desired,stored,pending,timer,busy=false
   const dirty=()=>desired!==stored
   const snapshot=()=>JSON.stringify({clips:entry.assembly,mix:entry.mix,captions:entry.subtitles,follow:entry.follow})
@@ -137,7 +205,8 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
       <div class="moments"></div></div>
     <footer hidden><span id="review-details"></span>
       <button class="btn secondary" id="take-report">Report</button>
-      <a class="btn secondary" id="take-download" download>Save MP4</a>
+      <a class="btn secondary" id="take-download" download>Save original</a>
+      <button class="btn secondary" id="take-mask">Privacy masks</button>
       <button class="btn primary" id="take-add">Add to assembly</button></footer>`
   document.body.append(panel)
   const pick=$('review-pick'),video=$('review-video'),message=$('review-state')
@@ -181,6 +250,7 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
       }
       video.onerror=()=>{if (current===ticket) notice('Playback unavailable. Reopen the recording to retry.')}
       video.src=media(record.id)
+      $('take-mask').onclick=()=>masks(record,report,video)
       $('take-download').href=media(record.id,'download')
       $('take-report').onclick=()=>{
         const a=document.createElement('a')
