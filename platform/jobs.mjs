@@ -1,7 +1,7 @@
 import { row,transaction } from './database.mjs'
 import { createHash,randomUUID } from 'node:crypto'
 import { recordingOptions,stepsComplete } from './custom.mjs'
-import { matchesTake,checkReport } from '../web/public/evidence.mjs'
+import { matchesTake,checkReport,tabTiming } from '../web/public/evidence.mjs'
 import { cuts } from '../web/public/cut-plan.mjs'
 export { forma as fixtureRevision } from './forma.mjs'
 
@@ -390,7 +390,8 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
         const {assembly}=await row(db,'SELECT assembly FROM jobs WHERE id=$1',id)
         if(assembly.kind==='browser'){
           valid=assembly.source.ready&&report?.kind==='imported'&&report.source?.sha256===assembly.source.checksum&&
-            report.source.bytes===assembly.source.bytes&&report.audio===false&&!!checkReport(report)
+            report.source.bytes===assembly.source.bytes&&report.audio===false&&!!checkReport(report)&&
+            (report.tabTiming===undefined||JSON.stringify(report.tabTiming)===JSON.stringify(tabTiming(assembly.scenes,report.output.seconds)))
         }else valid=JSON.stringify(cuts(assembly.clips,false))===JSON.stringify(report?.clips) &&
           await matchesTake(report,null,'assemble',assembly.clips,assembly.mix,assembly.captions).catch(()=>false)
       } else {

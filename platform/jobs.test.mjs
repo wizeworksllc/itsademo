@@ -27,6 +27,21 @@ import { controlRelay } from './control-relay.mjs'
 import { workspaces } from './workspaces.mjs'
 import { resourcePolicy } from './live-sites.mjs'
 import { browserUploads } from './browser-upload.mjs'
+import { tabTiming } from '../web/public/evidence.mjs'
+
+test('extension timing preserves action starts across scenes without private data',()=>{
+  const scenes=[
+    {name:'Open',line:'Narration',steps:[{action:'click',at:801,box:[0,0,1,1],value:'selector'}]},
+    {name:'Edit',steps:[{action:'type',at:1702,input:'private'},{action:'pause',at:1702}]}
+  ]
+  assert.deepEqual(tabTiming(scenes,3),[
+    {name:'Open',steps:[{action:'click',at:801}]},
+    {name:'Edit',steps:[{action:'type',at:1702},{action:'pause',at:1702}]}
+  ])
+  assert.throws(()=>tabTiming(scenes.toReversed(),3))
+  assert.throws(()=>tabTiming([{name:'Private',steps:[{action:'signIn',at:0}]}],3))
+  for(const at of [-1,1.5,NaN,10000])assert.throws(()=>tabTiming([{name:'Wait',steps:[{action:'pause',at}]}],3))
+})
 
 const origin='http://127.0.0.1:4175'
 const revision=fixtureRevision(origin)

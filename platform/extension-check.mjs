@@ -306,12 +306,29 @@ try{
  // A successful download alone doesn't exercise the review player.
  const player=await browser.newPage()
  const reviewUrl=origin+'/studio#'+render.workspace+'/'+render.project_id+'/review/'+render.id
- async function verifyPlayer(){
+ async function verifyPlayer(legacy=false){
   const video=player.locator('#review-video')
   await video.waitFor({state:'visible',timeout:10000})
   assert.equal(player.url(),reviewUrl)
   assert.equal(await player.inputValue('#review-pick'),render.id)
-  assert.ok(await player.locator('#project-review .moments').isHidden())
+  const moments=player.locator('#project-review .moments')
+  if(legacy)assert.ok(await moments.isHidden())
+  else{
+   assert.equal(await moments.locator('button.scene-jump').count(),1)
+   assert.equal(await moments.locator('button.step-jump').count(),3)
+   const reportFile=player.waitForEvent('download')
+   await player.click('#take-report')
+   const {tabTiming}=JSON.parse(await readFile(await (await reportFile).path(),'utf8'))
+   const times=tabTiming[0].steps
+   assert.deepEqual(times.map(s=>s.action),['pause',steps[1].action,steps[3].action])
+   assert.ok(times.every((s,i)=>Object.keys(s).length===2&&(!i||s.at>=times[i-1].at)))
+   await moments.locator('button.step-jump').last().click()
+   await player.waitForFunction(ms=>{
+    const v=document.querySelector('#review-video')
+    return !v.seeking&&Math.abs(v.currentTime-ms/1000)<0.04
+   },times.at(-1).at,{timeout:5000})
+   await video.evaluate(v=>{v.currentTime=0})
+  }
   await video.evaluate(async v=>{v.muted=true;await v.play()})
   await player.waitForFunction(()=>document.querySelector('#review-video').currentTime>0.1)
   await video.evaluate(v=>{v.currentTime=v.duration/2})
@@ -327,6 +344,13 @@ try{
  await player.waitForSelector('#bar:has-text("Recordings")')
  await player.locator('button[data-act="play:'+render.id+'"]:has-text("Play")').click()
  await verifyPlayer()
+ await player.route('**/jobs/'+render.id+'/report',async route=>{
+  const response=await route.fetch(),report=await response.json()
+  delete report.tabTiming
+  await route.fulfill({response,json:report})
+ })
+ await player.reload()
+ await verifyPlayer(true)
  await player.close()
  console.log('Extension render plays and seeks from its review link and the Recordings list.')
  await review.close()

@@ -15,6 +15,8 @@
 #project-review .moments b{font-size:14px;display:block;padding:6px 9px 10px}
 #project-review .moments button{display:flex;text-align:left;width:100%;padding:12px 9px;gap:12px;font-size:14px;border-radius:7px;overflow-wrap:anywhere}
 #project-review .moments time{font:12px var(--mono);color:var(--muted);line-height:1.6}
+#project-review .moments button.scene-jump{font-weight:700;border-top:1px solid var(--line)}
+#project-review .moments button.step-jump{font-size:13px;padding:7px 9px 7px 17px}
 #project-review .moments button:hover,#project-review .moments button[aria-current=true]{color:var(--pressed);background:#fff3f3}
 #project-review footer{border-top:1px solid var(--line);justify-content:flex-end}
 #project-review footer span{margin-right:auto;color:var(--muted);font-size:13px}

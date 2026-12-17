@@ -1,4 +1,4 @@
-import { toScenario } from './model.mjs'
+import { actions,toScenario } from './model.mjs'
 import { validatePlan } from './mask-plan.mjs'
 import { cuts,totalFrames } from './cut-plan.mjs'
 import { mixPlan } from './mix-plan.mjs'
@@ -11,6 +11,24 @@ export async function fingerprint(bytes) {
   return Array.from(new Uint8Array(digest),n => n.toString(16).padStart(2,'0')).join('')
 }
 
+// The upload plan already excludes private sign-in. Keep only the labels
+// and movie-relative milliseconds needed for navigation, never target data.
+export function tabTiming(scenes,seconds) {
+  const invalid=()=>{throw Error('Invalid browser recording timing.')}
+  if (!Array.isArray(scenes)||!scenes.length||scenes.length>60) invalid()
+  let last=0,count=0
+  return scenes.map(({name,steps})=>{
+    if (typeof name!=='string'||name.length>90||!Array.isArray(steps)||!steps.length||steps.length>100) invalid()
+    return {name,steps:steps.map(({action,at})=>{
+      // Allow the same final-frame tolerance as the browser renderer.
+      if (++count>1000||!actions.includes(action)||!Number.isInteger(at)||at<last||
+          at>600000||at>seconds*1000+1500) invalid()
+      last=at
+      return {action,at}
+    })}
+  })
+}
+
 export function checkReport(report) {
   if (report?.kind==='imported') {
     const {source,output}=report
@@ -19,6 +37,7 @@ export function checkReport(report) {
         ![report.width,report.height,report.frames,source.bytes,output.bytes].every(n=>Number.isSafeInteger(n) && n>0) ||
         !Number.isFinite(output.seconds) || Math.abs(output.seconds-report.frames/30)>.001)
       throw Error('Invalid MP4 import report.')
+    if (report.tabTiming!==undefined) tabTiming(report.tabTiming,output.seconds)
     return report
   }
   if (report?.kind==='assembly') {
