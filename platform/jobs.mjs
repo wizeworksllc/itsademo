@@ -254,18 +254,19 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
           AND assembly IS NULL RETURNING id,controller IS NOT NULL AS interactive`,
         now(),id,workspace,agent.id,lease)
     },
-    async backlog() {
+    async backlog(scope=null) {
       await expire()
       // Only the oldest eligible take per idle workspace can run now.
       return row(db,`SELECT count(DISTINCT j.workspace)::int AS backlog FROM jobs j
         WHERE j.target='managed' AND j.assembly IS NULL AND j.live IS NOT NULL
           AND j.state='queued' AND (j.controller IS NULL OR j.updated>$1)
-          AND ${freeWorkspace}`,now()-queueTimeout)
+          AND ($2::text IS NULL OR j.workspace=$2) AND ${freeWorkspace}`,now()-queueTimeout,scope)
     },
-    async externalAgent(id,lease) {
+    async externalAgent(id,lease,scope=null) {
       const agent=await row(db,`SELECT workspace,runner AS id FROM jobs
         WHERE id=$1 AND lease=$2 AND expires>$3 AND target='managed' AND assembly IS NULL
-          AND live IS NOT NULL AND runner LIKE 'managed-external-%'`,id,lease??'',now())
+          AND live IS NOT NULL AND runner LIKE 'managed-external-%'
+          AND ($4::text IS NULL OR workspace=$4)`,id,lease??'',now(),scope)
       requireThat(agent,409,'This worker no longer owns the job.')
       return {...agent,target:'managed',previewPool:true,external:true}
     },
@@ -294,7 +295,8 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
             AND (NOT $10::boolean OR ${freeWorkspace})
             ORDER BY j.ordinal LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
           RETURNING id,revision,target,device,workspace,storage,profile,snapshot,live,controller,assembly,project_id`,id,lease,at+leaseMs,at,
-          target==='managed' && agent.previewPool===true,agent.workspace??null,target,render,at-queueTimeout,recording,agent.external===true)
+          target==='managed' && agent.previewPool===true && !agent.scope,agent.scope??agent.workspace??null,
+          target,render,at-queueTimeout,recording,agent.external===true)
         if (!job) return null
         if (render) return {id:job.id,workspace:job.workspace,project:job.project_id,plan:job.assembly,lease}
         delete job.assembly

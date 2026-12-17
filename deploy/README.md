@@ -55,6 +55,10 @@ The API supports [on-demand recording workers](../platform/README.md#external-re
 3. Confirm a zero metric when idle. Start a signed-out walkthrough from a phone and close the tab. Check the saved video and download. Repeat with private sign-in, confirm the form is absent from the movie and verify that cancelling before capture leaves no output. Check isolation between two simultaneous workspaces. Monitor queued age and failures as well as polling. A recent poll cannot prove that a browser successfully started.
 4. To disable, pause new requests, drain or cancel any queued and active takes, stop the scheduler, unset the GitHub variable and redeploy. Revoking the credential during a take can interrupt it. Inspect the target before starting a replacement.
 
+### Temporary single-workspace verification
+
+With the full pool off, an operator can set `ITSADEMO_RECORD_TRIAL` on the API deployment to `workspace-uuid:expires-unix-ms:sha256-hex`. Generate a fresh 32-byte random key locally, give the trusted supervisor its lowercase hex form and compute the fingerprint over that hex string. Keep the key in process memory. Use an expiry within one hour. The API limits visibility, submissions, demand, claims and lease access to that workspace and rejects the key after expiry. Finish or cancel test jobs before stopping the worker and removing the setting. Never set this alongside `ITSADEMO_RUNNER_TOKEN`.
+
 ## Not here yet
 
 - **Azure recorder runtime.** The current release builds the site, platform and MCP images. An isolated Azure browser runtime and a live phone acceptance test remain outstanding.

@@ -6,7 +6,7 @@ import { mkdir,mkdtemp,writeFile,readFile,rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadScenario } from '../src/scenario.js'
-import { queue,fixtureRevision,requireThat,blockSize,cloudStartLimit,storageLimit } from './jobs.mjs'
+import { queue,fixtureRevision,requireThat,blockSize,cloudStartLimit,storageLimit,sha } from './jobs.mjs'
 import { sendVideo } from './video.mjs'
 import { accounts } from './auth.mjs'
 import { providers } from './mail.mjs'
@@ -74,13 +74,27 @@ async function read(req,binary,bodyLimit=4096) {
   return bytes
 }
 
+// Short-lived production verification uses a random worker key. Only its
+// fingerprint, workspace UUID and absolute expiry go into the deployment.
+export function recordingTrial(value,now=Date.now()) {
+  if (value===undefined) return
+  const match=typeof value==='string' && /^([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}):(\d{13}):([a-f0-9]{64})$/.exec(value)
+  if (!match || Number(match[2])>now+3600000) throw Error('Invalid recording trial. Use a workspace and a deadline within one hour.')
+  return {workspace:match[1],expires:Number(match[2]),fingerprint:match[3]}
+}
+
 // Hosted settings come from serve.mjs. Keep loopback defaults for the preview.
 export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHost,clientIpHeader,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
-  dockerRender=false,dockerRecord=false,recordWorkers=1,runnerToken,site,liveSites,publicSites=false,liveMicrosoft=false,
+  dockerRender=false,dockerRecord=false,recordWorkers=1,runnerToken,runnerTrial,site,liveSites,publicSites=false,liveMicrosoft=false,
   projectResources=false,authOptions,storage={},database,sessionCache,launchRecorder,cloudStarts,mediaBytes}={}) {
-  const external=runnerToken!==undefined
+  const trial=recordingTrial(runnerTrial)
+  const external=runnerToken!==undefined || !!trial
+  const fingerprint=trial?.fingerprint ?? (typeof runnerToken==='string'?sha(runnerToken):null)
+  const trialActive=()=>!trial || Date.now()<trial.expires
   if (external) {
-    if (typeof runnerToken!=='string' || !/^[a-f0-9]{64}$/.test(runnerToken) || runnerToken===renderToken)
+    if (trial && runnerToken!==undefined) throw Error('Choose a recording trial or a full pool.')
+    if ((!trial && (typeof runnerToken!=='string' || !/^[a-f0-9]{64}$/.test(runnerToken))) ||
+        (typeof renderToken==='string' && fingerprint===sha(renderToken)))
       throw Error('Use a separate 32-byte hex recording credential.')
     if (workers || dockerRecord || site || liveSites || !publicSites || !projectResources)
       throw Error('External recording requires public sites and project connections without local workers or site overrides.')
@@ -116,7 +130,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     if (!cache) return false
     // Cache keys are HMACs scoped to this pool. A cache outage should
     // disable new starts without preventing review of existing videos.
-    return await cache.run(client=>client.get(cache.name('scaler',runnerToken))).catch(()=>null)==='1'
+    return await cache.run(client=>client.get(cache.name('scaler',fingerprint))).catch(()=>null)==='1'
   }
   const brands=brandService(db,media)
   const assembly=assemblyService(db,jobs,brands)
@@ -203,11 +217,11 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
           action==='download'?'recording-'+id.slice(0,8)+'.mp4':null)
       }
       const auth=req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
-      const remote=external && !!auth && timingSafeEqual(Buffer.from(auth),Buffer.from(runnerToken))
+      const remote=external && trialActive() && !!auth && timingSafeEqual(Buffer.from(sha(auth)),Buffer.from(fingerprint))
       if (req.method==='GET' && path==='/v1/runner/backlog') {
         requireThat(remote && !req.headers.origin && !req.headers.cookie,403)
-        const demand=await jobs.backlog()
-        if (cache) await cache.run(client=>client.set(cache.name('scaler',runnerToken),'1',
+        const demand=await jobs.backlog(trial?.workspace)
+        if (cache) await cache.run(client=>client.set(cache.name('scaler',fingerprint),'1',
           {expiration:{type:'PX',value:pollWindow}}))
         lastPoll=Date.now()
         return reply(demand)
@@ -267,7 +281,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
           if (remote) {
             // Each slot is exclusive across API replicas through the database claim lock.
             for (const id of ['managed-external-1','managed-external-2']) {
-              agent={id,target:'managed',previewPool:true,external:true}
+              agent={id,target:'managed',previewPool:true,external:true,scope:trial?.workspace}
               claimed=await jobs.claim(agent)
               if (claimed) break
             }
@@ -294,7 +308,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|begin|part|finish|control|resources|suggestions)$/.exec(path)
         requireThat(route,404)
         const [,id,action]=route,lease=req.headers['x-job-lease']
-        if (remote) agent=await jobs.externalAgent(id,lease)
+        if (remote) agent=await jobs.externalAgent(id,lease,trial?.workspace)
         requireThat(agent.workspace,409)
         if (action==='suggestions') {
           requireThat(projectResources,403)
@@ -376,9 +390,10 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       if (path==='/v1/projects/version') return reply({version:selected.version})
       const copy=site?.workspace===user.workspace && eligible(site.copy,revision)?snapshot:null
       const originSite=revision?.plan?.site
-      const editable=projectResources && originSite && !policies.some(p=>p.origins[0]===originSite)
+      const enabled=!trial || (trialActive() && trial.workspace===user.workspace)
+      const editable=enabled && projectResources && originSite && !policies.some(p=>p.origins[0]===originSite)
       const approvedSites=editable?projectPolicies(policies,originSite,scope.resources):policies
-      const live=copy?null:livePolicy(approvedSites,revision,publicSites)
+      const live=copy || !enabled?null:livePolicy(approvedSites,revision,publicSites)
       const manageResources=!!(live && editable && active.role==='owner')
       const microsoft=liveMicrosoft?microsoftPolicy(live):null
       const suggestions=items=>manageResources?hints.lookup(items,user,revision.id,live,microsoft):new Map()
@@ -389,7 +404,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         return reply(result)
       }
       if (path==='/v1/workspace') {
-        const runners=[supervisor?.status()??{id:'managed-1',target:'managed',online:!!live && await scalerActive(),onDemand:external}]
+        const runners=[supervisor?.status()??{id:'managed-1',target:'managed',online:!!live && await scalerActive(),onDemand:external && enabled}]
         runners.push(...await links.list(user.workspace))
         const recent=await jobs.list(user.workspace,user.project)
         const lists=await suggestions(recent)

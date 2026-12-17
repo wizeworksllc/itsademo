@@ -7,7 +7,8 @@ import { mkdtemp,rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { start } from './dev.mjs'
+import { start,recordingTrial } from './dev.mjs'
+import { sha } from './jobs.mjs'
 import { fixture } from './fixtures.mjs'
 import { workerSettings } from './record-worker.mjs'
 
@@ -82,6 +83,16 @@ test('hosted mode serves the public host and limits the internal host to workers
   assert.notEqual(await call(port,{...signIn,host:'app.itsademo.test'}),403)
 })
 
+test('recording trials require a workspace, short expiry and exclusive credential',async()=>{
+  const key=randomBytes(32).toString('hex'),workspace='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+  const expires=Date.now()+60000,runnerTrial=[workspace,expires,sha(key)].join(':')
+  assert.deepEqual(recordingTrial(runnerTrial),{workspace,expires,fingerprint:sha(key)})
+  for (const bad of ['',key,'*:'+expires+':'+sha(key),workspace+':'+(expires+3600000)+':'+sha(key)])
+    assert.throws(()=>recordingTrial(bad),/Invalid recording trial/)
+  await assert.rejects(start({runnerTrial,runnerToken:key}),/trial or a full pool/)
+  await assert.rejects(start({runnerTrial,renderToken:key}),/separate/)
+})
+
 test('scaler and recorder reject render credentials, cookies and browser origins',async t=>{
   const {config,close}=await fixture()
   const folder=await mkdtemp(join(tmpdir(),'itsademo-external-'))
@@ -107,4 +118,16 @@ test('scaler and recorder reject render credentials, cookies and browser origins
   assert.equal(await send(valid),200)
   assert.equal(await send(valid,'/v1/render/claim'),403)
   assert.equal(await send(valid,'/v1/runner/'+'a'.repeat(36)+'/control'),409)
+  const trial=async expires=>{
+    await app.close()
+    const runnerTrial=['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',expires,sha(runnerToken)].join(':')
+    app=await start({port,publicOrigin:'https://'+host,folder,workers:false,renderToken,runnerTrial,
+      publicSites:true,projectResources:true,database:config})
+  }
+  await trial(Date.now()+60000)
+  assert.equal(await call(port,{...backlog,headers:valid}),200)
+  assert.equal(await send(valid),200)
+  await trial(Date.now()-1000)
+  assert.equal(await call(port,{...backlog,headers:valid}),403)
+  assert.equal(await send(valid),403)
 })
