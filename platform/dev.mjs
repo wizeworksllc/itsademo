@@ -33,6 +33,7 @@ import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
   ['/watch','watch.html'],['/watch.mjs','watch.mjs'],
+  ['/watch-access.mjs','watch-access.mjs'],
   ['/site-connections','../web/public/site-connections.html'],
   ['/recording-storage','../web/public/recording-storage.html'],
   ['/connections.mjs','connections.mjs'],
@@ -523,7 +524,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     identity=await accounts(db,origin,folder,authOptions)
     shares=sharing(db,identity.watchKey,origin)
     library=workspaces(db,origin,brands)
-    const notify=notices(db,identity.deliver,origin,{picture:async(workspace,id)=>{
+    const notify=notices(db,identity.deliver,origin,{inline:pictures.inline,picture:async(workspace,id)=>{
       const token=await pictures.create(workspace,id)
       return token && previewLink(origin,token)
     }})

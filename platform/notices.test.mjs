@@ -14,10 +14,15 @@ test('job mail retries transient failures with the same message and delivery key
     attempts.push(message)
     if (attempts.length===1) throw Object.assign(Error(),{status:503})
   })
-  await mail.deliver('recording','qa@example.com',samples.recording,'job/test')
+  const image=Buffer.from([255,216,255,12,255,217])
+  await mail.deliver('recording','qa@example.com',{...samples.recording,image},'job/test')
   assert.equal(attempts.length,2)
   assert.equal(attempts[0].idempotencyKey,'job/test')
   assert.deepEqual(attempts[1],attempts[0])
+  assert.ok(attempts[0].html.includes('src="cid:recording-still"'))
+  assert.ok(!attempts[0].html.includes('/preview/'))
+  assert.equal(attempts[0].attachments[0].content_id,'recording-still')
+  assert.deepEqual(Buffer.from(attempts[0].attachments[0].content,'base64'),image)
 })
 
 test('exports and completed cloud takes email their author once',async t=>{
@@ -58,13 +63,20 @@ test('exports and completed cloud takes email their author once',async t=>{
     if (id==='take') throw Error('ffmpeg failed')
     return origin+'/preview/'+id+'.jpg'
   }
-  const sweep=notices(db,async(kind,to,data)=>{sent.push({kind,to,data})},origin,{now:()=>now,picture})
+  const still=Buffer.from('private')
+  let attempts=0
+  const inline=async()=>{
+    if (++attempts===1) throw Error('Temporary storage outage')
+    return still
+  }
+  const sweep=notices(db,async(kind,to,data)=>{sent.push({kind,to,data})},origin,{now:()=>now,picture,inline})
   assert.equal(await sweep(),7)
+  assert.equal(attempts,3,'Retry a missing private image before sending')
   assert.equal(await sweep(),0,'A second sweep must not send again')
 
   const by=Object.fromEntries(sent.map(m=>[m.data.job ?? m.data.url.split('/').at(-1),m]))
   assert.deepEqual(Object.keys(by).sort(),['blocked','full','ready','stopped','take','watched'])
-  assert.equal(by.watched.data.image,null)
+  assert.equal(by.watched.data.image,still)
   assert.equal(by.watched.data.visibility,'Private · Workspace only')
   assert.equal(by.take.data.visibility,'Public · Anyone with the link')
   assert.equal(by.watched.data.url,origin+'/studio#w/p/review/watched')
@@ -73,7 +85,7 @@ test('exports and completed cloud takes email their author once',async t=>{
 
   assert.equal(by.ready.kind,'ready')
   assert.deepEqual({...by.ready.data},{name:'Sam Rivera',project:'Onboarding walkthrough',finished:now-60000,
-    seconds:134,url:origin+'/studio#w/p/review/ready',image:null,visibility:'Private · Workspace only'})
+    seconds:134,url:origin+'/studio#w/p/review/ready',image:still,visibility:'Private · Workspace only'})
   assert.equal(by.full.kind,'failed')
   assert.equal(by.full.data.reason,'storage')
   assert.equal(by.full.data.retry,origin+'/studio')
@@ -95,4 +107,9 @@ test('exports and completed cloud takes email their author once',async t=>{
   await db.query(`UPDATE jobs SET state='failed',lease=NULL,expires=NULL WHERE id='running'`)
   assert.equal(await sweep(),1)
   assert.equal(sent.at(-1).data.job,'running')
+  const total=sent.length
+  await job('former','completed',{assembly:null,media:'m5',seconds:10})
+  await db.query("DELETE FROM members WHERE user_id='author'")
+  assert.equal(await sweep(),1)
+  assert.equal(sent.length,total,'No private still for a former workspace member')
 })

@@ -2,7 +2,7 @@
 #watch video{display:block;width:100%;max-height:75vh;background:#16151e;border-radius:14px}
 #watch p{color:#474354;font-size:15px}
 #recording #audience label{display:block;font-size:13px;font-weight:600;padding:0;border:0;margin:16px 0 6px}
-#audience select,#share-url{width:100%;min-height:44px;padding:0 10px;border:1px solid #d5d5db;border-radius:8px;background:white;font:inherit;font-size:14px}
+#audience select,#watch-url{width:100%;min-height:44px;padding:0 10px;border:1px solid #d5d5db;border-radius:8px;background:white;font:inherit;font-size:14px}
 #audience small,#sharing small{display:block;margin-top:6px;line-height:1.45;color:#554f61}
 #sharing{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:16px 0;border-bottom:1px solid var(--line);font-size:14px}
 #sharing div{flex:1 1 220px}
