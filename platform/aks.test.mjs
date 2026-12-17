@@ -20,9 +20,25 @@ import { endpoint } from './private-channel.mjs'
 import { orchestrator } from './aks-orchestrator.mjs'
 import { podAdmission } from './aks-identity.mjs'
 import { take } from './aks-browser.mjs'
+import { verifyRenderers } from './aks-sandbox.mjs'
 import { checkCluster,render,probes } from '../deploy/aks-recording/control.mjs'
 
 const image='ghcr.io/wizeworksllc/itsademo-record@sha256:'+'1'.repeat(64)
+
+test('Chromium must add a filter and a PID namespace over the guest baseline',()=>{
+  const status=(filters,pids)=>'NSpid:\t'+pids+'\nNoNewPrivs:\t1\nSeccomp:\t'+(filters?2:0)+'\nSeccomp_filters:\t'+filters+'\n'
+  const kata=status(0,'1'),docker=status(1,'1')
+  const renderer={args:['--type=renderer'],status:status(1,'69\t4\t1')}
+  verifyRenderers(kata,[renderer])
+  verifyRenderers(docker,[{...renderer,status:status(2,'32\t1')}])
+  assert.throws(()=>verifyRenderers(docker,[renderer]))
+  assert.throws(()=>verifyRenderers('',[renderer]))
+  assert.throws(()=>verifyRenderers(kata,[]))
+  assert.throws(()=>verifyRenderers(kata,[{...renderer,args:['--no-sandbox']}]))
+  for (const bad of [status(0,'32\t1'),status(1,'32'),renderer.status.replace('Privs:\t1','Privs:\t0'),
+    renderer.status.replace('Seccomp:\t2','Seccomp:\t0'),renderer.status.replace('Seccomp_filters','Missing')])
+    assert.throws(()=>verifyRenderers(kata,[renderer,{...renderer,status:bad}]))
+})
 
 test('isolation checks cannot start a real browser job or mount a credential',()=>{
   const options={platform:'a'.repeat(64),record:'b'.repeat(64),ip:'10.0.3.1',kedaLabels:{app:'keda-operator'}}

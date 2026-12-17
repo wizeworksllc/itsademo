@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { connect,sensitiveHeaders } from 'node:http2'
 import { isIPv4 } from 'node:net'
 import { fileURLToPath } from 'node:url'
+import { verifySandbox } from './aks-sandbox.mjs'
 
 export async function take({address,port=8443,ca,token},record) {
   if (!isIPv4(address)) throw Error('Expected a relay service IP.')
@@ -36,8 +37,7 @@ async function main() {
   }
   deadline(60000)
   // Fail before claiming if the node cannot start a sandboxed browser.
-  const browser=await chromium.launch({headless:true,chromiumSandbox:true})
-  await browser.close()
+  await verifySandbox(chromium)
   const address=process.env.ITSADEMO_RELAY_IP
   const ca=await readFile('/relay/ca.crt'),token=await readFile('/identity/token','utf8')
   await take({address,ca,token},async stream=>{

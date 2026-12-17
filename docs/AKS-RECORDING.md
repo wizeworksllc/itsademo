@@ -1,6 +1,6 @@
 # On-demand recording on AKS
 
-**Local prototype verified, 16 December 2026.** The [orchestrator](../platform/aks-orchestrator.mjs) and [browser client](../platform/aks-browser.mjs) share the existing runner, live network controls and video verification path. The [trial template](../deploy/aks-recording/trial.yaml) is paused and excluded from releases. No node pool or cluster permissions have been created for this trial.
+**Scoped AKS trial, 16 December 2026.** The [orchestrator](../platform/aks-orchestrator.mjs) and [browser client](../platform/aks-browser.mjs) share the existing runner, live network controls and video verification path. Regular releases build the images. The [manual workflow](../.github/workflows/recording.yml) controls the trial separately. Use `verify` for blank checks, `start` with the approved workspace UUID for up to 45 minutes, then `stop` to pause scaling, shut down the relay and remove temporary credentials. Expiry alone does not clean up resources.
 
 ## Why reuse the cluster
 
@@ -27,10 +27,10 @@ Before claim, a missing worker leaves the take queued and cancellable. After cla
 
 ## Readiness and first test
 
-The cluster check found AKS 1.35 with one system node and two user nodes. Both pools had autoscaling off. The Kata runtime class existed, but no node matched its selector. KEDA was absent. Azure CNI Overlay had network policy set to `none`. The deployed policy objects alone do not prove traffic is blocked.
+The shared cluster now has Cilium enforcement, managed KEDA and a separate Kata Spot pool capped at $0.06 per allocated compute hour. The first blank check scaled from zero to one and confirmed the relay was reachable while the six restricted TCP destinations were blocked. Repeat the checks on every trial.
 
 - Start with a non-recording test pod. Verify actual isolation from other namespaces, cluster services, node and metadata endpoints, and direct Internet access. [Enabling enforcement](https://learn.microsoft.com/en-us/azure/aks/use-network-policies) affects the shared cluster and needs a separate rollout plan. Do not run an untrusted browser there until these tests pass.
-- Verify Chromium starts with its sandbox enabled inside Kata. The existing Docker profile cannot be assumed to work on AKS. If either isolation check fails, stop and reassess the runtime.
+- The [preflight](../platform/aks-sandbox.mjs) checks a blank page before the trial and before each browser connects. The first Kata guest reported zero launcher filters and one Chromium renderer filter. Docker reported one and two. Require every renderer to add a filter and PID namespace over its own launcher's baseline, with seccomp filter mode and no new privileges. Missing evidence blocks the take. Keep the pod's RuntimeDefault setting and Kata isolation. This check does not establish that the guest applies a container-wide seccomp filter.
 - Restrict the first live test to **Live recording test**. From a phone with the desktop off, record a public HTTPS site, close Studio after capture starts, reopen it, play the video and compare the downloaded checksum. Repeat with a signed-in training app. Check that login frames stay out of the recording, and cancel a private preview to verify no output is published.
 - Test cancellation during a cold start, loss of an active worker, duplicate scheduling and workspace isolation. Record cold and warm wait times, peak memory and time to zero nodes. Disable new starts, drain running work and revoke the trial credential when finished.
 
