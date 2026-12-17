@@ -45,7 +45,7 @@ export async function storeLogin(browser,phone,training=false) {
     (await page.innerText(selector)).split('\n')[1]?.trim()))
   const reference=training?await page.screenshot():null
   await page.close()
-  assert.ok(samples.every(value=>value?.length>4))
+  assert.ok(samples[0]==='standard_user' && /^[a-z_]{5,50}$/.test(samples[1]??''),'Unexpected public sample account')
   const screen=phone.locator('#private-screen')
   const tap=async y=>{
     const {width,height}=await screen.boundingBox()

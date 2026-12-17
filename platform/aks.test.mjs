@@ -4,7 +4,8 @@ import { execFileSync,spawn } from 'node:child_process'
 import { connect } from 'node:net'
 import { randomBytes,randomUUID,createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp,readFile,rm,writeFile } from 'node:fs/promises'
+import { mkdir,mkdtemp,readFile,rm,writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -24,7 +25,7 @@ import { orchestrator } from './aks-orchestrator.mjs'
 import { podAdmission } from './aks-identity.mjs'
 import { take } from './aks-browser.mjs'
 import { verifyRenderers } from './aks-sandbox.mjs'
-import { checkCluster,render,probes } from '../deploy/aks-recording/control.mjs'
+import { busyBrowser,checkCluster,render,probes,storeCheck } from '../deploy/aks-recording/control.mjs'
 
 const image='ghcr.io/wizeworksllc/itsademo-record@sha256:'+'1'.repeat(64)
 
@@ -60,6 +61,14 @@ test('Chromium must add a filter and a PID namespace over the guest baseline',()
     assert.throws(()=>verifyRenderers(kata,[renderer,{...renderer,status:bad}]))
 })
 
+test('stop checks for active browser pods even if the queue looked empty earlier',()=>{
+  assert.equal(busyBrowser([]),false)
+  const finished=['Succeeded','Failed'].map(phase=>({status:{phase}}))
+  assert.equal(busyBrowser(finished),false)
+  for (const phase of ['Running','Unknown','Pending',undefined])
+    assert.equal(busyBrowser([...finished,{status:{phase}}]),true)
+})
+
 test('isolation checks cannot start a real browser job or mount a credential',()=>{
   const options={platform:'a'.repeat(64),record:'b'.repeat(64),ip:'10.0.3.1',kedaLabels:{app:'keda-operator'}}
   const set=render(options)
@@ -67,7 +76,14 @@ test('isolation checks cannot start a real browser job or mount a credential',()
   assert.throws(()=>render({...options,record:'latest'}))
   assert.doesNotMatch(JSON.stringify(set.docs),/__RELAY_IP__|__BROWSER_DIGEST__|__PLATFORM_DIGEST__/)
   const checks=probes(set,{ip:options.ip,api:'10.0.0.1',studio:'10.0.1.1',external:'192.0.2.1'})
-  for (const job of checks) {
+  const storeJob=storeCheck(checks[1])
+  assert.equal(storeJob.metadata.name,'store-check')
+  assert.equal(checks[1].metadata.name,'sandbox-check')
+  assert.equal(storeJob.spec.template.spec.containers[0].workingDir,'/tmp')
+  assert.deepEqual(storeJob.spec.template.spec.containers[0].env,[])
+  assert.equal(storeJob.spec.backoffLimit,0)
+  assert.throws(()=>storeCheck(checks[0]))
+  for (const job of [...checks,storeJob]) {
     const pod=job.spec.template.spec
     assert.equal(pod.automountServiceAccountToken,false)
     assert.equal(pod.serviceAccountName,undefined)
@@ -304,10 +320,32 @@ test('one TLS browser per trial, no claims on polls, verified upload and no repl
 // TLS bytes to the local relay. The author uses a separate disposable tab.
 const training=process.argv.includes('--training')
 const store=training || process.argv.includes('--store')
+const azure=process.argv.includes('--azure-store')
+if (azure && (!process.argv.includes('--browser') || !store || training))
+  throw Error('Use --browser --store --azure-store for the isolated Azure field test.')
+
+function storePod() {
+  const kube=['--context','aks-sparx-prod-cus','-n','itsademo-recording']
+  const {items}=JSON.parse(execFileSync('kubectl',[...kube,'get','pods','-l','job-name=store-check','-o','json'],{windowsHide:true}))
+  assert.equal(items.length,1)
+  const [{spec,metadata,status}]=items
+  assert.match(metadata.name,/^store-check-[a-z0-9]+$/)
+  assert.ok(!metadata.deletionTimestamp && status.phase==='Running' && status.containerStatuses[0].ready)
+  assert.equal(spec.runtimeClassName,'kata-vm-isolation')
+  assert.equal(spec.nodeSelector['kubernetes.azure.com/agentpool'],'recspot')
+  assert.equal(spec.automountServiceAccountToken,false)
+  assert.deepEqual(spec.volumes.map(v=>v.name),['scratch'])
+  assert.equal(spec.containers.length,1)
+  assert.match(spec.containers[0].image,/^ghcr\.io\/wizeworksllc\/itsademo-record@sha256:[a-f0-9]{64}$/)
+  return [...kube,'exec','-i',metadata.name,'-c','browser','--','node']
+}
+
 if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS relay'+(store?' with private sign-in':''),{timeout:165000},async t=>{
   const tls=await certificate(t),token=randomBytes(32).toString('hex'),workspace=randomUUID()
   const example=store?'./examples/live-store.json':'./examples/live-uuid.json'
   const revision=customRevision(readEditable(JSON.parse(await readFile(new URL(example,import.meta.url)))))
+  if (azure) assert.ok(storeFixture({draft:revision.draft,revision:revision.id,controller:true,
+    live:livePolicy([],revision,true)}))
   const job={protocol:2,kind:'record',id:randomUUID(),workspace,target:'managed',device:null,project:'studio',
     revision:revision.id,draft:revision.draft,live:livePolicy([],revision,true).id,storage:null,profile:false,lease:randomUUID()}
   const blocks=[]
@@ -365,18 +403,22 @@ if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS
   const service=orchestrator({origin,token,workspace,tls,admit:async key=>assert.equal(key,'fixture')})
   t.after(async()=>{await service.close();api.close()})
   const port=await bind(service.relay)
-  const child=spawn('docker',['run','--rm','--init','--interactive','--network=none','--read-only',
+  const remote=azure?storePod():null
+  const args=remote??['run','--rm','--init','--interactive','--network=none','--read-only',
     ...(training?['--env','ITSADEMO_PUBLIC_STORE_TRIAL=1']:[]),
     '--security-opt=no-new-privileges','--security-opt=seccomp='+await sandboxPath(),'--cap-drop=ALL',
     '--tmpfs','/tmp:rw,noexec,nosuid,nodev,size=2g,mode=1777','--user=1000:1000','--cpus=2','--memory=3g',
-    '--pids-limit=256','--log-driver=none','--entrypoint','node','itsademo-record:aks-check','--input-type=module','-e',`
+    '--pids-limit=256','--log-driver=none','--entrypoint','node','itsademo-record:aks-check']
+  const child=spawn(remote?'kubectl':'docker',[...args,'--input-type=module','-e',`
       import { createServer } from 'node:net'
       import { once } from 'node:events'
       import { take } from '/app/platform/aks-browser.mjs'
       import { verifySandbox } from '/app/platform/aks-sandbox.mjs'
       import { createRequire } from 'node:module'
+      import { mkdtemp } from 'node:fs/promises'
       import { recordStream } from '/app/platform/record.mjs'
       console.log=()=>{}
+      process.chdir(await mkdtemp('/tmp/store-check-'))
       setTimeout(()=>process.exit(1),145000).unref()
       await verifySandbox(createRequire('/app/package.json')('playwright').chromium)
       const bridge=createServer(socket=>{
@@ -416,5 +458,13 @@ if (process.argv.includes('--browser')) test('sandboxed Chromium through the TLS
     'stream=width,height,duration,nb_frames','-of','json',movie],{windowsHide:true})).streams[0]
   assert.ok(Number(details.duration)>0 && Number(details.nb_frames)>0)
   if (store) assert.equal(compared,Number(details.nb_frames))
+  if (remote) {
+    const local=fileURLToPath(new URL('./.local/',import.meta.url))
+    await mkdir(local,{recursive:true})
+    const output=await mkdtemp(join(local,'azure-store-'))
+    await writeFile(join(output,'walkthrough.mp4'),bytes)
+    t.diagnostic(JSON.stringify({output,sha256:report.output.sha256,steps:report.steps.length,blocked:report.live.blockedResources}))
+    execFileSync('kubectl',[...remote,'-e',"require('node:fs').writeFileSync('/tmp/verified','ok',{flag:'wx'})"],{windowsHide:true,timeout:12000})
+  }
   t.diagnostic(JSON.stringify(details))
 })

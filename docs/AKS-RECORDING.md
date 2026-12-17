@@ -66,6 +66,18 @@ The [tests](../platform/aks.test.mjs) exercise actual TLS and HTTP/2 with simula
 
 The optional `test:aks:store` check runs [Find a product by price](../platform/examples/live-store.json) through the TLS relay. A disposable, phone-sized Studio panel uses the public sample account shown by the SauceDemo training store. The test checks focus, zoom and navigation, approves the protected start, closes the author tab and verifies the four scenes and MP4 checksum. It checks for sample values in the output and compares decoded frames against the empty sign-in form. This visual check only detects similar frames. It cannot rule out arbitrary personal information. The test simulates the Kubernetes and API endpoints locally and leaves the hosted trial unchanged.
 
+## Automated Azure sign-in check
+
+Use the same local prerequisites as the browser checks, plus kubectl access to the recording namespace. Select `verify-store` on main in the [trial workflow](../.github/workflows/recording.yml). Leave the workspace blank. After the network and sandbox probes pass, wait for the `store-check` pod to be Ready, then run this command within six minutes.
+
+```sh
+node platform/aks.test.mjs --browser --store --azure-store
+```
+
+The phone-sized Studio panel and TLS relay run on the operator's computer. The unmodified public SauceDemo walkthrough runs in Chromium on the Azure Spot node. The panel taps the username field, zooms, checks both directions of field navigation and the focus outline, submits the public sample values, checks Products and approves capture. It closes the author tab as recording begins. Only the isolated test uses a simulated queue and admission response. The browser pod has no mounted credentials. The operator streams TLS over kubectl and saves the checked MP4 in a new ignored `platform/.local/azure-store-*` folder. No movie goes to GitHub or Studio.
+
+The workflow removes both probes and the test Job after verification or timeout. No separate stop operation is required. Check the pool returns to zero. This exercises the real Azure browser and private panel, leaving hosted Studio storage, production scheduling and physical phone acceptance for supervised trials.
+
 ## Hosted training store check
 
 For the approved test workspace only, select `start-store` in the [trial workflow](../.github/workflows/recording.yml). This opts the isolated browser into the public sample login for the unchanged [training project](../platform/examples/live-store.json). In Studio, select **Sign in before recording** and **Open private browser**. The test reads the standard sample credentials from SauceDemo at runtime and opens Products before the private preview. Never enter a personal account. Verify Products, choose **Check start page**, then **Start recording**. Check all four scenes, the saved checksum and the first frame. Drain and run `stop` as usual.
@@ -78,4 +90,4 @@ The sample requires the exact scenario hash, a private start, and only the train
 2. Use [Recording isolation trial](../.github/workflows/recording.yml) on main. The [controller](../deploy/aks-recording/control.mjs) resolves digests and the Service IP, dry-runs resources and launches the two temporary checks. Use `verify` to test without enabling capture. A failed probe must stop activation.
 3. For an approved session, choose `start` with the workspace UUID. It repeats verification, generates temporary credentials and activates the relay and scaler. In Studio, confirm the intended project, destination and sign-in mode before recording. No browser job should run while idle.
 4. Verify one new Job per take, a single-use Lease, a terminal Studio state and a playable MP4. KEDA reported a stale Paused condition even while creating Jobs in this trial. Check the pause annotation, scaler events and actual Job activity together. Avoid logging tokens, scripts, sign-in details or video content.
-5. Drain the queue and run `stop` before the trial expires or a normal release starts. Check the pause annotation is true, the relay is at zero and the API trial setting, trial and TLS Secrets and temporary CA are gone. The pull Secret stays in the restricted namespace. A completed Job may remain until cleanup. The cluster currently requires ten unneeded minutes before removing a node. Confirm both the AKS pool count and Kubernetes node list reach zero.
+5. Drain the queue and run `stop` before the trial expires or a normal release starts. The workflow rechecks for active browser pods. If a new browser appeared, let it finish or cancel the preview, then repeat the stop. Check the pause annotation is true, the relay is at zero and the API trial setting, trial and TLS Secrets and temporary CA are gone. The pull Secret stays in the restricted namespace. A completed Job may remain until cleanup. The cluster currently requires ten unneeded minutes before removing a node. Confirm both the AKS pool count and Kubernetes node list reach zero.
