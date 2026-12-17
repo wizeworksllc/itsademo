@@ -9,6 +9,7 @@
 #project-review h2{font:800 20px var(--heading);letter-spacing:-.04em;margin:0}
 #project-review select{margin-left:auto;min-width:0;max-width:100%;border:1px solid var(--line);padding:9px;border-radius:8px;background:white;font-size:14px}
 #project-review .review-body{display:grid;grid-template-columns:minmax(0,1fr) 260px;align-items:start}
+#project-review .review-body:has(.moments[hidden]){grid-template-columns:minmax(0,1fr)}
 #project-review video{position:static;min-width:0;height:auto;aspect-ratio:16/9;max-height:58dvh;width:100%;background:#18181b;display:block}
 #project-review .moments{padding:14px;overflow:auto;max-height:58dvh}
 #project-review .moments b{font-size:14px;display:block;padding:6px 9px 10px}
