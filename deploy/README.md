@@ -38,7 +38,7 @@ Mail is required: without it nobody can verify an account, so the API refuses to
 
 ## Network policy
 
-[network-policy.yaml](k8s/network-policy.yaml) denies all traffic, then allows Caddy to `site`, `app` and `mcp`, `render` to `app`, and `app` to its database subnet and public HTTPS. The cluster enforces it only after Cilium network policy is turned on in wize-infrastructure.
+[network-policy.yaml](k8s/network-policy.yaml) denies all traffic, then allows Caddy to `site`, `app` and `mcp`, `render` to `app`, and `app` to its database subnet and public HTTPS. Cilium is active on the shared cluster. Before another cluster-wide node replacement, review the [ingress interruptions and recording checks](../docs/AKS-RECORDING.md#production-trial-results).
 
 ## Recording and review
 
