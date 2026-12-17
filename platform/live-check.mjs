@@ -410,7 +410,8 @@ async function run() {
     const original=(await home()).jobs[0]
     assert.equal(original.state,'completed','First public take '+original.state+' at scene '+original.scene)
     assert.equal(original.blockedSites,1)
-    assert.ok(!JSON.stringify(await home()).includes(address))
+    const noBlockedHost=data=>assert.doesNotMatch(JSON.stringify(data),/fonts\.googleapis\.com/i)
+    noBlockedHost(await home())
     const originalPath='/v1/jobs/'+original.id+'/'
     if (shared) {
       // Start an independent API after the recording. It cannot have
@@ -437,13 +438,14 @@ async function run() {
       console.log('An independent API recovered the completed recording’s blocked sites.')
     }
     const firstReport=await (await post(originalPath+'report',{},headers)).json()
-    assert.ok(firstReport.live.blockedResources>0 && !JSON.stringify(firstReport).includes(address))
+    assert.ok(firstReport.live.blockedResources>0)
+    noBlockedHost(firstReport)
     await phone.locator('article .connection-note button').click()
     await phone.waitForSelector('#resource-panel:visible')
     assert.equal(await phone.isVisible('#resource-inspect'),false)
     assert.equal(await phone.getAttribute('#resource-help','href'),'/site-connections#after')
     assert.equal(await phone.locator('#resource-list :checked').count(),0)
-    assert.ok((await phone.innerText('#resource-list')).includes(address))
+    assert.equal(await phone.locator('#resource-list label span').evaluate(node=>node.firstChild.textContent),address)
     await phone.click('#resource-cancel')
     assert.equal((await home()).jobs.length,1)
     assert.deepEqual((await home()).live.origins,[site])
@@ -467,7 +469,8 @@ async function run() {
     const privatePath='/v1/jobs/'+privateTake.id+'/'
     assert.equal((await post(privatePath+'suggestions',{},headers)).status(),404)
     const privateReport=await (await post(privatePath+'report',{},headers)).json()
-    assert.ok(privateReport.live.privateStart && !JSON.stringify(privateReport).includes(address))
+    assert.ok(privateReport.live.privateStart)
+    noBlockedHost(privateReport)
     console.log('Requests blocked only during the private preview stayed private.')
     await phone.click('#connections')
     await phone.click('#resource-inspect')

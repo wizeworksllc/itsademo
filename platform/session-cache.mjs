@@ -4,14 +4,19 @@ import { createHmac,createCipheriv,createDecipheriv,randomBytes } from 'node:cry
 
 const digest=(key,value)=>createHmac('sha256',key).update(value).digest()
 
+// Derive independent local Redis and encryption keys from a random 256-bit seed.
+export async function localCacheKeys() {
+  const seed=await readFile(new URL('./.local/cache.key',import.meta.url),'utf8').catch(()=>null)
+  if (!/^[a-f0-9]{64}$/.test(seed)) throw Error('Start the optional local cache with npm run cache:up --prefix platform.')
+  return {login:digest(seed,'local login').toString('hex'),secret:digest(seed,'local data')}
+}
+
 export async function cacheConfig(env,local=false) {
   const {ITSADEMO_CACHE_URL:url,ITSADEMO_CACHE_KEY:key}=env
   if (local) {
     if (url!==undefined || key!==undefined) throw Error('Choose either the local or hosted session cache.')
-    const seed=await readFile(new URL('./.local/cache.key',import.meta.url),'utf8').catch(()=>null)
-    if (!/^[a-f0-9]{64}$/.test(seed)) throw Error('Start the optional local cache with npm run cache:up --prefix platform.')
-    return {socket:{host:'127.0.0.1',port:56379},password:digest(seed,'local login').toString('hex'),
-      secret:digest(seed,'local data')}
+    const {login,secret}=await localCacheKeys()
+    return {socket:{host:'127.0.0.1',port:56379},password:login,secret}
   }
   if (url===undefined && key===undefined) return
   const remote=typeof url==='string'?URL.parse(url):null

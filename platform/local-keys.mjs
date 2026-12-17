@@ -1,5 +1,5 @@
 import { randomBytes,createHash } from 'node:crypto'
-import { cacheConfig } from './session-cache.mjs'
+import { localCacheKeys } from './session-cache.mjs'
 import { mkdir,writeFile } from 'node:fs/promises'
 
 const folder=new URL('./.local/',import.meta.url)
@@ -13,8 +13,10 @@ if (process.argv.includes('--cache')) {
   try {
     await writeFile(new URL('cache.key',folder),randomBytes(32).toString('hex'),{flag:'wx',mode:0o600})
   } catch (error) {if (error.code!=='EEXIST') throw error}
-  const {password}=await cacheConfig({},true)
-  const hash=createHash('sha256').update(password).digest('hex')
+  // Redis ACL files expect the SHA-256 fingerprint of the random service key.
+  // Never use this format for an account password.
+  const {login}=await localCacheKeys()
+  const hash=createHash('sha256').update(login).digest('hex')
   const rules='~itsademo:* +ping +client|setinfo +eval +get +set +mget +del +hset +hget +hdel +pexpire +pttl +time'
   await writeFile(new URL('cache.acl',folder),'user default on #'+hash+' '+rules+'\n',{mode:0o600})
 }

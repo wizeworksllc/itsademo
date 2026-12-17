@@ -266,7 +266,7 @@ function row(job) {
     if (job.interactive) note.append(el('p','Open a new private browser if you need to sign in again.'))
     if (workspace.selected.custom) {
       const link=el('a',current?'Review steps in Studio':'Open current draft in Studio')
-      link.href='/studio#'+space+'/'+project
+      link.href='/studio#'+encodeURIComponent(workspace.active.id)+'/'+encodeURIComponent(workspace.selected.id)
       note.append(link)
     }
     article.append(note)
