@@ -46,7 +46,16 @@ The API applies migrations through 013 on startup. Roll out the matching API and
 
 The optional API settings `ITSADEMO_CLOUD_STARTS_24H` and `ITSADEMO_WORKSPACE_MEDIA_BYTES` are unset by default. See [workspace storage](../platform/README.md#storage-and-trash) and [account starts](../platform/README.md#account-cloud-starts). The settings do not start a recording worker.
 
+## External recording rollout
+
+The API supports [on-demand recording workers](../platform/README.md#external-recording-workers). Keep the production environment variable `ITSADEMO_EXTERNAL_RECORDING` in GitHub Actions unset while the execution environment is being prepared. A normal release then leaves cloud recording disabled. Setting it to `true` makes the next release require `ITSADEMO-RUNNER-TOKEN` from Key Vault. The render deployment continues to receive only its own worker credential.
+
+1. Test in staging with an isolated recording host. The current supervisor requires a trusted Docker host, a local pinned browser image and the verified sandbox profile. Run `node platform/record-worker.mjs --watch` on that host for a self-contained scheduler. The browser-only `Record.Dockerfile` cannot claim jobs. Never give it the runner credential or a Docker socket.
+2. For the planned Azure Container Apps job, keep `itsademo_recorder_enabled` off until an isolated execution environment has been verified. Register `Microsoft.App` before provisioning. The intended contract uses a 15-second bearer-authenticated poll of `https://studio.itsademo.app/v1/runner/backlog`, field `backlog`, target 1, zero to two executions and no job retries. Give only the trusted supervisor `ITSADEMO_API_ORIGIN` and `ITSADEMO_RUNNER_TOKEN`.
+3. Confirm a zero metric when idle. Start a signed-out walkthrough from a phone and close the tab. Check the saved video and download. Repeat with private sign-in, confirm the form is absent from the movie and verify that cancelling before capture leaves no output. Check isolation between two simultaneous workspaces. Monitor queued age and failures as well as polling. A recent poll cannot prove that a browser successfully started.
+4. To disable, pause new requests, drain or cancel any queued and active takes, stop the scheduler, unset the GitHub variable and redeploy. Revoking the credential during a take can interrupt it. Inspect the target before starting a replacement.
+
 ## Not here yet
 
-- **Managed cloud recording.** It will run in Azure Container Apps jobs (`itsademo_recorder_enabled` in wize-infrastructure, off by default): zero when idle, at most 2 at a time, never retried. The recorder polls the API with `ITSADEMO-RUNNER-TOKEN`. The API needs a `/v1/runner/backlog` count for the scaler and an external runner credential. Register `Microsoft.App` in the subscription first.
+- **Azure recorder runtime.** The current release builds the site, platform and MCP images. An isolated Azure browser runtime and a live phone acceptance test remain outstanding.
 - **Automated tests in CI.** Run `npm test` and `npm run test:platform` locally before merging.

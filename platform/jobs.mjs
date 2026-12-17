@@ -9,6 +9,8 @@ export const sha=bytes=>createHash('sha256').update(bytes).digest('hex')
 export const leaseMs=15000
 const recordingLimit=5
 const queueTimeout=30000
+const freeWorkspace=`NOT EXISTS (SELECT 1 FROM jobs busy WHERE busy.workspace=j.workspace
+  AND busy.target='managed' AND busy.assembly IS NULL AND busy.lease IS NOT NULL)`
 const dayMs=24*60*60*1000
 
 export function cloudStartLimit(value) {
@@ -210,6 +212,7 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
           [randomUUID(),workspace,author,request,revision,target,device,now(),project,profile,storage,snapshot,live,controller])
         if (inserted.rowCount && storage!=='local') await requireSpace(client,workspace)
         if (target==='managed' && inserted.rowCount) {
+          requireThat(approved.available!==false,503,'The cloud browser is unavailable. Try again shortly.')
           const slots=await capacity(client,workspace)
           requireThat(slots.running+slots.waiting<=slots.limit,429,'This workspace’s cloud recording queue is full. Wait for a take to finish or cancel a waiting take.')
           const account=await usage(client,author)
@@ -251,6 +254,21 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
           AND assembly IS NULL RETURNING id,controller IS NOT NULL AS interactive`,
         now(),id,workspace,agent.id,lease)
     },
+    async backlog() {
+      await expire()
+      // Only the oldest eligible take per idle workspace can run now.
+      return row(db,`SELECT count(DISTINCT j.workspace)::int AS backlog FROM jobs j
+        WHERE j.target='managed' AND j.assembly IS NULL AND j.live IS NOT NULL
+          AND j.state='queued' AND (j.controller IS NULL OR j.updated>$1)
+          AND ${freeWorkspace}`,now()-queueTimeout)
+    },
+    async externalAgent(id,lease) {
+      const agent=await row(db,`SELECT workspace,runner AS id FROM jobs
+        WHERE id=$1 AND lease=$2 AND expires>$3 AND target='managed' AND assembly IS NULL
+          AND live IS NOT NULL AND runner LIKE 'managed-external-%'`,id,lease??'',now())
+      requireThat(agent,409,'This worker no longer owns the job.')
+      return {...agent,target:'managed',previewPool:true,external:true}
+    },
     async claim(agent) {
       await expire()
       return transaction(db,async client=>{
@@ -272,11 +290,11 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
           state=CASE WHEN assembly IS NOT NULL THEN 'rendering' WHEN storage IS NULL THEN 'preparing' ELSE 'awaiting' END,updated=$4
           WHERE id=(SELECT j.id FROM jobs j WHERE ($5::boolean OR j.workspace=$6) AND j.target=$7 AND (j.device IS NULL OR j.device=$1)
             AND (j.assembly IS NOT NULL)=$8 AND j.state='queued' AND (j.controller IS NULL OR j.updated>$9)
-            AND (NOT $10::boolean OR NOT EXISTS (SELECT 1 FROM jobs busy WHERE busy.workspace=j.workspace
-              AND busy.target='managed' AND busy.assembly IS NULL AND busy.lease IS NOT NULL))
+            AND (NOT $11::boolean OR j.live IS NOT NULL)
+            AND (NOT $10::boolean OR ${freeWorkspace})
             ORDER BY j.ordinal LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
           RETURNING id,revision,target,device,workspace,storage,profile,snapshot,live,controller,assembly,project_id`,id,lease,at+leaseMs,at,
-          target==='managed' && agent.previewPool===true,agent.workspace??null,target,render,at-queueTimeout,recording)
+          target==='managed' && agent.previewPool===true,agent.workspace??null,target,render,at-queueTimeout,recording,agent.external===true)
         if (!job) return null
         if (render) return {id:job.id,workspace:job.workspace,project:job.project_id,plan:job.assembly,lease}
         delete job.assembly

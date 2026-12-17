@@ -124,7 +124,11 @@ function enable() {
       'Approve this take in the CLI within two minutes. '+($('storage').value==='local'?
         'Only job status returns to the workspace.':'Anyone with workspace access can review the recording.')
   }
-  if (target==='managed' && !available) $('destination').textContent='The cloud runner is offline. This page will update when it’s ready.'
+  if (target==='managed' && workspace?.runners.some(r=>r.onDemand)) {
+    if (available) $('destination').textContent='Starting a cloud browser can take a moment. '+$('destination').textContent
+    else $('destination').textContent=live?'Cloud recording is temporarily offline. This page will update when it’s ready.':
+      'Choose a supported public HTTPS project or use a paired computer.'
+  } else if (target==='managed' && !available) $('destination').textContent='The cloud runner is offline. This page will update when it’s ready.'
   const noSpace=workspace?.storageFull && !(device && workspace.plan && $('storage').value==='local')
   if (noSpace) $('destination').textContent='Video storage is full. Open Storage & trash to free space.'
   const exhausted=showUsage(target==='managed' && workspace?.cloudUsage)
@@ -143,7 +147,7 @@ function enable() {
 }
 function renderRunners(runners) {
   const managed=runners.find(r=>r.target==='managed')
-  $('managed').textContent=managed.online?'Online':'Offline'
+  $('managed').textContent=managed.onDemand?(managed.online?'On demand':'Unavailable'):managed.online?'Online':'Offline'
   $('managed').classList.toggle('online',managed.online)
   const computers=runners.filter(r=>r.target==='device')
   const key=JSON.stringify(computers)

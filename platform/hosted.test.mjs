@@ -9,6 +9,20 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { start } from './dev.mjs'
 import { fixture } from './fixtures.mjs'
+import { workerSettings } from './record-worker.mjs'
+
+test('external recording requires a separate credential and a trusted API origin',async()=>{
+  const token=randomBytes(32).toString('hex')
+  const config=origin=>workerSettings({ITSADEMO_API_ORIGIN:origin,ITSADEMO_RUNNER_TOKEN:token})
+  for (const origin of ['http://studio.example','https://studio.example/path','https://name@studio.example','file:///tmp',''])
+    assert.throws(()=>config(origin))
+  assert.equal(config('https://studio.example').origin,'https://studio.example')
+  assert.throws(()=>workerSettings({ITSADEMO_API_ORIGIN:'https://studio.example',ITSADEMO_RUNNER_TOKEN:'short'}))
+  const options={runnerToken:token,workers:false,publicSites:true,projectResources:true}
+  await assert.rejects(start({...options,renderToken:token}),/separate/)
+  await assert.rejects(start({...options,runnerToken:''}),/credential/)
+  await assert.rejects(start({...options,workers:true}),/without local workers/)
+})
 
 async function freePort() {
   const server=createServer().listen(0,'127.0.0.1')
@@ -51,6 +65,7 @@ test('hosted mode serves the public host and limits the internal host to workers
   assert.equal(await call(port,{path:'/',host:'app.itsademo.test'}),200)
   assert.equal(await call(port,{path:'/',host:'127.0.0.1:'+port}),403)
   assert.equal(await call(port,{path:'/',host:internalHost}),403)
+  assert.equal(await call(port,{path:'/v1/runner/backlog',host:internalHost}),403)
 
   const claim={method:'POST',path:'/v1/render/claim',body:'{}',
     headers:{Authorization:'Bearer '+renderToken,'Content-Type':'application/json','Content-Length':'2'}}
@@ -65,4 +80,31 @@ test('hosted mode serves the public host and limits the internal host to workers
     headers:{Origin:publicOrigin,'Content-Type':'application/json','Content-Length':'2'}}
   assert.equal(await call(port,{...signIn,host:internalHost}),403)
   assert.notEqual(await call(port,{...signIn,host:'app.itsademo.test'}),403)
+})
+
+test('scaler and recorder reject render credentials, cookies and browser origins',async t=>{
+  const {config,close}=await fixture()
+  const folder=await mkdtemp(join(tmpdir(),'itsademo-external-'))
+  let app
+  t.after(async()=>{
+    await app?.close()
+    await close()
+    await rm(folder,{recursive:true,force:true})
+  })
+  const renderToken=randomBytes(32).toString('hex'),runnerToken=randomBytes(32).toString('hex')
+  const port=await freePort(),host='studio.example'
+  app=await start({port,publicOrigin:'https://'+host,folder,workers:false,renderToken,runnerToken,
+    publicSites:true,projectResources:true,database:config})
+  const valid={Authorization:'Bearer '+runnerToken}
+  const backlog={host,path:'/v1/runner/backlog'}
+  const claim={host,path:'/v1/runner/claim',method:'POST',body:'{}'}
+  const send=(headers,path=claim.path)=>call(port,{...claim,path,headers:{...headers,'Content-Type':'application/json'}})
+  for (const headers of [{},{Authorization:'Bearer '+renderToken},{...valid,Cookie:'a=b'},{...valid,Origin:app.origin}]) {
+    assert.equal(await call(port,{...backlog,headers}),403)
+    assert.equal(await send(headers),403)
+  }
+  assert.equal(await call(port,{...backlog,headers:valid}),200)
+  assert.equal(await send(valid),200)
+  assert.equal(await send(valid,'/v1/render/claim'),403)
+  assert.equal(await send(valid,'/v1/runner/'+'a'.repeat(36)+'/control'),409)
 })

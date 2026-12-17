@@ -115,7 +115,7 @@ async function runManaged(image,request,signal,update,complete,control,owner,scr
 }
 
 export async function listen({origin,token,agent,recorder,site,policies,publicSites=false,liveMicrosoft=false,projectResources=false,log=()=>{},approveTake,
-  owner,scratch,folder=join(homedir(),'.itsademo','recordings')},shutdown) {
+  owner,scratch,singleJob=false,folder=join(homedir(),'.itsademo','recordings')},shutdown) {
   async function call(path,body={},lease,headers={},signal=shutdown) {
     const binary=Buffer.isBuffer(body)
     const timeout=path.endsWith('/finish')?300000:binary?45000:5000
@@ -145,6 +145,8 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
       }
     }
     try {
+      if (singleJob && (!job.live || job.project!=='studio' || job.target!=='managed'))
+        throw Error('Expected a live cloud recording.')
       let approved=recorder?policies:undefined
       if (recorder && job.live && agent.previewPool && projectResources && publicSites) {
         const origins=await call(path+'resources',{},job.lease,{},signal)
@@ -238,6 +240,12 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
         :progress(cancelling?'cancelled':'failed')).catch(()=>null)
       if (result?.state==='cancelling') await progress('cancelled').catch(()=>{})
     } finally {clearInterval(heartbeat)}
+  }
+  if (singleJob) {
+    if (!recorder || !agent.previewPool || agent.target!=='managed') throw Error('An isolated recorder is required.')
+    const job=await call('claim')
+    if (job) await perform(job)
+    return
   }
   while (!shutdown.aborted) {
     try {

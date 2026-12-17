@@ -359,7 +359,7 @@ The API owns the job lifecycle. The browser can disappear at any time after subm
 
 ### Runner protocol version 2
 
-Better Auth handles sign-up, sign-in, verification, recovery and sign-out under `/api/auth/`. The only GET callback is `/api/auth/callback/google` when configured. Browser calls to `/v1/` other than media playback and downloads use POST, the session cookie and `X-Itsademo: preview`. The first `/v1/workspace` request can omit the workspace and project. Subsequent scoped calls send `X-Workspace` and `X-Project`. The server checks the user's membership and the selected project's owner workspace on each request. The managed process receives a runner credential through process IPC and gets its workspace from the claimed job. A CLI uses its own device token and checks the workspace and device ID on every claim. Runner credentials and leases never appear in browser responses.
+Better Auth handles sign-up, sign-in, verification, recovery and sign-out under `/api/auth/`. The only GET callback is `/api/auth/callback/google` when configured. Browser calls to `/v1/` other than media playback and downloads use POST, the session cookie and `X-Itsademo: preview`. The first `/v1/workspace` request can omit the workspace and project. Subsequent scoped calls send `X-Workspace` and `X-Project`. The server checks the user's membership and the selected project's owner workspace on each request. Local workers receive a runner credential through process IPC. External recording workers use a separate environment credential. Each worker gets its workspace from the claimed job. A CLI uses its own device token and checks the workspace and device ID on every claim. Runner credentials and leases never appear in browser responses.
 
 | API path | Meaning |
 | --- | --- |
@@ -385,6 +385,7 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/devices/review`, `decide` or `revoke` | Workspace owner looks up a code, approves or declines a request, or removes a device |
 | `/v1/pair/start`, `poll` or `activate` | CLI starts a request, checks for approval and binds a token digest with the one-time polling secret |
 | `/v1/pair/status` or `unpair` | CLI checks or revokes its own grant with the device token |
+| `GET /v1/runner/backlog` | Authorized external scheduler only. Returns ${"backlog":0}` when no live workspace can start |
 | `/v1/runner/claim` | Atomically acquire one matching queued job or receive JSON null |
 | `/v1/runner/{id}/progress` | Renew the lease with a state and optional zero-based scene number |
 | `/v1/runner/{id}/begin` | Send `{report}` to start or resume. Returns the upload `id`, `blockSize` and zero-based `next` block index |
@@ -411,9 +412,29 @@ The author, workspace and request UUID identify a single submission. Retrying th
 
 The API checks report shape, expected script and step identities, successful steps, MP4 signature, file size, duration metadata and SHA-256. It checks the lease again at commit. These checks detect mismatched files. They do not establish that an untrusted runner recorded a genuine business outcome.
 
+### External recording workers
+
+In hosted mode `serve.mjs` starts no browsers. With `ITSADEMO_RUNNER_TOKEN` configured, the API accepts external live recordings of public HTTPS projects with project connections and optional same-site private sign-in. Use a separate random 32-byte credential encoded as 64 lowercase hex digits. Keep it out of the application being recorded, Studio, scripts and logs. The hosted entry point leaves Microsoft provider sign-in disabled. Forma and site copies stay on the local preview.
+
+The scheduler calls `GET /v1/runner/backlog` with `Authorization: Bearer <runner token>`. Only the count is returned. It counts distinct idle workspaces with eligible queued live work, excluding stale private previews, exports and paired devices. One workspace gets one active browser. Two database slots bound total external concurrency. Studio shows **On demand** after a successful poll and pauses new starts after 90 seconds without one. Existing work keeps its lease. Multiple API replicas need the [shared session cache](#shared-session-cache) to share that signal and private previews.
+
+On a dedicated, trusted Docker host, install the repository and platform dependencies and run `npm run build:record --prefix platform`. Supply `ITSADEMO_API_ORIGIN` (canonical HTTPS origin without a path) and `ITSADEMO_RUNNER_TOKEN` to `node platform/record-worker.mjs`. The only HTTP exception is a local test API at `127.0.0.1` with an explicit port. Each process checks the image and sandbox profile, claims once and exits if no job is available. Each subsequent request needs both the credential and that job’s unexpired lease. The worker has no database or Blob credentials. The browser runs without a network interface to the outside and uses the supervisor’s restricted HTTPS relay. See the [deployment checklist](../deploy/README.md#external-recording-rollout) for the remaining Azure work.
+
+For a dedicated Docker host without an external scheduler, use `node platform/record-worker.mjs --watch` with the same settings. It checks for work every three seconds and runs up to two isolated browsers. Use only one scheduling method per pool. The host stays running when idle. Allow capacity for both containers (each limited to two CPUs and 3 GiB) plus the supervisor. Run it under a service manager that restarts on failure. A failed demand check ends polling and lets current jobs finish before exit. Stopping the process directly can interrupt active takes.
+
+With the local test services, Chrome and recorder image ready, run these checks from the repository root. They call public training sites and use disposable accounts.
+
+```sh
+npm run test:external --prefix platform
+node platform/live-check.mjs --external --capacity
+node platform/live-check.mjs --external --watch --capacity
+# Also requires the local cache and Azurite
+node platform/live-check.mjs --external --shared --azurite
+```
+
 ### Cloud recording capacity
 
-The default is one browser. Set `ITSADEMO_RECORD_WORKERS=2` in the platform environment before starting with `--docker-record` to let two workspaces record in parallel. Valid values are 1 through 4. Only Docker mode supports multiple browsers. Allow enough CPU, RAM and temporary storage for all slots and any separate render workers on one host.
+The local preview defaults to one browser. Set `ITSADEMO_RECORD_WORKERS=2` in the platform environment before starting with `--docker-record` to let two workspaces record in parallel. Valid values are 1 through 4. Only Docker mode supports multiple browsers. Allow enough CPU, RAM and temporary storage for all slots and any separate render workers on one host.
 
 Use the same count, site policies, images and storage on every API host sharing PostgreSQL. Each starts a supervisor per slot. Identical slot names share one database lease, so adding API replicas does not multiply the configured browser limit. For private starts across hosts configure the [shared session cache](#shared-session-cache). Restart all instances on this version before enabling extra slots.
 

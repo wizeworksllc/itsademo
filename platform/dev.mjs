@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { randomBytes } from 'node:crypto'
+import { randomBytes,timingSafeEqual } from 'node:crypto'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir,mkdtemp,writeFile,readFile,rm } from 'node:fs/promises'
@@ -76,8 +76,15 @@ async function read(req,binary,bodyLimit=4096) {
 
 // Hosted settings come from serve.mjs. Keep loopback defaults for the preview.
 export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHost,clientIpHeader,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
-  dockerRender=false,dockerRecord=false,recordWorkers=1,site,liveSites,publicSites=false,liveMicrosoft=false,
+  dockerRender=false,dockerRecord=false,recordWorkers=1,runnerToken,site,liveSites,publicSites=false,liveMicrosoft=false,
   projectResources=false,authOptions,storage={},database,sessionCache,launchRecorder,cloudStarts,mediaBytes}={}) {
+  const external=runnerToken!==undefined
+  if (external) {
+    if (typeof runnerToken!=='string' || !/^[a-f0-9]{64}$/.test(runnerToken) || runnerToken===renderToken)
+      throw Error('Use a separate 32-byte hex recording credential.')
+    if (workers || dockerRecord || site || liveSites || !publicSites || !projectResources)
+      throw Error('External recording requires public sites and project connections without local workers or site overrides.')
+  }
   const slots=recordingSlots(dockerRecord,recordWorkers)
   cloudStartLimit(cloudStarts)
   storageLimit(mediaBytes)
@@ -90,7 +97,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     throw Error('An approved site copy requires a workspace and Docker recording.')
   const snapshot=site?verifyCopy(site.copy):null
   const policies=sitePolicies(liveSites)
-  if ((publicSites || policies.length) && (!recorder || !workers)) throw Error('Live sites require Docker recording.')
+  if (!external && (publicSites || policies.length) && (!recorder || !workers)) throw Error('Live sites require Docker recording.')
   await mkdir(folder,{recursive:true})
   const media=await mediaStore(folder,storage)
   if (!database) throw Error('A PostgreSQL database is required.')
@@ -99,6 +106,18 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
   const jobs=queue(db,Date.now,media,cloudStarts,mediaBytes)
   const files=recordingStorage(db,jobs)
   let cache,controls,hints
+  // A scale-to-zero pool has no idle browser heartbeat. Accept new work
+  // only while its scheduler has recently asked for demand.
+  const pollWindow=90000
+  let lastPoll=0
+  async function scalerActive() {
+    if (!external) return false
+    if (Date.now()-lastPoll<pollWindow) return true
+    if (!cache) return false
+    // Cache keys are HMACs scoped to this pool. A cache outage should
+    // disable new starts without preventing review of existing videos.
+    return await cache.run(client=>client.get(cache.name('scaler',runnerToken))).catch(()=>null)==='1'
+  }
   const brands=brandService(db,media)
   const assembly=assemblyService(db,jobs,brands)
   const renderers=new Map(),renderChildren=new Set()
@@ -183,6 +202,16 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         return await sendVideo(req,res,await jobs.movie(workspace,id),
           action==='download'?'recording-'+id.slice(0,8)+'.mp4':null)
       }
+      const auth=req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
+      const remote=external && !!auth && timingSafeEqual(Buffer.from(auth),Buffer.from(runnerToken))
+      if (req.method==='GET' && path==='/v1/runner/backlog') {
+        requireThat(remote && !req.headers.origin && !req.headers.cookie,403)
+        const demand=await jobs.backlog()
+        if (cache) await cache.run(client=>client.set(cache.name('scaler',runnerToken),'1',
+          {expiration:{type:'PX',value:pollWindow}}))
+        lastPoll=Date.now()
+        return reply(demand)
+      }
       const callback=req.method==='GET' && identity.settings.google && path.split('?')[0]==='/api/auth/callback/google'
       requireThat(callback || req.method==='POST',405)
       if (path.startsWith('/api/auth/')) {
@@ -197,7 +226,6 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         res.setHeader('Referrer-Policy','no-referrer')
         return await identity.handle(req,res)
       }
-      const auth=req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
       async function upload(agent,id,lease,action) {
         const body=await read(req,action==='part',256*1024+1024)
         if (action==='begin') return jobs.begin(agent,id,lease,body.report)
@@ -228,12 +256,23 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       }
       if (path.startsWith('/v1/runner/')) {
         requireThat(!req.headers.origin && !req.headers.cookie,403)
-        const agent=supervisor?.authenticate(auth)??await links.authenticate(auth,path==='/v1/runner/claim' || path.endsWith('/progress'))
-        agent.lastSeen=Date.now()
+        let agent
+        if (!remote) {
+          agent=supervisor?.authenticate(auth)??await links.authenticate(auth,path==='/v1/runner/claim' || path.endsWith('/progress'))
+          agent.lastSeen=Date.now()
+        }
         if (path==='/v1/runner/claim') {
           await read(req,false)
-          const claimed=await jobs.claim(agent)
-          if (claimed && agent.previewPool) {
+          let claimed
+          if (remote) {
+            // Each slot is exclusive across API replicas through the database claim lock.
+            for (const id of ['managed-external-1','managed-external-2']) {
+              agent={id,target:'managed',previewPool:true,external:true}
+              claimed=await jobs.claim(agent)
+              if (claimed) break
+            }
+          } else claimed=await jobs.claim(agent)
+          if (claimed && agent.previewPool && !remote) {
             const {id,workspace,lease}=claimed
             agent.claim={id,workspace,lease}
             // The child can exit while PostgreSQL is committing its claim.
@@ -254,8 +293,9 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         }
         const route=/^\/v1\/runner\/([a-f0-9-]{36})\/(progress|begin|part|finish|control|resources|suggestions)$/.exec(path)
         requireThat(route,404)
-        requireThat(agent.workspace,409)
         const [,id,action]=route,lease=req.headers['x-job-lease']
+        if (remote) agent=await jobs.externalAgent(id,lease)
+        requireThat(agent.workspace,409)
         if (action==='suggestions') {
           requireThat(projectResources,403)
           const {sites}=await read(req,false,16384)
@@ -349,7 +389,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         return reply(result)
       }
       if (path==='/v1/workspace') {
-        const runners=[supervisor?.status()??{id:'managed-1',target:'managed',online:false}]
+        const runners=[supervisor?.status()??{id:'managed-1',target:'managed',online:!!live && await scalerActive(),onDemand:external}]
         runners.push(...await links.list(user.workspace))
         const recent=await jobs.list(user.workspace,user.project)
         const lists=await suggestions(recent)
@@ -365,7 +405,10 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
           cloudUsage:await jobs.cloudUsage(user.id),storageFull:await jobs.storageFull(user.workspace)})
       }
       if (path==='/v1/jobs') {
+        if (body.target==='managed' && (external || (publicOrigin && !workers)))
+          requireThat(external && live,409,'Cloud recording is unavailable for this project.')
         const approved={snapshot:copy,live:jobPolicy(live,liveMicrosoft,body)?.id}
+        if (external && body.target==='managed') approved.available=await scalerActive()
         requireThat(revision,409,scope.issue??'Finish the draft in Studio first.')
         requireThat(Object.keys(body).every(k=>['target','device','revision','request','profile','storage','snapshot','live','controller'].includes(k)))
         requireThat(recordingOptions(revision.plan,body,approved),400,

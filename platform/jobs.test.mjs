@@ -173,6 +173,51 @@ test('independent PostgreSQL clients serialize duplicate submissions and skip lo
   } finally {await second.end()}
 })
 
+test('external demand counts runnable live workspaces and reconstructs only active recording leases',async t=>{
+  let now=Date.now()
+  const {db}=await fixture(t)
+  await seed(db)
+  const jobs=queue(db,()=>now),peer=queue(db,()=>now)
+  const remote={id:'managed-external-1',external:true,target:'managed',previewPool:true}
+  const draft={...blank(),url:'https://demo.example/account'}
+  const custom=customRevision(draft),live='a'.repeat(64)
+  await jobs.publish('a',revision)
+  await jobs.submit(user,request())
+  assert.equal(await jobs.claim(remote),null)
+  assert.deepEqual(await jobs.backlog(),{backlog:0})
+  await db.query('UPDATE projects SET draft=$1',[JSON.stringify(draft)])
+  const submit=(u,controller)=>jobs.submit(u,{...request(),revision:custom.id,live,controller},custom.plan,{live})
+  const other={...user,workspace:'b',project:'q'}
+  for (const workspace of ['a','b']) await jobs.publish(workspace,custom)
+  const body={...request(),revision:custom.id,live}
+  const retry=()=>jobs.submit(user,body,custom.plan,{live,available:false})
+  await assert.rejects(retry(),{status:503})
+  const first=await jobs.submit(user,body,custom.plan,{live,available:true})
+  assert.equal((await retry()).id,first.id)
+  const waiting=await submit(user)
+  const abandoned=await submit(other,'B'+'a'.repeat(86)+'=')
+  assert.deepEqual(await jobs.backlog(),{backlog:2})
+  now+=30001
+  assert.deepEqual(await jobs.backlog(),{backlog:1})
+  assert.equal((await jobs.get('b',abandoned.id)).state,'cancelled')
+  const claim=await jobs.claim(remote)
+  assert.equal(claim.id,first.id)
+  assert.deepEqual(await peer.backlog(),{backlog:0})
+  assert.deepEqual(await peer.externalAgent(first.id,claim.lease),{...remote,workspace:'a'})
+  await assert.rejects(peer.externalAgent(first.id,randomUUID()),{status:409})
+  await assert.rejects(peer.externalAgent(waiting.id,claim.lease),{status:409})
+  await submit(other)
+  assert.equal(await peer.claim(remote),null)
+  const second=await peer.claim({...remote,id:'managed-external-2'})
+  assert.equal(second.workspace,'b')
+  await assert.rejects(jobs.externalAgent(first.id,second.lease),{status:409})
+  now+=leaseMs+1
+  await assert.rejects(peer.externalAgent(first.id,claim.lease),{status:409})
+  assert.deepEqual(await jobs.backlog(),{backlog:1})
+  assert.equal((await jobs.get('a',first.id)).state,'interrupted')
+  assert.equal((await jobs.claim(remote)).id,waiting.id)
+})
+
 test('managed slots are bounded and require isolation for concurrent takes',()=>{
   assert.deepEqual(recordingSlots(false),['managed-1'])
   assert.deepEqual(recordingSlots(true,'2'),['managed-docker-1','managed-docker-2'])

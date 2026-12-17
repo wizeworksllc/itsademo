@@ -75,6 +75,7 @@ jobs:
       - name: Read secrets from Key Vault
         env:
           VAULT: ${{ vars.AZURE_KEY_VAULT_NAME }}
+          EXTERNAL_RECORDING: ${{ vars.ITSADEMO_EXTERNAL_RECORDING }}
         run: |
           set -euo pipefail
           umask 077
@@ -86,6 +87,10 @@ jobs:
           # verify an account, so the API refuses to start.
           required=(ITSADEMO_DATABASE_URL BETTER_AUTH_SECRET AZURE_STORAGE_ACCOUNT AZURE_STORAGE_KEY
             ITSADEMO_RENDER_TOKEN RESEND_API_KEY ITSADEMO_MAIL_FROM)
+          # Only enable after an isolated recorder and scaler have been verified.
+          if [ "$EXTERNAL_RECORDING" = "true" ]; then
+            required+=(ITSADEMO_RUNNER_TOKEN)
+          fi
           optional=(GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET)
           missing=()
           for name in "${required[@]}"; do

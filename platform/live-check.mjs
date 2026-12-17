@@ -1,7 +1,9 @@
 // Opt-in integration tests against HTTPBin or the public Sauce Labs training store.
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
-import { execFileSync,fork } from 'node:child_process'
+import { randomBytes,randomUUID } from 'node:crypto'
+import { execFile,execFileSync,fork } from 'node:child_process'
+import { promisify } from 'node:util'
+import { once } from 'node:events'
 import { access,mkdir,mkdtemp,readFile,writeFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { start } from './dev.mjs'
@@ -20,6 +22,75 @@ const shared=process.argv.includes('--shared')
 const connections=shared || process.argv.includes('--connections')
 const recovery=process.argv.includes('--recovery')
 const capacity=process.argv.includes('--capacity')
+const external=process.argv.includes('--external')
+const runnerToken=external?randomBytes(32).toString('hex'):undefined
+const storage=process.argv.includes('--azurite')?
+  {ITSADEMO_MEDIA_BACKEND:'azurite',ITSADEMO_MEDIA_CONTAINER:'qa-'+randomUUID()}:{}
+let container
+if (storage.ITSADEMO_MEDIA_BACKEND==='azurite') {
+  const {BlobServiceClient}=await import('@azure/storage-blob')
+  container=BlobServiceClient.fromConnectionString('UseDevelopmentStorage=true')
+    .getContainerClient(storage.ITSADEMO_MEDIA_CONTAINER)
+}
+let stopScaler
+
+// Exercise a real separate process with no database, storage or user credentials.
+async function scale(origin) {
+  const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>
+    /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE)$/i.test(name)))
+  env.ITSADEMO_API_ORIGIN=origin
+  env.ITSADEMO_RUNNER_TOKEN=runnerToken
+  const execute=()=>promisify(execFile)(process.execPath,['platform/record-worker.mjs'],{env,windowsHide:true,timeout:150000})
+  const url=origin+'/v1/runner/backlog'
+  const backlog=async()=>{
+    const response=await fetch(url,{headers:{Authorization:'Bearer '+runnerToken}})
+    assert.equal(response.status,200)
+    assert.equal(response.headers.get('cache-control'),'no-store')
+    const metric=await response.json()
+    assert.deepEqual(Object.keys(metric),['backlog'])
+    assert.ok(Number.isInteger(metric.backlog))
+    return metric.backlog
+  }
+  assert.equal((await fetch(url)).status,403)
+  assert.equal(await backlog(),0)
+  assert.equal((await execute()).stdout,'')
+  if (process.argv.includes('--watch')) {
+    const child=fork(new URL('./record-worker.mjs',import.meta.url),['--watch'],{env,windowsHide:true,execArgv:[]})
+    const exit=once(child,'exit')
+    return async passed=>{
+      if (child.connected) child.disconnect()
+      const [code]=await exit
+      if (passed) {
+        assert.equal(code,0)
+        assert.equal(await backlog(),0)
+      }
+    }
+  }
+  let stopped=false,started=0
+  const running=new Set()
+  async function poll() {
+    while (!stopped) {
+      if (running.size<2 && await backlog()>0 && !stopped) {
+        started++
+        const child=execute().catch(e=>errors.push(e.message)).finally(()=>running.delete(child))
+        running.add(child)
+        await wait(750)
+      }
+      await wait(200)
+    }
+  }
+  const done=poll().catch(e=>errors.push(e.message))
+  return async passed=>{
+    stopped=true
+    await done
+    await Promise.all(running)
+    if (!passed) return
+    assert.deepEqual(errors,[])
+    assert.ok(started>0)
+    assert.equal(await backlog(),0)
+    console.log('External recorder executions:',started)
+  }
+}
 const interactive=store || connections || recovery || process.argv.includes('--private')
 let server,peer,browser,probe
 
@@ -191,7 +262,8 @@ async function checkCapacity(origin,phone,home,post,headers,draft,open) {
   assert.equal(a.runners.length,1)
   assert.deepEqual(a.recordingQueue,{running:1,waiting:1,limit:5,nextProject:project})
   assert.deepEqual(b.recordingQueue,{running:1,waiting:0,limit:5,nextProject:null})
-  assert.deepEqual([a.jobs[0].runner,b.jobs[0].runner].sort(),['managed-docker-1','managed-docker-2'])
+  const prefix=external?'managed-external-':'managed-docker-'
+  assert.deepEqual([a.jobs[0].runner,b.jobs[0].runner].sort(),[prefix+'1',prefix+'2'])
   assert.equal((await second.post('/v1/jobs/'+a.jobs[0].id+'/control',{after:0},second.headers)).status(),404)
   // Fill the remaining places behind the private preview, then check the
   // same account from an empty workspace with a separate queue.
@@ -228,6 +300,12 @@ async function checkCapacity(origin,phone,home,post,headers,draft,open) {
   // poll that includes all three cancellations before checking its total.
   assert.equal((await home()).cloudUsage.available,3)
   await fresh.locator('#starts-left').filter({hasText:'3 of 5 available'}).waitFor()
+  if (external) {
+    // A new workspace opens on Forma. Only live sites use the external pool.
+    assert.equal(await fresh.isDisabled('#record'),true)
+    const liveProject=await create(post,{'X-Workspace':await fresh.inputValue('#spaces'),'X-Project':await fresh.inputValue('#projects')})
+    await fresh.selectOption('#projects',liveProject)
+  }
   await fresh.waitForSelector('#record:enabled')
   assert.equal(await fresh.isHidden('#view-queue'),true)
   assert.equal(await queued.innerText('article[data-state=queued] span'),'Waiting for a cloud browser')
@@ -245,11 +323,12 @@ async function checkCapacity(origin,phone,home,post,headers,draft,open) {
 }
 
 async function run() {
-  const options={database:isolated.config,port:0,folder,renderWorkers:0,dockerRecord:true,
-    recordWorkers:capacity?2:1,cloudStarts:capacity?5:undefined,
+  assert.ok(!(recovery && external),'Recovery tests require the local supervisor.')
+  const options={database:isolated.config,port:0,folder,storage,renderWorkers:0,dockerRecord:!external,workers:!external,runnerToken,
+    recordWorkers:capacity && !external?2:1,cloudStarts:capacity?5:undefined,
     launchRecorder:recovery?launchRecorder:undefined,
     sessionCache:shared || (recovery && process.argv.includes('--local-cache'))?await cacheConfig({},true):undefined,
-    publicSites:true,projectResources:connections,liveMicrosoft:interactive,authOptions:{send:async msg=>messages.push(msg)}}
+    publicSites:true,projectResources:connections || external,liveMicrosoft:interactive,authOptions:{send:async msg=>messages.push(msg)}}
   server=await start(options)
   const {origin}=server
   browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
@@ -261,7 +340,15 @@ async function run() {
   headers['X-Project']=created.project
   const home=async()=> (await post('/v1/workspace',{},headers)).json()
   let {revision,live,siteCopy,microsoft,manageResources}=await home()
-  assert.equal(manageResources,connections)
+  if (external) {
+    assert.equal((await home()).runners[0].online,false)
+    const attempt=await post('/v1/jobs',{target:'managed',revision,request:randomUUID(),live:live.id},headers)
+    assert.equal(attempt.status(),503)
+    assert.equal((await home()).jobs.length,0)
+    stopScaler=await scale(origin)
+    assert.equal((await home()).runners[0].online,true)
+  }
+  assert.equal(manageResources,connections || external)
   assert.equal(!!microsoft,interactive)
   if (interactive) {
     assert.notEqual(microsoft.id,live.id)
@@ -281,6 +368,7 @@ async function run() {
     return page
   }
   const phone=await open()
+  if (external) await phone.locator('#managed').filter({hasText:'On demand'}).waitFor()
   let peerPost,sharedFrames=0
   let clean
   await phone.waitForSelector('#record:enabled')
@@ -333,6 +421,7 @@ async function run() {
         headers:{origin:peer.origin,'X-Itsademo':'preview',...scope}})
       assert.ok((await peerPost('/api/auth/sign-in/email',login,{})).ok())
       const remote=await (await peerPost('/v1/workspace')).json()
+      if (external) assert.equal(remote.runners[0].online,true)
       assert.equal(remote.jobs[0].blockedSites,1)
       assert.deepEqual((await (await peerPost(originalPath+'suggestions')).json()).sites,
         [{origin:address,kinds:['stylesheet']}])
@@ -435,7 +524,7 @@ async function run() {
   assert.equal(job.state,'completed')
   assert.equal(job.live,live.id)
   assert.equal(job.interactive,interactive)
-  assert.equal(job.runner,'managed-docker-1')
+  assert.equal(job.runner,external?'managed-external-1':'managed-docker-1')
   const report=await (await post('/v1/jobs/'+job.id+'/report',{},headers)).json()
   assert.equal(report.live.policy,live.id)
   assert.equal(!!report.live.privateStart,interactive)
@@ -443,7 +532,7 @@ async function run() {
   assert.equal(report.scenario.sha256,revision)
   assert.ok(report.steps.every(s=>s.status==='done'))
   assert.equal(report.settings.profile,false)
-  await review.locator('article').first().getByText('Review').click()
+  await review.locator('article').first().getByRole('button',{name:'Review',exact:true}).click()
   await review.waitForFunction(()=>document.querySelector('video').readyState>=2)
   const pending=review.waitForEvent('download')
   await review.click('#download')
@@ -576,12 +665,19 @@ async function run() {
   assert.deepEqual(errors,[])
   console.log('Live HTTPS recording verified after tab close. Playback, MP4, cancellation and redirect denial passed.',report.live)
 }
+let passed=false
 try {
   await run()
+  passed=true
 } finally {
-  probe?.close()
-  await browser?.close()
-  await peer?.close()
-  await server?.close()
-  await isolated.close()
+  try {
+    probe?.close()
+    await browser?.close()
+    await stopScaler?.(passed)
+  } finally {
+    await peer?.close()
+    await server?.close()
+    await isolated.close()
+    await container?.deleteIfExists()
+  }
 }

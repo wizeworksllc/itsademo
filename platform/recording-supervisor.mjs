@@ -10,7 +10,7 @@ function workerEnvironment(docker) {
   const env=docker?Object.fromEntries(Object.entries(process.env).filter(([name])=>
     /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE)$/i.test(name))):{...process.env}
   for (const key of Object.keys(env))
-    if (/^(AZURE_|ITSADEMO_RENDER_|ITSADEMO_MEDIA_|ITSADEMO_CACHE_|IDENTITY_|MSI_|ITSADEMO_DATABASE_|DATABASE_URL|PG)/i.test(key)) delete env[key]
+    if (/^(AZURE_|ITSADEMO_RENDER_|ITSADEMO_RUNNER_|ITSADEMO_MEDIA_|ITSADEMO_CACHE_|IDENTITY_|MSI_|ITSADEMO_DATABASE_|DATABASE_URL|PG)/i.test(key)) delete env[key]
   for (const key of ['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','RESEND_API_KEY','ITSADEMO_MAIL_FROM','BETTER_AUTH_SECRET'])
     delete env[key]
   return env
