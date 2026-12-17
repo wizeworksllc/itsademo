@@ -25,7 +25,20 @@ Before claim, a missing worker leaves the take queued and cancellable. After cla
 5. **The trusted relay** claims a take with `POST /v1/runner/trial/claim` only after admission. Both trial routes require the matching `X-Recording-Workspace` and active trial credential. The 15-second recording lease starts after the cold start. An empty claim ends the spare pod. The [network relay](../platform/live-network.mjs) enforces the approved destinations. One stream carries the validated script, private control packets, scene signals, report and MP4. Keep stream contents and credentials out of logs.
 6. **Completion** uses the existing API to verify and publish the MP4 and report. Delete temporary data and exit. A lost worker interrupts the take. Never replay a user’s clicks automatically. Confirm the worker pool scales down when idle.
 
-## Readiness and first test
+## Production trial results
+
+On 16 December 2026, the [infrastructure release](https://github.com/wizeworksllc/wize-infrastructure/actions/runs/49963554810) migrated the cluster to Cilium. Public routes timed out twice as the Caddy replicas sharing a single ReadWriteOnce disk moved together onto and off the surge node. RocketEase and WizeLens were among the affected routes. All ten public checks recovered. Before another node reimage, verify that ingress can serve from independent nodes through a drain, including certificate storage. Track this in the shared infrastructure project.
+
+The initial browser check failed because it assumed Docker's filter count. After the [fix](https://github.com/wizeworksllc/itsademo/pull/7), the [scoped trial](https://github.com/wizeworksllc/itsademo/actions/runs/49968759162) recorded the [HTTPBin example](../platform/examples/live-uuid.json) twice from hosted Studio. Both used the already provisioned Spot node. Queue-to-completion times exclude provisioning.
+
+| Take | Elapsed | Video | Decoded frames | Bytes |
+| --- | ---: | ---: | ---: | ---: |
+| First | 26.1 s | 9.533 s | 286 | 410,168 |
+| Second | 17.6 s | 9.500 s | 285 | 409,425 |
+
+Both private H.264 files were 1440 × 810. Each SHA-256 matched its stored checksum and FFprobe decoded every frame. The first played through to the HTTP 200 response and generated UUID in Studio. The blocked Google Fonts request did not prevent the walkthrough. Leave optional domains blocked unless the user needs them. The [stop workflow](https://github.com/wizeworksllc/itsademo/actions/runs/49969376858) paused KEDA, scaled the relay to zero and removed temporary access. The videos remain in the test workspace.
+
+## Readiness checks
 
 The shared cluster now has Cilium enforcement, managed KEDA and a separate Kata Spot pool capped at $0.06 per allocated compute hour. The first blank check scaled from zero to one and confirmed the relay was reachable while the six restricted TCP destinations were blocked. Repeat the checks on every trial.
 
@@ -49,10 +62,10 @@ npm run test:aks:browser --prefix platform
 
 The [tests](../platform/aks.test.mjs) exercise actual TLS and HTTP/2 with simulated Kubernetes admission and runner responses. They check rejection of a mismatched certificate, one-use pod identity, duplicate capacity, private control handoff, interruption, cancellation, block upload and checksum. The hosted API tests use disposable PostgreSQL databases. The optional smoke test runs real Chromium without a Docker network, bridges only TLS bytes to the local relay, and records the [HTTPBin UUID walkthrough](../platform/examples/live-uuid.json). It verifies the received file with FFprobe and removes it. A local pass does not establish AKS isolation.
 
-## Preparing the paused trial
+## Running another supervised trial
 
-1. Have the cluster operator review the dedicated namespace, TokenReview permission, namespaced pod reads and Lease creation. Restrict who can create workloads or mint tokens in this namespace. Confirm that KEDA supports the [metrics API scaler](https://keda.sh/docs/2.21/scalers/metrics-api/), that the operator and DNS labels match the policies, and that the relay can reach the Kubernetes API. Check that the Service preserves pod source IPs. Keep admission strict if networking differs.
-2. Use a sandbox-capable Azure Linux pool with the Spot taint and `itsademo.app/workload=browser:NoSchedule`. Check the runtime class and allocatable resources after overhead. Verify the non-recording isolation checks above before enabling access to any script. Keep the relay on a regular user node.
-3. Build both images from the same revision as the API. In a temporary copy of the [template](../deploy/aks-recording/trial.yaml) replace `__PLATFORM_DIGEST__` and both `__BROWSER_DIGEST__` values with the respective 64-character lowercase registry digests. Replace both `__RELAY_IP__` values with the same available IPv4 address from the Service CIDR. This lets the browser reach the relay without cluster DNS. Review the rendered configuration and use server-side dry-run against staging before applying anything.
-4. In `itsademo-recording`, supply `ghcr-pull`, a TLS Secret `relay-tls` for `relay.itsademo-recording.svc`, and ConfigMap `relay-ca` with only the public issuer certificate in `ca.crt`. Keep the private key in the relay. Create the [short workspace trial](../deploy/README.md#temporary-single-workspace-verification) and use Secret `trial` with the matching lowercase hex `token` and UUID `workspace`. Never put credentials in the manifest.
-5. After isolation passes, start one relay replica. Verify availability and an idle count of zero, then remove the ScaledJob pause annotation for the supervised trial. Confirm that exactly one browser starts for queued demand. Pause scaling after the last test, allow active uploads to finish, scale the relay back to zero and remove the temporary trial credentials and API setting. Confirm the browser pool returns to zero.
+1. Keep the general scheduler off. Confirm the deployed API matches main and the designated workspace has no outstanding jobs. Review permissions on the recording namespace, especially workload creation, token issuance, TokenReview, pod reads and Lease creation.
+2. Use [Recording isolation trial](../.github/workflows/recording.yml) on main. The [controller](../deploy/aks-recording/control.mjs) resolves digests and the Service IP, dry-runs resources and launches the two temporary checks. Use `verify` to test without enabling capture. A failed probe must stop activation.
+3. For an approved session, choose `start` with the workspace UUID. It repeats verification, generates temporary credentials and activates the relay and scaler. In Studio, confirm the intended project, destination and sign-in mode before recording. No browser job should run while idle.
+4. Verify one new Job per take, a single-use Lease, a terminal Studio state and a playable MP4. KEDA reported a stale Paused condition even while creating Jobs in this trial. Check the pause annotation, scaler events and actual Job activity together. Avoid logging tokens, scripts, sign-in details or video content.
+5. Drain the queue and run `stop` before the trial expires or a normal release starts. Check the pause annotation is true, the relay is at zero and the API trial setting, trial and TLS Secrets and temporary CA are gone. The pull Secret stays in the restricted namespace. A completed Job may remain until cleanup. The cluster currently requires ten unneeded minutes before removing a node. Confirm both the AKS pool count and Kubernetes node list reach zero.
