@@ -166,7 +166,7 @@ function results(){
   return `<tr data-row="${action}" class="${page!=='Home'&&selected?'chosen':''}">${cells.map(v=>'<td>'+v+'</td>').join('')}</tr>`
  })
  el.innerHTML=grid&&page!=='Home'&&entries.length?'<div class="tiles">'+entries.join('')+'</div>':table(titles,entries)
- if($('#detail'))inspect().catch(showError)
+ if($('#detail'))inspect()
 }
 function records(x,details=[]){
  return x.history.map(j=>{
@@ -179,8 +179,14 @@ function records(x,details=[]){
    ${note?'<p class="muted">'+note+'</p>':''}${job?.blockedSites?btn('hints:'+j.id,'Review blocked sites ('+job.blockedSites+')','settings'):''}`
  }).join('')||'<p>No runs yet.</p>'
 }
-async function inspect(){
- const side=$('#detail'),seq=++epoch
+// Detail reads can finish after the user opens the editor or switches tabs.
+// Keep the action lock for writes and navigation, never for this background read.
+function inspect(){
+ const seq=++epoch
+ loadDetail(seq).catch(e=>{if(seq===epoch)showError(e)})
+}
+async function loadDetail(seq){
+ const side=$('#detail')
  const app=page==='Applications',x=app?apps.find(a=>a.name===activeApp):find(activeId)
  if(!x){side.innerHTML='<p>Select a result to see details.</p>';return}
  const info=app?host(x.sites[0].origin):x.app
