@@ -27,13 +27,13 @@ export function setupProfiles(request,refresh) {
     $('profile-site').textContent = info?.open ? 'Sign-in window open' :
       unavailable ? 'Windows required' : !secure ? 'HTTPS required' : site.origin
     $('profile-note').textContent = problem || (info?.open ?
-      'Capture is off. Finish signing in, then close the dedicated Chrome window. Studio will check again automatically.' :
+      'Capture is off. Finish signing in, then close the dedicated Chrome window. Workspace will check again automatically.' :
       unavailable ? 'Supervised recording uses the Windows capture panel.' :
       !secure ? 'Set an HTTPS starting URL to use a dedicated Chrome profile.' :
       busy ? 'Checking the dedicated Chrome profile…' :
       manual ? 'Chrome opens with capture off. You control every click, including consent and any changes to your account.' :
       info?.found ? 'Profile found. Open Chrome to check your account if needed. Close its windows before recording.' :
-      'Sign in through a separate Chrome window, then close it. Studio will wait with capture off.')
+      'Sign in through a separate Chrome window, then close it. Workspace will wait with capture off.')
     login.hidden = !secure || !saved || !!info?.open || !!problem
     login.disabled = !!busy
     login.textContent = info?.found ? 'Check sign-in' : 'Open sign-in'

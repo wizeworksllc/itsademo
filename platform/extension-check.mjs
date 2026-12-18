@@ -53,7 +53,7 @@ try{
  const edit=k=>page.locator('[data-ed="'+k+'"]').first().click()
  const submit=()=>page.click('#prompt button.primary')
  await page.goto(origin)
- await page.click('a[href="/workspace"]')
+ await page.waitForURL(origin+'/workspace')
  await page.waitForSelector('.resume')
  if(pairing){
   await act('nav:Devices')
@@ -189,7 +189,7 @@ try{
  await site.click('#next')
  await captured(6)
  assert.equal(site.url(),'https://shop.example/next')
- await press('Finish in Studio')
+ await press('Finish in Workspace')
  await page.waitForSelector('[data-ed="ext:insert"]')
  await page.screenshot({path:'platform/.local/extension-review.png'})
  await edit('ext:insert')
@@ -370,11 +370,10 @@ try{
  // A successful download alone doesn't exercise the review player.
  const player=await browser.newPage()
  const reviewUrl=origin+'/studio#'+render.workspace+'/'+render.project_id+'/review/'+render.id
- async function verifyPlayer(legacy=false,workspace=false){
+ async function verifyPlayer(legacy=false){
   const video=player.locator('#review-video')
   await video.waitFor({state:'visible',timeout:10000})
-  assert.equal(player.url(),workspace?reviewUrl.replace('/studio#','/workspace#'):reviewUrl)
-  if(!workspace)assert.equal(await player.inputValue('#review-pick'),render.id)
+  assert.equal(player.url(),reviewUrl.replace('/studio#','/workspace#'))
   const moments=player.locator('#project-review .moments')
   if(legacy)assert.ok(await moments.isHidden())
   else{
@@ -407,7 +406,7 @@ try{
  await player.click('nav [data-act="nav:Recordings"]')
  await player.waitForSelector('#bar:has-text("Recordings")')
  await player.locator('button[data-act="play:'+render.id+'"]:has-text("Play")').click()
- await verifyPlayer(false,true)
+ await verifyPlayer()
  await player.waitForSelector('#audience-label:has-text("Private")')
  await player.goBack()
  await player.waitForSelector('#project-review',{state:'detached'})
@@ -420,7 +419,7 @@ try{
  await player.waitForSelector('.films article')
  await player.setViewportSize({width:390,height:844})
  await player.goto(reviewUrl.replace('/studio#','/workspace#'))
- await verifyPlayer(false,true)
+ await verifyPlayer()
  assert.ok(await player.locator('#project-review').evaluate(p=>p.scrollWidth<=p.clientWidth+1))
  await player.keyboard.press('Escape')
  await player.waitForSelector('#project-review',{state:'detached'})

@@ -106,7 +106,7 @@ export function setupHistory({entry,project,save,refresh,restore,recorder,restor
     delete meta.approval
     if (!save()) {
       meta.approval = prior
-      return show('Could not save. Reload Studio before changing approval.')
+      return show('Could not save. Reload Workspace before changing approval.')
     }
     refresh()
     show('Approval cleared. The recording is still available.')
@@ -151,7 +151,7 @@ export function setupHistory({entry,project,save,refresh,restore,recorder,restor
       version.label = input.value.trim()
       if (!save()) {
         version.label = prior
-        return show('Unable to save the name. Reload Studio and try again.')
+        return show('Unable to save the name. Reload Workspace and try again.')
       }
       show()
     }
@@ -264,7 +264,7 @@ export function setupHistory({entry,project,save,refresh,restore,recorder,restor
         meta.approval = prior.approval
         run.video = prior.video
         run.approvedAt = prior.approvedAt
-        let warning = 'Approval could not be saved. Reload Studio before trying again.'
+        let warning = 'Approval could not be saved. Reload Workspace before trying again.'
         if (restoreLink) {
           $('approval-choice').inert = true
           try { await restoreLink(); warning += ' Check Share to restore any shared transcript.' }

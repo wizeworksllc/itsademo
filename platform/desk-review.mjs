@@ -20,7 +20,7 @@ export function reviewRecording({job,title,post,media,hash,changed,onClose}) {
   <div class="review-actions row" hidden>
     <a id="take-download" class="button primary" download>${ic('download')} Download MP4</a>
     <button id="take-report">${ic('download')} Report</button>
-    <a class="button" target="_blank" rel="noopener">${ic('film')} Edit in Studio</a>
+    <a class="button" target="_blank" rel="noopener">${ic('film')} Edit video</a>
   </div>
   <section id="sharing" class="row" hidden aria-label="Recording visibility"></section>`
  const pick=selector=>panel.querySelector(selector)
@@ -45,7 +45,7 @@ export function reviewRecording({job,title,post,media,hash,changed,onClose}) {
   setMoments(pick('.moments'),video,report)
   pick('#take-report').onclick=()=>downloadReport(report,job.id)
   pick('#take-download').href=media(job,'download')
-  pick('a[target]').href='/studio'+hash
+  pick('a[target]').href='/workspace/tools'+hash
   status.hidden=true
   pick('.review-body').hidden=pick('.review-actions').hidden=false
   video.onerror=()=>{

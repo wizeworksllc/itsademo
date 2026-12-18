@@ -14,7 +14,7 @@ import { layout,plain } from './kit.mjs'
 
 const firstName=name=>String(name ?? '').trim().split(/\s+/)[0].slice(0,40)
 const greeting=name=>firstName(name)?'Hi '+firstName(name)+',':'Hi there,'
-const links=origin=>[['itsademo.app','https://itsademo.app'],['Open Studio',origin+'/studio']]
+const links=origin=>[['itsademo.app','https://itsademo.app'],['Open Workspace',origin+'/workspace']]
 const quoted=project=>'“'+String(project).slice(0,80)+'”'
 
 // 134 -> "2 min 14 s" and "02:14".
@@ -42,9 +42,9 @@ const jobLabel=job=>'JOB '+String(job).slice(0,8).toUpperCase()
 export const templates={
   verify:({name,url,origin})=>({
     subject:'Verify your email. You’re almost on cue.',
-    preheader:'One click confirms it’s you. Then your studio is ready.',
+    preheader:'One click confirms it’s you. Then your workspace is ready.',
     hero:{scene:'SCENE 01 · TAKE 01',clock:'00:00:59',headline:{lines:['You’re almost','on'],accent:'cue.'},
-      lede:'One click confirms your email. Then your private studio opens, ready for your first take.',
+      lede:'One click confirms your email. Then your private workspace opens, ready for your first take.',
       timeline:{at:0.88,steps:[{label:'Sign up',done:true},{label:'Verify',current:true},{label:'Record'}]}},
     greeting:greeting(name),
     blocks:[{type:'p',text:'Thanks for joining ItsaDemo! Confirm this is your email address, and we’ll open your private workspace.'},
@@ -70,23 +70,23 @@ export const templates={
   }),
   welcome:({name,origin})=>({
     subject:'Welcome to ItsaDemo! You’re on air.',
-    preheader:'Your studio is ready. Here’s how to make your first demo.',
+    preheader:'Your workspace is ready. Here’s how to make your first demo.',
     hero:{scene:'SCENE 01 · ACTION',clock:'00:00:00',headline:{lines:['You’re'],accent:'on air.',size:52,own:true},
-      lede:'Your email is confirmed and your studio is ready. Make your first demo in a few minutes.',
+      lede:'Your email is confirmed and your workspace is ready. Make your first demo in a few minutes.',
       timeline:{at:1,steps:[{label:'Sign up',done:true},{label:'Verify',done:true},{label:'Record',current:true}]}},
     greeting:greeting(name),
     blocks:[{type:'p',text:'Welcome to ItsaDemo! Here’s the quickest way to your first demo:'},
       {type:'steps',items:[['Script it','Write the steps in plain words: open the page, click, type, pause.'],
         ['Record it','ItsaDemo! drives a real browser and captures every step, on cue.'],
         ['Polish and share','Add a voice, captions and callouts. Then export an MP4.']]},
-      {type:'buttons',primary:{label:'Open my studio',url:origin+'/studio',icon:'play'}},
+      {type:'buttons',primary:{label:'Open my workspace',url:origin+'/workspace',icon:'play'}},
       {type:'callout',kicker:'BONUS',title:'Let your AI direct.',
         text:'Connect Claude or another AI to ItsaDemo! over MCP. Then ask it to script and record demos for you.',
         link:{label:'Set it up',url:'https://itsademo.app/your-ai'}}],
     why:'You got this email because you created an ItsaDemo! account.',
     links:links(origin)
   }),
-  // {project, seconds, finished (ms), url: where the export opens in Studio,
+  // {project, seconds, finished (ms), url: where the export opens in Workspace,
   //  image?: the public preview picture}
   ready:({name,origin,project,seconds,finished,url,image,visibility='Private · Workspace only'})=>{
     const time=length(seconds)
@@ -101,7 +101,7 @@ export const templates={
       blocks:[{type:'p',text:'Your export of '+quoted(project)+' finished rendering. Here are the details:'},
         {type:'details',rows:[['Project',project],['Visibility',visibility],['Length',time.words],['Format','MP4 video'],['Finished',when(finished)]]},
         {type:'buttons',primary:{label:'Watch your demo',url,icon:'play'}}],
-      note:'Want to change something? Open the project in Studio, edit your cuts, and export again. Earlier exports stay in the project.',
+      note:'Want to change something? Open the project in Workspace, edit your cuts, and export again. Earlier exports stay in the project.',
       why:'You got this email because an export you started at itsademo.app finished.',
       links:links(origin)
     }
@@ -122,16 +122,16 @@ export const templates={
       blocks:[{type:'p',text:'Your export of '+quoted(project)+' didn’t finish. Here is what happened:'},
         {type:'status',title,text,meta:'JOB '+String(job).slice(0,8).toUpperCase()+' · '+when(finished).toUpperCase()},
         {type:'p',text:storage?'Free some space in Storage & trash, then export again.':
-          'Most stops are short hiccups. Try the export again. If it stops again, open the project in Studio and check your cuts.'},
+          'Most stops are short hiccups. Try the export again. If it stops again, open the project in Workspace and check your cuts.'},
         {type:'buttons',primary:{label:storage?'Free up space':'Try the export again',url:retry,icon:storage?undefined:'retry'},
-          secondary:{label:'Open in Studio',url}}],
+          secondary:{label:'Open in Workspace',url}}],
       note:'Your project, recordings and earlier exports are safe. Nothing was deleted.',
       why:'You got this email because an export you started at itsademo.app stopped.',
       links:links(origin)
     }
   },
   // A completed cloud take. {project, seconds, finished (ms),
-  //  url: the take in Studio, studio: the project in Studio, image?}
+  //  url: the take in Workspace, studio: the project in Workspace, image?}
   recording:({name,origin,project,seconds,finished,url,studio,image,visibility='Private · Workspace only'})=>{
     const time=length(seconds)
     return {
@@ -144,14 +144,14 @@ export const templates={
       greeting:greeting(name),
       blocks:[{type:'p',text:'Your cloud recording of '+quoted(project)+' finished. Here are the details:'},
         {type:'details',rows:[['Project',project],['Visibility',visibility],['Length',time.words],['Recorded on','Cloud browser'],['Finished',when(finished)]]},
-        {type:'buttons',primary:{label:'Review the take',url,icon:'play'},secondary:{label:'Open in Studio',url:studio}}],
+        {type:'buttons',primary:{label:'Review the take',url,icon:'play'},secondary:{label:'Open in Workspace',url:studio}}],
       note:'Next: open Assemble to trim the take, add a voice and captions, and export an MP4.',
       why:'You got this email because a cloud recording you started at itsademo.app finished.',
       links:links(origin)
     }
   },
   // {project, job (id), reason: storage | interrupted | blocked | failed,
-  //  finished (ms), live: the take used a live site, url: the project in Studio}
+  //  finished (ms), live: the take used a live site, url: the project in Workspace}
   recordingFailed:({name,origin,project,job,reason,finished,live,url})=>{
     const [title,text]=takeReasons[reason]??takeReasons.failed
     const storage=reason==='storage'
@@ -167,7 +167,7 @@ export const templates={
       blocks:[{type:'p',text:'Your cloud recording of '+quoted(project)+' didn’t finish. Here is what happened:'},
         {type:'status',title,text,meta:jobLabel(job)+' · '+when(finished).toUpperCase()},
         {type:'p',text:storage?'Free some space in Storage & trash, then record again.':
-          'Open the project in Studio and check the step where it stopped. Most stops come from a step that waited for something that never appeared.'},
+          'Open the project in Workspace and check the step where it stopped. Most stops come from a step that waited for something that never appeared.'},
         ...(live?[{type:'p',text:'This take used a live site. Check what it already changed there before you record again.'}]:[]),
         {type:'buttons',primary:{label:storage?'Free up space':'Open the project',url,icon:storage?undefined:'retry'}}],
       note:'Your script, earlier takes and exports are safe. Nothing was deleted.',

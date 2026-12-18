@@ -174,6 +174,9 @@ footer button{flex:1;min-height:40px;font-size:15px}
 .editTop small{font-size:15px}
 .editTop button{min-height:36px}
 #saved{font-size:13px;color:var(--muted)}
+#sync-warning{width:100%;background:#fff5de;color:#633f06;padding:10px;border-radius:7px;font-size:14px}
+#sync-warning span{flex:1 1 240px}
+#sync-warning[hidden]{display:none}
 #saved:not(.pending):before{content:'✓';margin-right:7px;color:#167431}
 .selectors{display:grid;grid-template-columns:1.2fr 1fr 1.8fr;gap:16px}
 .selectors label{border:1px solid var(--line);border-radius:7px;background:#fafbfd;padding:5px 11px 8px;font-size:12px;gap:3px}
@@ -313,6 +316,40 @@ dialog::backdrop{background:#17172250}
 dialog form{display:grid;gap:14px}
 dialog img{width:100%;max-height:40vh;object-fit:contain}
 dialog p{overflow-wrap:anywhere}
+#storage-panel{width:min(94vw,680px)}
+#storage-panel .close{float:right;font-size:19px}
+#storage-panel p,#storage-confirm p,#resource-panel p,#resource-hint,#private-panel p{margin:12px 0;font-size:14px}
+#storage-which,#storage-panel b,#resource-panel span,#private-field{overflow-wrap:anywhere}
+.storage-overview{padding:16px;background:var(--fog);margin:16px 0;border-radius:8px}
+#storage-breakdown,#storage-policy summary,#storage-which{display:block;margin:8px 0}
+.storage-filter,.downloads,.private-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.storage-filter [aria-pressed=true]{color:var(--red);background:var(--tint);border-color:transparent}
+.storage-file{padding:14px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.storage-file>div:first-child{flex:1 1 235px;min-width:0}
+.storage-file video{width:100%;max-height:40dvh}
+#storage-panel a,#resource-panel a{display:inline-block;color:var(--red);margin:10px 0}
+#storage-notice:not(.success),.storage-file [data-action=delete],#storage-error,#resource-error{color:var(--red)}
+#storage-notice.success{color:#086747}
+#resource-list label{display:flex;gap:12px;text-align:left;align-items:center;border-top:1px solid var(--line);padding:12px 0}
+#resource-add{gap:8px}
+#resource-origin,#private-text{flex:1;min-width:125px;font-size:16px}
+#resource-cancel,#private-cancel{margin-right:auto}
+#private-panel{width:min(96vw,1120px);max-height:95dvh}
+#private-title{font-size:20px}
+#private-status{color:#086747;margin-left:auto}
+#private-view{overflow:auto;max-height:51dvh;background:var(--fog);border:1px solid var(--line);border-radius:8px}
+#private-stage{position:relative}
+#private-view.zoomed #private-stage{width:max(100%,1100px)}
+#private-screen:not([hidden]){display:block;width:100%;cursor:pointer}
+#private-ring{position:absolute;pointer-events:none;outline:3px solid #4933cb;outline-offset:2px;box-shadow:0 0 0 7px white;border-radius:4px}
+#private-entry{padding:10px;border-radius:8px;background:var(--fog)}
+#private-field{flex-basis:100%;color:#3e2ca6}
+#private-controls .private-tools{margin-bottom:10px}
+#private-panel button{min-height:40px;white-space:normal}
+#private-blocked{color:var(--red);margin-bottom:8px}
+#private-controls .btn{flex:auto}
+#prompt label{overflow-wrap:anywhere}
+#prompt:has([name=start]) form{gap:11px}
 #project-review{width:min(96vw,1290px);padding:0;max-height:94dvh;overscroll-behavior:contain}
 #project-review header{display:flex;align-items:start;justify-content:space-between;gap:16px;padding:18px 22px;border-bottom:1px solid var(--line)}
 #project-review h2{font-size:22px;margin-bottom:4px}

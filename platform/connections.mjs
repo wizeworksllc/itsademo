@@ -81,7 +81,7 @@ export function connections([site,...saved],suggestions,save,inspect,fromTake=fa
       error(e.status>=500?'Could not save connections. Try again.':e.message)
     } finally {
       panel.oncancel=null
-      for (const control of controls) if (control!==$('inspect')) control.disabled=false
+      for (const control of controls) control.disabled=false
       $('save').textContent='Save'
     }
   }

@@ -65,7 +65,7 @@ try {
     await click(width < 880 ? '.mobile-guide' : '.links .quiet')
     await click('#guide .close')
     await click('.links .primary')
-    await page.waitForURL(origin + '/studio')
+    await page.waitForURL(origin + '/workspace')
     await page.evaluate(() => document.fonts.ready)
     await fits()
     await page.screenshot({path:join(dir, 'studio-' + width + '.png')})

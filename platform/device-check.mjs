@@ -3,23 +3,27 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp,readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fixture } from './fixtures.mjs'
 import { start } from './dev.mjs'
 import { devices } from './devices.mjs'
-import { fixtureRevision,queue } from './jobs.mjs'
+import { browserDevices,browserPulse } from './browser-devices.mjs'
+import { fixtureRevision,queue,sha } from './jobs.mjs'
 
 const isolated=await fixture()
 const folder=await mkdtemp('./platform/.local/device-')
 const server=await start({database:isolated.config,folder,port:0,workers:false})
 const {origin}=server
+const protectedPath=process.platform==='win32'&&process.env.LOCALAPPDATA?
+  join(process.env.LOCALAPPDATA,'ItsaDemo','devices','preview-'+sha(origin).slice(0,24)+'.bin'):null
 const links=devices(isolated.db)
 const jobs=queue(isolated.db)
 const user={id:randomUUID(),workspace:randomUUID(),project:randomUUID(),version:1}
 const children=new Set()
 function cli(...args) {
-  const child=spawn(process.execPath,['bin/itsademo.js','device',...args],{windowsHide:true,
+  const child=spawn(process.execPath,['bin/itsademo.js',...(args[0]==='browser'?args:['device',...args])],{windowsHide:true,
     env:{...process.env,ITSADEMO_PREVIEW_ORIGIN:origin}})
   children.add(child)
   let output=''
@@ -46,14 +50,34 @@ try {
   const pair=cli('pair','QA laptop')
   const [,code]=await wait(()=>pair.output().match(/Enter ([A-Z]{5}-[A-Z]{5}) /))
   const link=await links.review(user,code)
-  await links.decide(user,link.id,true)
+  await links.decide(user,link.id,true,true)
   await wait(()=>pair.output().includes('Type yes'))
   pair.child.stdin.end('yes\n')
-  assert.equal(await pair.done,0)
+  assert.equal(await pair.done,0,pair.output().split('\n').filter(x=>x.trim()).at(-1).replace(/[0-9a-f]{64}/g,'[redacted]'))
   paired=true
+  if(protectedPath){
+    const bytes=await readFile(protectedPath).catch(e=>{if(e.code!=='ENOENT')throw e})
+    if(bytes){
+      for(const enc of ['utf8','utf16le'])assert.ok(!bytes.toString(enc).includes('"token"'))
+      console.log('Windows protected the temporary pairing outside Credential Manager.')
+    }
+  }
   const status=cli('status')
   assert.equal(await status.done,0)
   assert.match(status.output(),/Paired as QA laptop/)
+  const key=sha(randomUUID()),project=randomUUID()
+  const {id}=await browserDevices(db,user,'pair',{name:'Office browser',hash:sha(key)})
+  await db.query(`INSERT INTO projects(id,workspace,name,example,draft) VALUES($1,$2,'Walkthrough','','{}')`,[project,user.workspace])
+  const list=cli('browser','list')
+  assert.equal(await list.done,0)
+  assert.ok(list.output().includes(id)&&list.output().includes(project+'@1'))
+  const request=cli('browser','request',id,project+'@1')
+  assert.equal(await request.done,0)
+  assert.match(request.output(),/only after approval/)
+  assert.deepEqual(await browserPulse(db,key),{pending:true})
+  assert.equal((await db.query('SELECT id FROM jobs')).rowCount,0)
+  assert.ok(![list,request].some(proc=>/[a-f0-9]{64}/.test(proc.output())))
+  console.log('The paired CLI discovered the browser and requested approval without starting a recording.')
   const run=cli('run')
   await wait(async()=>(await links.list(user.workspace))[0]?.online)
   const revision=fixtureRevision(origin)
@@ -75,6 +99,7 @@ try {
       const check=cli('status')
       assert.equal(await check.done,0)
       assert.match(check.output(),/not paired/)
+      if(protectedPath)await assert.rejects(readFile(protectedPath),{code:'ENOENT'})
       console.log('Disposable credential removed.')
     }
   } finally {

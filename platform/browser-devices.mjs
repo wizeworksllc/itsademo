@@ -16,6 +16,29 @@ export async function browserPulse(db,key,now=Date.now()){
   return seen
 }
 
+// CLI grants are separate from browser presence keys. Hold the grant until
+// the operation commits so revocation and dispatch have a definite order.
+export async function cliBrowsers(db,token,action,body,now=Date.now()){
+  requireThat(valid(token),403)
+  return transaction(db,async client=>{
+    const owner=await row(client,`SELECT d.workspace,d.owner_id AS id
+      FROM device_links d JOIN members m ON m.workspace=d.workspace AND m.user_id=d.owner_id
+      WHERE d.token_hash=$1 AND d.dispatch AND NOT d.revoked AND m.role='owner'
+      FOR SHARE OF d,m`,sha(token))
+    requireThat(owner&&owner.workspace===body.workspace,403)
+    if(action==='browsers'){
+      const devices=await browserDevices(client,owner,'list',{},now)
+      const {rows:scenarios}=await client.query(`SELECT id,name,version FROM projects
+        WHERE workspace=$1 AND draft IS NOT NULL ORDER BY name,id`,[owner.workspace])
+      return {browsers:devices.map(({id,name,online,request})=>({id,name,online,busy:!!request})),scenarios}
+    }
+    requireThat(action==='request'&&typeof body.project==='string'&&Number.isSafeInteger(body.version)&&body.version>0)
+    const {project,version}=body
+    const {request}=await browserDevices(client,{...owner,project,version},'send',{id:body.id,version},now)
+    return {request,expires:now+600000}
+  })
+}
+
 export async function browserDevices(db,user,action,body,now=Date.now()){
   const {workspace,id:owner,project,version}=user
   const scope=[workspace,owner]

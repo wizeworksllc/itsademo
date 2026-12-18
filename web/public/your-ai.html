@@ -19,7 +19,7 @@
     </nav>
     <div class="links">
       <a class="btn quiet" href="#cli"><i data-icon="terminal"></i>CLI guide</a>
-      <a class="btn primary" href="/studio">Open Studio <i data-icon="northeast"></i></a>
+      <a class="btn primary" href="/workspace">Open Workspace <i data-icon="northeast"></i></a>
       <button class="menu" aria-controls="nav" aria-expanded="false" aria-label="Toggle navigation"><i data-icon="menu"></i></button>
     </div>
   </div>
@@ -51,7 +51,7 @@
       <div>
         <p>When you and your assistant finish building a feature, you’ve already worked out the tricky parts. You know which account to use, what a successful result looks like and what should stay off camera.</p>
         <p>We built ItsaDemo around a script you can inspect and reuse. Your assistant can write it. You decide what runs. The recorder follows the steps, and you can run them again after the next release.</p>
-        <p>Studio has no built-in chatbot, model subscription or AI key to set up. You can also write every step yourself.</p>
+        <p>Workspace has no built-in chatbot, model subscription or AI key to set up. You can also write every step yourself.</p>
       </div>
     </div>
   </section>
@@ -66,11 +66,11 @@
       <h3>1. Stay in your existing conversation</h3>
       <p>If your assistant has access to the checkout, ask it to read the authoring guide with <code>node mcp/guide.mjs</code>. Here’s a request you can adapt to your feature.</p>
       <blockquote>“Turn the project flow we just built into a three-scene ItsaDemo walkthrough. Show the gallery, create a project named Brand refresh and verify that its heading appears. Zoom in on the name field. Use captions with voice off. Save the script and show me the steps before running anything.”</blockquote>
-      <h3>2. Check the plan in Studio</h3>
-      <p>Download the example project and choose <b>Projects → Import project</b> in Studio. Check the starting address, the text to type and the final assertion. Keep real credentials and private links out of the project.</p>
+      <h3>2. Check the plan in Workspace</h3>
+      <p>Download the example project and choose <b>Scenarios → Import</b>. In the standalone editor, choose <b>Projects → Import project</b>. Check the starting address, the text to type and the final check. Keep credentials and private links out of the project.</p>
       <button id="draft" class="btn secondary"><i data-icon="download"></i>Example project</button>
       <h3 id="cli">3. Record on your machine</h3>
-      <p>In Studio, select <b>Record</b>, check the destination and steps, then select <b>Start recording</b>. When the take finishes, choose <b>Review take</b> to watch the result.</p>
+      <p>Choose <b>Run scenario</b> and select a browser. Open the example site in that browser and use the extension to link the tab. Choose <b>Record video</b> and review each step before approving. Select automatic private upload if you want the result saved in Workspace under <b>Recordings</b>.</p>
       <p>Prefer the terminal? Save the matching script below as <code>demo.json</code> in your ItsaDemo checkout. Keep the sample server running, then validate the file and review the actions before recording.</p>
       <pre>node bin/itsademo.js validate demo.json
 node bin/itsademo.js record demo.json --out tour.mp4</pre>
@@ -82,13 +82,14 @@ node bin/itsademo.js record demo.json --out tour.mp4</pre>
   <section id="mcp" class="wrap split">
     <div><div class="kicker">Developer preview</div><h2>One connection for your assistant</h2></div>
     <div>
-      <p>The Model Context Protocol (MCP) gives your assistant a way to ask ItsaDemo for the script format and check a draft. It can use <code>demo_guide</code> to see an example and <code>compile_demo</code> to produce a Studio project and CLI script.</p>
-      <p>The hosted connector is in development. Today you can use the CLI guide in your checkout. The MCP server accepts the draft your assistant sends it. It has no access to your browser session and cannot record or publish a demo.</p>
+      <p>The Model Context Protocol (MCP) gives your assistant a way to ask ItsaDemo for the script format and check a draft. It can use <code>demo_guide</code> to see an example and <code>compile_demo</code> to produce an editable project and CLI script.</p>
+      <p>For a public example, ask your assistant to use <code>prepare_browser_recording</code>. Open its link, check the proposed scenario and choose where to save it. Anyone with that link can read the whole draft. For private work, keep the project file on your computer and import it yourself.</p>
+      <p>The MCP server has no access to your browser session. You choose the recording device and approve the recording there. Handle sign-in privately on that device.</p>
       <p><b>Prefer a completely model-free recording?</b> Leave Voice off. Captions work independently. Turning Voice on asks the separate CLI to synthesize speech with a local model, which may require a download.</p>
-      <a href="/studio#projects" class="btn primary">View projects <i data-icon="arrow"></i></a>
+      <a href="/workspace#projects" class="btn primary">View scenarios <i data-icon="arrow"></i></a>
     </div>
   </section>
 </main>
-<footer><div class="wrap"><a href="/"><img class="logo" src="/logo.png" alt="ItsaDemo!"></a><span>Your app. On cue.</span><a href="/studio" class="inline">Open Studio <i data-icon="northeast"></i></a></div></footer>
+<footer><div class="wrap"><a href="/"><img class="logo" src="/logo.png" alt="ItsaDemo!"></a><span>Your app. On cue.</span><a href="/workspace" class="inline">Open Workspace <i data-icon="northeast"></i></a></div></footer>
 </body>
 </html>

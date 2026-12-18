@@ -156,7 +156,16 @@ test('Better Auth sessions, project revisions and workspace isolation survive re
   assert.equal((await request('/v1/jobs',one,other,task)).status,409)
   const studio=async(cookie,scope)=>request('/v1/projects/open',cookie,scope)
   const update=draft=>request('/v1/projects/update',one,other,{draft,version:other.selected.version})
-  assert.equal((await fetch(origin+'/studio',{redirect:'manual'})).status,303)
+  const legacy=await fetch(origin+'/studio',{redirect:'manual'})
+  assert.equal(legacy.status,302)
+  assert.equal(legacy.headers.get('location'),'/workspace')
+  for(const path of ['/workspace','/workspace/tools']){
+    const signedOut=await fetch(origin+path,{redirect:'manual'})
+    assert.equal(signedOut.status,303)
+    assert.equal(signedOut.headers.get('location'),'/?workspace')
+  }
+  assert.deepEqual(await (await fetch(origin+'/auth-session')).json(),{signedIn:false})
+  assert.deepEqual(await (await fetch(origin+'/auth-session',{headers:{cookie:one}})).json(),{signedIn:true})
   assert.equal((await studio(two,other)).status,404)
   assert.equal((await request('/v1/projects/version',two,other)).status,404)
   const {draft}=await (await studio(one,other)).json()

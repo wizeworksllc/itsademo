@@ -229,7 +229,7 @@ export function setupFeedback({movie,download}) {
       toggle.onclick = ()=>update(note.resolved?'reopen':'resolve',{id:note.id})
       const remove = element('button','Delete')
       remove.onclick = ()=>{
-        if (confirm('Delete this note from Studio?')) update('remove',{id:note.id})
+        if (confirm('Delete this note from Workspace?')) update('remove',{id:note.id})
       }
       row.append(jump,author,state,body)
       if (active.editAt) {

@@ -78,7 +78,7 @@ function privateCopy(post) {
 }
 
 
-export async function workspaceCuts({space,project,flush,leave,route,jobId,projectDraft,closed}) {
+export async function workspaceCuts({space,project,flush,leave,route,jobId,projectDraft,closed,afterExport}) {
   const css=document.createElement('link')
   css.rel='stylesheet'
   css.href='/workspace-cuts.css'
@@ -169,7 +169,7 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
       status.textContent='Starting export…'
       try {await post('assembly/create',{version,request:crypto.randomUUID()})}
       catch (error) {status.textContent='Saved in workspace';throw error}
-      location.assign('/')
+      afterExport()
     } finally {
       busy=false
       $('assembly').inert=false
@@ -240,7 +240,7 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
   panel.querySelector('.close').onclick=()=>panel.close()
   panel.onclose=()=>{
     release()
-    history.replaceState(null,'',projectHash)
+    history.replaceState(null,'',projectHash+'/tools')
   }
   pick.onchange=()=>show(records.find(r=>r.id===pick.value))
   async function open(mode,id) {
@@ -248,7 +248,11 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
     busy=true
     try {
       await load()
-      if (mode==='assemble') return tools.open()
+      if (mode==='assemble') {
+        await tools.open()
+        if($('assembly').open)history.replaceState(null,'',projectHash+'/assemble')
+        return
+      }
       pick.replaceChildren(...records.map(r=>new Option(label(r),r.id)))
       pick.hidden=!records.length
       if (id) pick.value=id
@@ -257,6 +261,7 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
     } catch (error) {$('status').textContent=error.message}
     finally {busy=false}
   }
+  $('assembly').addEventListener('close',()=>history.replaceState(null,'',projectHash+'/tools'))
   $('assembly').addEventListener('cancel',event=>{if (dirty() || busy) event.preventDefault()})
   $('assembly').querySelector('.close').onclick=async()=>{if (!busy && await sync()) $('assembly').close()}
   $('cut-record').textContent='Go to workspace'

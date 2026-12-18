@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { createReadStream } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { stat, readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { localTakes } from './local-takes.mjs'
@@ -12,13 +12,13 @@ const types = {
 }
 const assets = new Map([
   ['/watch','public/player.html'], ['/embed','public/player.html'],
-  ['/', 'public/index.html'], ['/studio', 'public/studio.html'], ['/your-ai', 'public/your-ai.html'],
+  ['/', 'public/index.html'], ['/workspace', 'public/local-workspace.html'], ['/your-ai', 'public/your-ai.html'],
   ['/site-connections','public/site-connections.html'],
   ['/recording-storage','public/recording-storage.html'],
   ['/logo.png', '../images/logo-full.png'], ['/favicon.png', '../images/favicon-128.png'],
   ['/mark.png', '../images/logo-mark.png']
 ])
-for (const file of ['forma.html', 'showcase.mp4', 'base.css', 'site.css', 'studio.css',
+for (const file of ['forma.html', 'showcase.mp4', 'base.css', 'site.css', 'local-workspace.css',
   'site-connections.css','site-connections.mjs',
   'frame-1.png','frame-6.png','frame-11.png','guide.mp4','your-ai.css','your-ai.mjs',
   'review.mjs', 'sample-review.mjs', 'review.css', 'evidence.mjs', 'feedback.mjs',
@@ -34,7 +34,7 @@ for (const file of ['forma.html', 'showcase.mp4', 'base.css', 'site.css', 'studi
   'annotation-plan.mjs','annotations.mjs','annotations.css',
   'camera-plan.mjs','camera.mjs','camera.css',
   'caption-plan.mjs','captions.mjs','captions.css','follow-edits.mjs',
-  'ui.mjs', 'site.mjs', 'studio.mjs', 'editor.mjs', 'model.mjs']) assets.set('/' + file, 'public/' + file)
+  'ui.mjs', 'site.mjs', 'local-workspace.mjs', 'editor.mjs', 'download.mjs', 'model.mjs']) assets.set('/' + file, 'public/' + file)
 for (const font of ['inter-400', 'inter-500', 'inter-700', 'montserrat-700', 'montserrat-800']) {
   const [family, weight] = font.split('-')
   assets.set('/' + font + '.woff2',
@@ -43,6 +43,11 @@ for (const font of ['inter-400', 'inter-500', 'inter-700', 'montserrat-700', 'mo
 
 export function start(port = 4174, recorder) {
   const server = createServer(async (req, res) => {
+    // The standalone website keeps its own editor and local project library.
+    if (req.url.split('?')[0] === '/studio') {
+      res.writeHead(302, {Location:'/workspace'})
+      return res.end()
+    }
     if (req.url.startsWith('/studio-api/')) return takes(req,res)
     if (req.url.startsWith('/view/')) return sharedVideo(req,res,server.address()?.port)
     const end = status => { res.writeHead(status); res.end() }
@@ -60,6 +65,15 @@ export function start(port = 4174, recorder) {
     res.setHeader('Content-Security-Policy',
       "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors "+ancestors+"; style-src 'self' 'unsafe-inline'; form-action 'self'" +
       (file === 'public/forma.html' ? "; script-src 'self' 'unsafe-inline'" : ''))
+    if(file==='public/local-workspace.html'){
+      try {
+        const shell=await readFile(path,'utf8')
+        const dialogs=await readFile(new URL('public/production-dialogs.html',import.meta.url),'utf8')
+        const body=Buffer.from(shell.replace('<!-- dialogs -->',()=>dialogs))
+        res.setHeader('Content-Length',body.length)
+        return res.end(req.method==='HEAD'?undefined:body)
+      } catch { return end(500) }
+    }
     let from = 0, to = size - 1
     const range = req.headers.range
     res.setHeader('Accept-Ranges', 'bytes')

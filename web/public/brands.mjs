@@ -275,7 +275,7 @@ export function setupBrands({library,active,apply,save,download,publish}) {
   }
   $('apply-brand').onclick = () => task(async () => {
     const ref = await commit()
-    apply(ref,Object.fromEntries(defaults.map(k => [k,kit[k]])))
+    await apply(ref,Object.fromEntries(defaults.map(k => [k,kit[k]])))
     modal.close()
   })
   $('delete-brand').onclick = () => {
@@ -314,7 +314,7 @@ export function setupBrands({library,active,apply,save,download,publish}) {
   }
   return () => {
     if (modal.open) return
-    document.querySelector('#screen video').pause()
+    document.querySelector('#screen video')?.pause()
     modal.showModal()
     load(source() || library.brands[0])
   }

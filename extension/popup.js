@@ -5,7 +5,7 @@ async function show(){
   if(!updating)$('actions').replaceChildren()
   if(!link){
     $('status').textContent='Idle'
-    $('hint').textContent=error||'Open a scenario in Studio and choose Use browser extension. Then come back here on your application tab.'
+    $('hint').textContent=error||'Open a scenario in Workspace and choose Use browser extension. Then come back here on your application tab.'
     const paired=await chrome.runtime.sendMessage({channel:'browser-device',op:'inbox'})
     if(paired?.length){
       $('hint').textContent='Open Recording devices to review incoming requests. Recording starts only after you approve.'
@@ -36,7 +36,7 @@ async function show(){
     }
     $('actions').append(b)
   }
-  const info='Actions happen on the real site. Clicks and option labels are captured. Supply test text in Studio. Pause before signing in.'
+  const info='Actions happen on the real site. Clicks and option labels are captured. Supply test text in Workspace. Pause before signing in.'
   if(state==='running'){
     $('actions').dataset.run=JSON.stringify([link.id,link.private,link.here,link.match])
     if(link.private){
@@ -51,18 +51,18 @@ async function show(){
     setTimeout(()=>show().catch(()=>{}),750)
     return
   }else if(state==='review'){
-    $('hint').textContent='Review your captured steps in Studio before playing them.'
-    button('studio','Return to Studio')
+    $('hint').textContent='Review your captured steps in Workspace before playing them.'
+    button('studio','Return to Workspace')
     return
   }else if(state==='waiting'&&match){
-    $('hint').textContent='Link this tab to run or film a scenario from Studio. Choose Capture actions to build new steps as you browse.'
+    $('hint').textContent='Link this tab to run or film a scenario from Workspace. Choose Capture actions to build new steps as you browse.'
     button('link','Link for playback or video')
     button('start','Capture actions')
     button('pick','Pick an element to verify')
   }else if(state==='ready'){
     $('hint').textContent=link.outcome?(link.outcome.problem?'Step '+link.outcome.index+' · '+link.outcome.problem:
-      link.outcome.video?'Review and download your local video in the ItsaDemo tab.':'Playback complete through step '+link.outcome.index+'.'):'Choose playback or Record video in Studio. Each run needs your approval.'
-    button('studio','Return to Studio')
+      link.outcome.video?'Review and download your local video in the ItsaDemo tab.':'Playback complete through step '+link.outcome.index+'.'):'Choose playback or Record video in Workspace. Each run needs your approval.'
+    button('studio','Return to Workspace')
     if(here)button('start','Record more actions')
     button('stop','Disconnect tab')
     return
@@ -79,6 +79,6 @@ async function show(){
     if(state!=='picking')button('pick','Pick an element to verify')
   }
   if(state==='waiting')button('stop','Cancel connection')
-  else button('review','Finish in Studio')
+  else button('review','Finish in Workspace')
 }
 show().catch(()=>{$('hint').textContent='Reopen the extension to reconnect.'})

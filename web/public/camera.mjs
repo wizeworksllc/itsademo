@@ -138,7 +138,7 @@ export function setupCamera({commit,focus,seek,returnToSource}) {
     $('reset').hidden=!keys().length
     $('note').textContent=keys().some(k=>!inside(clip,k.frame))?
       'Dimmed keyframes are outside the trim. They preserve motion across cuts.':
-      !keys().length?'Seek to a frame and choose a zoom. Studio starts at full view when you zoom after the first frame.':
+      !keys().length?'Seek to a frame and choose a zoom. Workspace starts at full view when you zoom after the first frame.':
       'Drag a diamond to change timing. Choose Hold at a later frame to keep the same view, then Full view where the zoom should end.'
     $('list').replaceChildren(...keys().map((key,j)=>{
       const row=document.createElement('div')

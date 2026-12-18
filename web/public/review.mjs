@@ -108,7 +108,7 @@ export function setupReview({versions, current, edit, save, download, approve, m
     }
     if (report.kind==='imported') {
       $('#summary').textContent = 'Imported MP4 · '+report.width+' × '+report.height+' · '+(report.audio?'Audio on':'No audio')
-      $('#jump-hint').textContent = 'Check the full editing copy for private details and audio. Studio did not run a script for this video.'
+      $('#jump-hint').textContent = 'Check the full editing copy for private details and audio. Workspace did not run a script for this video.'
       return
     }
     if (report.kind==='assembly') {

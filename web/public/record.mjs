@@ -65,7 +65,7 @@ export function setupRecorder({draft,snapshot,entries,save,review,download,onFin
     if (take) throw Error('Wait for the current recording or render to finish.')
     if (!file.size || file.size>256*1024*1024 || !/\.mp4$/i.test(file.name))
       throw Error('Choose a nonempty MP4 up to 256 MiB.')
-    if (!save()) throw Error('Reload Studio before importing. The project could not be saved.')
+    if (!save()) throw Error('Reload Workspace before importing. The project could not be saved.')
     const original=draft(),id=key()
     const report=checkReport(await request(id,'import',file,false,signal))
     if (report.kind!=='imported' || await checkMovie({output:report.source},file)!=='Hash matches')
@@ -80,7 +80,7 @@ export function setupRecorder({draft,snapshot,entries,save,review,download,onFin
     run.take=id
     if (!save()) {
       version.runs.splice(version.runs.indexOf(run),1)
-      throw Error('Browser storage changed or is full. Reload Studio and try again.')
+      throw Error('Browser storage changed or is full. Reload Workspace and try again.')
     }
     onFinish()
     return {id,movie,sha256:report.output.sha256}
@@ -339,7 +339,7 @@ export function setupRecorder({draft,snapshot,entries,save,review,download,onFin
       item.version = item.source || snapshot()
       item.id = key()
       item.version.pending = item.id
-      if (!save()) throw Error('Save or export your draft and reload Studio before recording. Browser storage changed or is full.')
+      if (!save()) throw Error('Save or export your draft and reload Workspace before recording. Browser storage changed or is full.')
       submitted = true
       item.state = await request(item.id,mode,payload,approved)
       item.submitting = false
@@ -379,7 +379,7 @@ export function setupRecorder({draft,snapshot,entries,save,review,download,onFin
     }
     if (!save()) {
       clearPending(version)
-      throw Error('Reload Studio before rendering. The project could not be saved.')
+      throw Error('Reload Workspace before rendering. The project could not be saved.')
     }
     take = item
     header()

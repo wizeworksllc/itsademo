@@ -8,7 +8,7 @@ import { render,templates } from './templates.mjs'
 const origin='https://studio.itsademo.app'
 const space='5b0f1a2c-0000-4000-8000-000000000001',project='5b0f1a2c-0000-4000-8000-000000000002'
 const job='7f3a21c0-0000-4000-8000-000000000003'
-const studio=origin+'/studio#'+space+'/'+project
+const studio=origin+'/workspace#'+space+'/'+project
 const common={name:'Sam Rivera',origin}
 export const samples={
   verify:{...common,url:origin+'/#verify=eyJhbGciOiJIUzI1NiJ9.sample-token'},
@@ -17,11 +17,11 @@ export const samples={
   ready:{...common,project:'Onboarding walkthrough',seconds:134,finished:Date.UTC(2026,11,16,17,42),url:studio+'/review/'+job,
     image:origin+'/preview/sample-poster-sample-poster-sample-poster-12.jpg'},
   failed:{...common,project:'Onboarding walkthrough',job,reason:'interrupted',finished:Date.UTC(2026,11,16,17,42),
-    retry:studio+'/assemble',url:studio+'/review/'+job},
+    retry:origin+'/workspace/tools#'+space+'/'+project+'/assemble',url:studio+'/review/'+job},
   recording:{...common,project:'Onboarding walkthrough',seconds:12.7,finished:Date.UTC(2026,11,16,17,42),
-    url:studio+'/review/'+job,studio,image:origin+'/preview/sample-poster-sample-poster-sample-poster-12.jpg'},
+    url:studio+'/review/'+job,studio:studio+'/edit',image:origin+'/preview/sample-poster-sample-poster-sample-poster-12.jpg'},
   recordingFailed:{...common,project:'Onboarding walkthrough',job,reason:'failed',live:true,
-    finished:Date.UTC(2026,11,16,17,42),url:studio}
+    finished:Date.UTC(2026,11,16,17,42),url:studio+'/edit'}
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {

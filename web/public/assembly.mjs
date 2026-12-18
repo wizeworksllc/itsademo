@@ -213,7 +213,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     project.assembly=structuredClone(clips)
     project.mix=structuredClone(mix)
     project.subtitles=structuredClone(subtitles)
-    $('save').textContent=save()?saving:'Unsaved · reload Studio'
+    $('save').textContent=save()?saving:'Unsaved · reload Workspace'
     updateHistory()
   }
   // The saved draft is detached from the working array. Keep only plan
@@ -318,7 +318,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
   for (const [,input] of links) input.onchange=()=>{
     const enabled=links.filter(([,box])=>box.checked)
     project.follow=enabled.length?Object.fromEntries(enabled.map(([key])=>[key,true])):undefined
-    $('save').textContent=save()?saving:'Unsaved · reload Studio'
+    $('save').textContent=save()?saving:'Unsaved · reload Workspace'
     showLinks()
   }
   function persist(field,edit) {
@@ -588,7 +588,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     sequence.draw({clips,mix,subtitles,active,meta,src:objectURL,kit,art,ready:!$('render').disabled,frame:frame??0,snap})
     $('heading').textContent=c?.card?cardName[c.card]+' card':c?'Clip '+(active+1)+' · '+(source(c)?typeOfTake(source(c).run):'Unavailable'):'Source preview'
     $('note').textContent=c?'The first recording sets the video size and version in History. Viewers can see chapter names. Check them before sharing.':
-      'Import an MP4 up to 256 MiB and one hour long. Studio makes a 30 fps editing copy on this computer. Your original file stays unchanged.'
+      'Import an MP4 up to 256 MiB and one hour long. Workspace makes a 30 fps editing copy on this computer. Your original file stays unchanged.'
     if (c && !firstVideo()) $('note').textContent='Add at least one recording to create your video.'
     if (recorder.workspace) $('note').textContent=c?'Edits leave the original recordings unchanged. Chapter names appear in the exported MP4.':'Choose a completed recording from this project.'
     if (unlabeled>=0) $('note').textContent='Open Annotate in chapter '+(unlabeled+1)+' to fill in or remove the empty label.'
@@ -622,7 +622,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
       const detail=document.createElement('small')
       const item=source(clip)
       detail.textContent=clock(offset)+' · '+(clip.card?cardName[clip.card]+' card · '+clip.frames/30+' s':
-        (item?'V'+(item.index+1)+' '+typeOfTake(item.run):'Unavailable')+
+        (item?(Number.isInteger(item.index)?'V'+(item.index+1)+' ':'')+typeOfTake(item.run):'Unavailable')+
         ' · '+lengthOf(clip)+' frames'+(clip.speed?' · '+clip.speed+'×':'')+(clip.freezes?' · Freeze':'')+(clip.mute?' · Muted':''))
       offset+=lengthOf(clip)
       label.append(title,detail)
@@ -804,7 +804,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     kit:()=>kit,
     commit(original,next,loaded,offset,timing) {
       if (entry()!==project || selected()!==original || !dialog.open || !save())
-        throw Error('The draft changed or could not be saved. Reopen Studio before replacing footage.')
+        throw Error('The draft changed or could not be saved. Reopen Workspace before replacing footage.')
       clips[active]=next
       mix=timing.mix
       subtitles=timing.subtitles
@@ -843,8 +843,8 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     captions.selected=0
     const run=openFeedback(context)
     mixer.chapters()
-    document.querySelector('#screen video').pause()
-    document.getElementById('history').close()
+    document.querySelector('#screen video')?.pause()
+    document.getElementById('history')?.close()
     $('save').textContent=clips.length?(recorder.workspace?'Saved in workspace':'Saved locally'):''
     error()
     dialog.showModal()
@@ -906,7 +906,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     persist(null,{type:'resize',index:active})
     draw()
   }
-  document.getElementById('assemble').onclick=document.getElementById('assemble-history').onclick=()=>open()
+  for(const button of document.querySelectorAll('#assemble,#assemble-history'))button.onclick=()=>open()
   $('add').onclick=()=>openClip($('source').selectedIndex,true)
   $('copy').onclick=()=>{
     clips.splice(active+1,0,{...structuredClone(selected()),title:(selected().title.slice(0,73)+' (copy)')})
@@ -1023,7 +1023,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
       target.mix=priorMix
       target.subtitles=priorCaptions
       target.assemblyReview=priorReview
-      throw Error('Unable to save this sequence. Reload Studio before trying again.')
+      throw Error('Unable to save this sequence. Reload Workspace before trying again.')
     }
     open(context)
     return true

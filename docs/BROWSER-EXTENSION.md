@@ -6,11 +6,11 @@ ItsaDemo! Scenario Recorder 0.5.0 is an unpacked desktop extension for Chrome an
 
 1. Open `chrome://extensions` or `edge://extensions` and turn on **Developer mode**.
 2. Choose **Load unpacked**. Select the [extension folder](../extension) containing `manifest.json`. If you received a ZIP file, extract it first. Keep the folder in place.
-3. Pin **ItsaDemo! Scenario Recorder** in the extensions menu. Refresh [local Studio](http://127.0.0.1:4175/workspace) in the same browser profile after saving any changes. The in-app browser is a separate profile.
+3. Pin **ItsaDemo! Scenario Recorder** in the extensions menu. Refresh [local Workspace](http://127.0.0.1:4175/workspace) in the same browser profile after saving any changes. The in-app browser is a separate profile.
 
 To update, finish any active recording, extract the [latest ZIP](https://studio.itsademo.app/recorder.zip) into the same folder, click **Reload** on the extension card and refresh the Workspace tab. Check that the card shows version 0.5.0. The extension uses a browser alarm to check for requests while the browser is running.
 
-This development build recognizes the workspace at `http://127.0.0.1:4175/workspace` and the matching Studio release at `https://studio.itsademo.app/workspace`. Other local ports and `localhost` for Studio will not connect. The application you demonstrate may use HTTPS or a loopback development server.
+This development build recognizes the workspace at `http://127.0.0.1:4175/workspace` and the matching Workspace release at `https://studio.itsademo.app/workspace`. Other local ports and `localhost` for Workspace will not connect. The application you demonstrate may use HTTPS or a loopback development server.
 
 ## Pair a browser and request a recording
 
@@ -23,11 +23,25 @@ This development build recognizes the workspace at `http://127.0.0.1:4175/worksp
 
 Use **Unpair** from any device to stop new requests. If an active recording needs to stop, choose **Stop and discard video** in the recording browser.
 
+## Send a request from the CLI
+
+1. Pair the recording browser in **Workspace → Devices** and save a website scenario. Keep the browser running.
+2. On the sending computer run `itsademo device pair "My laptop"`. In the same workspace, choose **Devices → Pair computer**, enter the code, and check the box allowing browser requests before you approve. Finish pairing in the terminal. An older pairing stays receive-only. To change it, finish any active CLI recordings, run `itsademo device unpair`, then pair again.
+3. Run `itsademo browser list`. Copy the available browser ID and the scenario ID including its `@version` suffix. This command lists names and availability. It doesn’t download the steps or browser credentials.
+4. Run `itsademo browser request <browser-id> <scenario-id>@<version>` with those values. You don’t need to run a CLI worker for this. If a browser is busy, offline, or the scenario changed, check the list again.
+5. Check the extension badge on the recording computer. Open the request, link the tab and review the actions before recording. You have ten minutes to open it. To withdraw a pending request, choose **Devices → Cancel request**. Revoking CLI access blocks future requests.
+
+## Send a draft from an assistant
+
+For a public demo, ask your assistant to use `prepare_browser_recording` and give you the review link. Check the website, narration, typed values and steps. Choose the workspace and save a new scenario. The next screen lets you choose a device. Opening the link alone never runs a step.
+
+**Anyone with the link can read the draft.** For private or longer scenarios, create the file locally and use **Scenarios → Import**. A paired CLI can request the saved version by ID.
+
 ## Record directly on a phone or tablet
 
 Use the system screen recorder to capture the app. Review and trim the file, including any personal notifications and audio. In Workspace, open **Recordings → Upload screen recording**, select a scenario and choose your file. Check the preview, then approve the private upload. Keep the page open until the production queue appears.
 
-MP4 and MOV files can contain H.264 or HEVC video up to 4K, ten minutes and 256 MiB. Studio receives the original file, including any sound. The finished video is silent, keeps the screen orientation and includes a watermark. A screen recording has no automatic step times. This upload works independently of desktop pairing.
+MP4 and MOV files can contain H.264 or HEVC video up to 4K, ten minutes and 256 MiB. Workspace receives the original file, including any sound. The finished video is silent, keeps the screen orientation and includes a watermark. A screen recording has no automatic step times. This upload works independently of desktop pairing.
 
 ## Capture and review
 
@@ -35,16 +49,16 @@ MP4 and MOV files can contain H.264 or HEVC video up to 4K, ten minutes and 256 
 2. Choose **Open website** or switch to an existing tab on the same site. Begin at the scenario's actual starting page so playback starts in the right place. Sign in first.
 3. Click the pinned extension on that tab, check the scenario and website, and choose **Capture actions**. The REC badge indicates step capture. Actions you take on the website happen immediately. Discarding steps cannot undo changes to the website.
 4. Click controls, choose options and edit text fields. Leave a field to register its change. The extension records the field target without reading its text. **Pause recording** before sign-in, payment or other private activity. **Resume recording** continues on the same tab. **Pick an element to verify** adds a visibility check and pauses.
-5. Choose **Finish in Studio**. Review each captured action, remove unwanted steps and enter non-sensitive test data where requested. Check dropdown labels and selectors for private details. Choose **Add steps after selection**, then **Save**. Undo removes the batch together. Keep the Studio tab open until you have saved.
-6. The same tab stays linked after review. Use the extension there to **Record more actions** or try the steps from Studio.
+5. Choose **Finish in Workspace**. Review each captured action, remove unwanted steps and enter non-sensitive test data where requested. Check dropdown labels and selectors for private details. Choose **Add steps after selection**, then **Save**. Undo removes the batch together. Keep the Workspace tab open until you have saved.
+6. The same tab stays linked after review. Use the extension there to **Record more actions** or try the steps from Workspace.
 
 ## Run in the linked tab
 
-If you already have the folder installed, save your edits, reload the extension on the extensions page, then refresh Studio. If you installed from a ZIP, extract the updated files into the same folder first. The new tab capture permission is used for video.
+If you already have the folder installed, save your edits, reload the extension on the extensions page, then refresh Workspace. If you installed from a ZIP, extract the updated files into the same folder first. The new tab capture permission is used for video.
 
-For an existing scenario, choose **Use browser extension**, switch to your application and choose **Link for playback or video** in the extension. Studio will come back into view. If the editor already says **Tab linked**, you're ready.
+For an existing scenario, choose **Use browser extension**, switch to your application and choose **Link for playback or video** in the extension. Workspace will come back into view. If the editor already says **Tab linked**, you're ready.
 
-| In Studio | What happens after approval |
+| In Workspace | What happens after approval |
 | --- | --- |
 | **Run step** | Runs the selected step once on the current page. |
 | **Run from here** | Starts with the selected step on the current page and continues through the remaining scenes. |
@@ -55,7 +69,7 @@ Size the application window before recording. Keep its proportions steady throug
 
 Review the address, actions and test values. **Confirm and run** uses the current draft, including unsaved edits. Actions can submit forms or change real data. Use test accounts and safe test values. Avoid repeating an action if you aren't sure whether it completed.
 
-The browser switches to your application. Open the extension or return to Studio for **Stop playback**. Stopping skips remaining steps. It cannot undo an action that already began. Check the execution log in Studio for the last successful step. On failure, inspect the application and fix the step or page state before retrying.
+The browser switches to your application. Open the extension or return to Workspace for **Stop playback**. Stopping skips remaining steps. It cannot undo an action that already began. Check the execution log in Workspace for the last successful step. On failure, inspect the application and fix the step or page state before retrying.
 
 ## Sign in privately
 
@@ -63,35 +77,35 @@ The browser switches to your application. Open the extension or return to Studio
 2. Start a rehearsal or video. Wait for the **OFF** badge or **Capture off** in the extension. Video capture stops completely before this prompt. Complete sign-in yourself, including any verification or provider redirects. During this step you can leave the site and return.
 3. Return to the original site in the same tab within ten minutes. Check that private information is hidden. Open the extension there and click **Continue after sign-in**. The scenario picks up on the current page. Sign-in time is excluded from the movie.
 
-For an assistant-authored project, use `{"action":"signIn"}` with no credentials or target. Check the Studio project with `node bin/itsademo.js validate demo.itsademo.json`. In **Scenarios → Import**, choose the project JSON, then review the draft. With MCP, save only the returned `project`. The compiler leaves `script` empty for a private browser checkpoint. This step requires the extension. The cloud and paired CLI have separate sign-in flows and cannot inherit this browser session.
+For an assistant-authored project, use `{"action":"signIn"}` with no credentials or target. Check the Workspace project with `node bin/itsademo.js validate demo.itsademo.json`. In **Scenarios → Import**, choose the project JSON, then review the draft. With MCP, save only the returned `project`. The compiler leaves `script` empty for a private browser checkpoint. This step requires the extension. The cloud and paired CLI have separate sign-in flows and cannot inherit this browser session.
 
 Try [the store example](../platform/examples/browser-sign-in.itsademo.json) with the site's training account. The author handles sign-in, then the scenario sorts and inspects a product.
 
 ## Record and download
 
-Choose **Record video**, review every step and click **Confirm and record**. The **VID** badge marks active video capture. Keep the application, Studio and review tabs open. Avoid resizing the window or interacting with the site during automated steps. Everything visible inside the application tab may appear in the video. **Stop and discard video** ends the run without keeping the take.
+Choose **Record video**, review every step and click **Confirm and record**. The **VID** badge marks active video capture. Keep the application, Workspace and review tabs open. Avoid resizing the window or interacting with the site during automated steps. Everything visible inside the application tab may appear in the video. **Stop and discard video** ends the run without keeping the take.
 
 After a successful run, check the video in the separate ItsaDemo review tab. Choose **Download MP4** to keep a copy, or **Discard**. Browsers without H.264 recording support may offer WebM. Closing the review tab loses any unsaved video. There is a 256 MiB limit per take. A failed step or interrupted recording discards the video.
 
-Local MP4 and WebM downloads include a small ItsaDemo watermark in the lower right. They show the tab without audio, a branded frame or automatic camera moves. A local-only video creates no Studio library item, link or email. Choose **Disconnect** to return to cloud and paired recording options for compatible scenarios.
+Local MP4 and WebM downloads include a small ItsaDemo watermark in the lower right. They show the tab without audio, a branded frame or automatic camera moves. A local-only video creates no Workspace library item, link or email. Choose **Disconnect** to return to cloud and paired recording options for compatible scenarios.
 
-## Review before uploading to Studio
+## Review before uploading to Workspace
 
-1. **Save** the scenario before recording. Keep that Studio tab open and linked until the transfer finishes. A take recorded with unsaved edits is download-only.
-2. Choose **Record video** and complete any private sign-in steps. Watch the video in the review tab. Expand **Check the area under the watermark** to inspect the corner that Studio will receive. Check the workspace, scenario and saved version under **Render in Studio**. Review the footage for anything private.
+1. **Save** the scenario before recording. Keep that Workspace tab open and linked until the transfer finishes. A take recorded with unsaved edits is download-only.
+2. Choose **Record video** and complete any private sign-in steps. Watch the video in the review tab. Expand **Check the area under the watermark** to inspect the corner that Workspace will receive. Check the workspace, scenario and saved version under **Render in Workspace**. Review the footage for anything private.
 3. Choose **Branded frame**, **Camera zoom**, **Highlights** and **Scene captions**. Camera moves follow Focus and Wide steps. Captions use each scene's narration text. The hosted renderer produces silent video. Use CLI recording for synthesized voice.
-4. Check the approval box and select **Upload and render**. Studio receives the original MP4, step times and target positions. It reads scene names and captions from the saved version. Cookies, sign-in data and your browser session stay in your browser. Anything visible in the recording itself goes with the video.
+4. Check the approval box and select **Upload and render**. Workspace receives the original MP4, step times and target positions. It reads scene names and captions from the saved version. Cookies, sign-in data and your browser session stay in your browser. Anything visible in the recording itself goes with the video.
 5. Check the production queue, then **Recordings**. The result is private by default and supports normal review, download, assembly and sharing. A recording-ready email can include a still. The original upload is temporary. Download your local copy if you want to keep it.
 
 Cloud rendering accepts H.264 MP4s up to 256 MiB, ten minutes and 1,000 recorded steps. WebM is local only. Keep enough workspace storage for the upload and output together. If a transfer is interrupted, retry in the same review tab with the same settings. A changed scenario version requires a fresh recording.
 
 ## Jump to a step
 
-In **Workspace → Recordings**, search by scenario name or filter by application and visibility. **Play** opens the video beside its timeline. Close the player to return to the same list. **Edit in Studio** opens the advanced editing tools in a separate tab.
+In **Workspace → Recordings**, search by scenario name or filter by application and visibility. **Play** opens the video beside its timeline. Close the player to return to the same list. **Edit in Workspace** opens the advanced editing tools in a separate tab.
 
-Studio uses a separate temporary source and adds the watermark after framing and zooming. This keeps the mark fixed in the corner. If your browser cannot record both copies, download the local video. Watermarking does not change who can watch the recording. Existing videos keep their original appearance.
+Workspace uses a separate temporary source and adds the watermark after framing and zooming. This keeps the mark fixed in the corner. If your browser cannot record both copies, download the local video. Watermarking does not change who can watch the recording. Existing videos keep their original appearance.
 
-For new extension videos rendered in Studio, open **Recordings**, choose **Play**, then select a scene or step to jump to it. The downloaded report includes scene names and the start time of each recorded action in milliseconds from the beginning of the video. Private sign-in steps and the time spent signing in are excluded. The timing data omits field values, selectors and highlight coordinates.
+For new extension videos rendered in Workspace, open **Recordings**, choose **Play**, then select a scene or step to jump to it. The downloaded report includes scene names and the start time of each recorded action in milliseconds from the beginning of the video. Private sign-in steps and the time spent signing in are excluded. The timing data omits field values, selectors and highlight coordinates.
 
 Earlier renders and ordinary MP4 imports still play with the video controls. Record the scenario again to get an accurate timeline for a new take.
 
@@ -100,14 +114,14 @@ Earlier renders and ordinary MP4 imports still play with the video controls. Rec
 - One scenario and one application tab at a time. Outside an explicit private sign-in step, leaving the chosen website origin (including a different subdomain or port) or closing that tab ends the connection. Pausing action capture leaves the tab linked.
 - Playback expects one visible match per target. It waits briefly for missing controls and stops on ambiguous matches. Use exact labels for standard dropdowns. Some sites require physical pointer or keyboard input. Simulated hover events cannot activate every CSS hover menu. Zoom and highlight steps draw attention to a target. Wide view, narration and other video effects are for the final render.
 - Captures ordinary clicks on controls, single-choice dropdown labels, changed text-field targets and visibility checks in the main document. File uploads, embedded frames, shadow roots, new windows, custom keyboard shortcuts and browser navigation are outside this version. Actions during a full page reload may be missed until the next document finishes loading.
-- Studio accepts at most 100 steps per scene. The extension stops at 100 captured actions. Remove unneeded entries or choose a scene with enough room before inserting.
-- The extension uses temporary access to a tab you select. It has no cookie or browsing-history permission. Connection details live in browser session storage. Pending steps live in the Studio tab. No website session is transferred to the renderer. Visible password and verification fields block capture on that screen, but detection cannot identify every sensitive workflow.
-- To update this build, reload the extension from the browser's extensions page and reload Studio. To remove it, choose **Remove** on the same page.
+- Workspace accepts at most 100 steps per scene. The extension stops at 100 captured actions. Remove unneeded entries or choose a scene with enough room before inserting.
+- The extension uses temporary access to a tab you select. It has no cookie or browsing-history permission. Connection details live in browser session storage. Pending steps live in the Workspace tab. No website session is transferred to the renderer. Visible password and verification fields block capture on that screen, but detection cannot identify every sensitive workflow.
+- To update this build, reload the extension from the browser's extensions page and reload Workspace. To remove it, choose **Remove** on the same page.
 
 ## Development check
 
 Use `node platform/extension-check.mjs --native-window` to check the actual desktop tab dimensions. The test compares the encoded video's proportions with the target tab. The default run uses a fixed viewport.
 
-With the local database running, use `npm run test:extension --prefix platform` from the repository root. The check uses the Playwright Chromium build in a disposable profile and temporary workspace. It changes the trusted local Studio port in a temporary copy, triggers the actual extension toolbar, verifies capture, review, approval, playback and cancellation on simulated sites, and checks that no cloud job was submitted. It leaves personal browser profiles untouched.
+With the local database running, use `npm run test:extension --prefix platform` from the repository root. The check uses the Playwright Chromium build in a disposable profile and temporary workspace. It changes the trusted local Workspace port in a temporary copy, triggers the actual extension toolbar, verifies capture, review, approval, playback and cancellation on simulated sites, and checks that no cloud job was submitted. It leaves personal browser profiles untouched.
 
 The video checks require FFmpeg and ffprobe. They decode the MP4, check for frames before and after a simulated provider sign-in, reject frames from the private page and verify the private rendered download. Run `node platform/extension-check.mjs --live --azurite --docker-render` after building the render image and starting the local services to include the HTTPBin test form and Azure Blob emulator. This check allows only GET requests to HTTPBin and leaves the form unsubmitted.

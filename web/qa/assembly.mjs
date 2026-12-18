@@ -153,11 +153,11 @@ try {
   await page.reload()
   await page.waitForSelector('#assembly:visible')
   await click('#assembly .close')
-  await page.waitForURL(origin+'/studio')
+  await page.waitForURL(origin+'/workspace')
   await page.goto(origin+'/studio#assemble')
   await page.waitForSelector('#assembly:visible')
   await click('#assembly .close')
-  await page.waitForURL(origin+'/studio')
+  await page.waitForURL(origin+'/workspace')
   console.log('Assemble opens before the first recording, links directly and offers recording setup')
   const draft=sample('https://studio.invalid')
   draft.scenes.length=1

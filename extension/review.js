@@ -151,7 +151,7 @@ async function review(cloud){
   download.textContent=mp4?'Download MP4':'Download WebM'
   download.href=url
   if(cloud&&upload)offerUpload(cloud,upload)
-  else if(cloud&&mp4)hint.textContent+=' Studio rendering was unavailable for this take. Download your copy before closing this tab.'
+  else if(cloud&&mp4)hint.textContent+=' Workspace rendering was unavailable for this take. Download your copy before closing this tab.'
   else hint.textContent+=' Save the scenario first and use an MP4-capable browser for cloud rendering.'
   download.download='ItsaDemo-'+new Date().toISOString().replace(/[:.]/g,'-')+(mp4?'.mp4':'.webm')
   document.querySelector('#discard').onclick=()=>{

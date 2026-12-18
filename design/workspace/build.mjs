@@ -3,7 +3,7 @@ import {fileURLToPath} from 'node:url'
 process.chdir(fileURLToPath(new URL('../../',import.meta.url)))
 const out='platform/.local/workspace'
 mkdirSync(out,{recursive:true})
-const str=file=>read(file,'utf8')
+const str=file=>read(file,'utf8').replaceAll('\r\n','\n')
 const image=file=>'data:image/png;base64,'+read('images/'+file).toString('base64')
 const css=str('platform/desk.css').replace("@import url('/base.css');",()=>str('web/public/base.css'))
  .replace(/url\(\/(inter|montserrat)-(\d+).woff2\)/g,(_,font,w)=>'url(data:font/woff2;base64,'+read('node_modules/@fontsource/'+font+'/files/'+font+'-latin-'+w+'-normal.woff2').toString('base64')+')')

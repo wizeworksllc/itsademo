@@ -12,5 +12,110 @@
 <div id="work"><header id="bar"></header><main id="main" tabindex="-1">Opening workspace…</main></div>
 <div id="notice" role="status"></div>
 <dialog id="prompt" aria-labelledby="question"></dialog>
+<dialog id="storage-panel" aria-labelledby="storage-heading">
+  <button class="close" aria-label="Close storage">×</button>
+  <h2 id="storage-heading">Storage &amp; trash</h2>
+  <small id="storage-workspace"></small>
+  <div id="storage-content" hidden>
+    <div class="storage-overview">
+      <strong id="storage-total"></strong>
+      <small id="storage-breakdown"></small>
+      <details id="storage-policy">
+        <summary id="storage-period"></summary>
+        <p>Applies to videos moved to Trash from now on. Videos you keep have no automatic deletion date.</p>
+        <div class="private-tools">
+          <select aria-label="Keep new items in Trash for" id="trash-days">
+            <option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option>
+          </select>
+          <button class="btn secondary" id="save-days">Save period</button>
+        </div>
+      </details>
+    </div>
+    <div class="storage-filter" role="group" aria-label="Show files">
+      <button id="stored-videos" aria-pressed="true">Videos</button>
+      <button id="trashed-videos" aria-pressed="false">Trash</button>
+    </div>
+    <p id="storage-explain"></p>
+    <div id="storage-items"></div>
+    <div class="private-tools">
+      <button class="btn secondary" id="storage-back" hidden>Previous</button>
+      <button class="btn secondary" id="storage-next" hidden>Next</button>
+    </div>
+  </div>
+  <p role="status" id="storage-notice"></p>
+    <a class="storage-help" href="/recording-storage" target="_blank" rel="noopener">How storage and recovery work</a>
+</dialog>
+<dialog id="storage-confirm" aria-labelledby="storage-question">
+  <h2 id="storage-question"></h2>
+  <b id="storage-which"></b>
+  <p id="storage-effect"></p>
+  <p id="storage-error" role="alert" hidden></p>
+  <div class="downloads">
+    <button class="btn secondary" id="storage-cancel" autofocus>Cancel</button>
+    <button class="btn primary" id="storage-yes"></button>
+  </div>
+</dialog>
+<dialog id="resource-panel" aria-labelledby="resource-title">
+  <h2 id="resource-title">Site connections</h2>
+  <p id="resource-site"></p>
+  <p>Allow only sites you trust. Your app can load content from them and send them data. The video stays on your original site.</p>
+  <div id="resource-list"></div>
+  <form id="resource-add">
+    <label for="resource-origin">Add a site by address</label>
+    <div class="private-tools">
+      <input id="resource-origin" type="url" placeholder="https://images.example.com" maxlength="262" autocomplete="off" required>
+      <button class="btn secondary">Add</button>
+    </div>
+  </form>
+  <small id="resource-hint">Check the site in a private browser to find blocked services. No recording starts until you approve it.</small>
+  <a id="resource-help" href="/site-connections" target="_blank" rel="noopener">Which sites should I allow?</a>
+  <p id="resource-error" role="alert" hidden></p>
+  <div class="private-tools">
+    <button class="btn secondary" id="resource-cancel">Cancel</button>
+    <button class="btn secondary" id="resource-inspect">Check site</button>
+    <button class="btn primary" id="resource-save" disabled>Save</button>
+  </div>
+</dialog>
+<dialog id="private-panel" aria-labelledby="private-title">
+  <div class="private-tools">
+    <h2 id="private-title">Private sign-in</h2>
+    <b id="private-status">Capture off</b>
+    <span id="private-time"></span>
+  </div>
+  <p id="private-site"></p>
+  <p id="private-location" hidden></p>
+  <div id="private-view">
+    <div id="private-stage">
+      <canvas id="private-screen" hidden aria-label="Live cloud browser"></canvas>
+      <div id="private-ring" hidden aria-hidden="true"></div>
+    </div>
+  </div>
+  <p role="status" id="private-hint"></p>
+  <button id="private-blocked" hidden></button>
+  <div id="private-controls" hidden>
+    <div class="private-tools" id="private-entry">
+      <label for="private-text" id="private-field" role="status">No field selected</label>
+      <input id="private-text" type="password" autocomplete="off" maxlength="1024" aria-describedby="private-hint" placeholder="Select a field above" disabled>
+      <button class="btn primary" id="private-send" disabled>Send text</button>
+    </div>
+    <div class="private-tools">
+      <button class="btn secondary" data-key="Shift+Tab">Previous field</button>
+      <button class="btn secondary" data-key="Tab">Next field</button>
+      <button class="btn secondary" data-key="Backspace">⌫</button>
+      <button class="btn secondary" data-key="Enter">Enter</button>
+      <button class="btn secondary" data-scroll="-1" aria-label="Scroll up">↑</button>
+      <button class="btn secondary" data-scroll="1" aria-label="Scroll down">↓</button>
+      <button class="btn secondary" id="private-zoom">Zoom in</button>
+      <button class="btn secondary" id="private-home" hidden>Open site home</button>
+    </div>
+  </div>
+  <div class="private-tools">
+    <button class="btn secondary" id="private-cancel">Cancel</button>
+    <button class="btn secondary" id="private-back" hidden>Back</button>
+    <button class="btn secondary" id="private-popup" hidden>Close sign-in window</button>
+    <button class="btn primary" id="private-check" hidden>Check start page</button>
+    <button class="btn primary" id="private-resume" hidden>Start recording</button>
+  </div>
+</dialog>
 <script type="module" src="/desk.mjs"></script>
 </body></html>

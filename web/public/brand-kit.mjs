@@ -43,7 +43,7 @@ export async function builtin() {
 export function validate(kit) {
   if (!kit || Object.keys(kit).length !== Object.keys(starter).length ||
       Object.keys(starter).some(k => typeof kit[k] !== typeof starter[k]))
-    throw Error('Select a Studio brand file.')
+    throw Error('Select a Workspace brand file.')
   if (!kit.name.trim() || kit.name.length > 64) throw Error('Enter a brand name of 1 to 64 characters.')
   if (!['Inter','Montserrat'].includes(kit.font) || !['cut','wipe','fade'].includes(kit.transition))
     throw Error('Choose a supported font and transition.')

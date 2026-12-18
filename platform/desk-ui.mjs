@@ -48,14 +48,16 @@ export function ask(title,content,ok='Save',validate=()=>{}) {
  if(box.open)return Promise.resolve(null)
  box.innerHTML=`<form><h2 id="question">${esc(title)}</h2>${content}<p class="error" role="alert"></p><footer>${btn('dismiss','Cancel')}<button class="primary">${esc(ok)}</button></footer></form>`
  return new Promise(resolve=>{
+  // Wait for close before opening a follow-up dialog in the same element.
+  let selection=null
   box.querySelector('form').onsubmit=e=>{
    e.preventDefault()
    const data=Object.fromEntries(new FormData(e.target))
    try{validate(data)}catch(error){box.querySelector('.error').textContent=error.message;return}
-   resolve(data)
+   selection=data
    box.close()
   }
-  box.onclose=()=>{box.replaceChildren();resolve(null)}
+  box.onclose=()=>{box.replaceChildren();resolve(selection)}
   box.querySelector('[data-act=dismiss]').onclick=()=>box.close()
   box.showModal()
  })

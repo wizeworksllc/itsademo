@@ -56,17 +56,17 @@ export function devices(db,now=Date.now) {
       requireThat(link,404,unavailable)
       return link
     },
-    async decide(user,id,approve) {
-      requireThat(typeof approve==='boolean' && typeof id==='string')
+    async decide(user,id,approve,dispatch=false) {
+      requireThat(typeof approve==='boolean' && typeof id==='string' && typeof dispatch==='boolean')
       const changed=approve?
-        await row(db,`UPDATE device_links SET workspace=$1,owner_id=$2,code_hash=NULL
-          WHERE id=$3 AND expires>$4 AND code_hash IS NOT NULL RETURNING id`,user.workspace,user.id,id,now()):
+        await row(db,`UPDATE device_links SET workspace=$1,owner_id=$2,code_hash=NULL,dispatch=$5
+          WHERE id=$3 AND expires>$4 AND code_hash IS NOT NULL RETURNING id`,user.workspace,user.id,id,now(),dispatch):
         await row(db,'DELETE FROM device_links WHERE id=$1 AND expires>$2 AND code_hash IS NOT NULL RETURNING id',id,now())
       requireThat(changed,404,unavailable)
       return {approved:approve}
     },
     async poll(secret) {
-      const link=await row(db,`SELECT d.id,d.workspace,w.name FROM device_links d LEFT JOIN workspaces w ON w.id=d.workspace
+      const link=await row(db,`SELECT d.id,d.workspace,w.name,d.dispatch FROM device_links d LEFT JOIN workspaces w ON w.id=d.workspace
         WHERE d.poll_hash=$1 AND d.expires>$2`,digest(secret),now())
       requireThat(link,403)
       return link.workspace?link:null
@@ -88,7 +88,7 @@ export function devices(db,now=Date.now) {
       return {...link,target:'device',paired:true}
     },
     async list(workspace) {
-      return (await db.query(`SELECT id,name,'device' AS target,coalesce(last_seen>$2,false) AS online
+      return (await db.query(`SELECT id,name,dispatch,'device' AS target,coalesce(last_seen>$2,false) AS online
         FROM device_links WHERE workspace=$1 AND token_hash IS NOT NULL ORDER BY name,id`,[workspace,now()-6000])).rows
     },
     revoke

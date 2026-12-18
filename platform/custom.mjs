@@ -3,7 +3,7 @@ import { readEditable,toScenario } from '../web/public/model.mjs'
 
 // A reference can name only an immutable snapshot, never a path or URL.
 export function projectDraft(input) {
-  if (!input || typeof input!=='object' || Array.isArray(input)) throw Error('Expected a Studio project.')
+  if (!input || typeof input!=='object' || Array.isArray(input)) throw Error('Expected a Workspace project.')
   const {brand,...fields}=input
   const draft=readEditable(fields)
   if (brand!==undefined) {

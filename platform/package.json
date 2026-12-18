@@ -29,6 +29,7 @@
     "test:editor": "cd .. && node platform/editor-actions-check.mjs && node platform/editor-live-check.mjs",
     "test:extension": "cd .. && node platform/extension-check.mjs",
     "test:devices": "cd .. && node platform/extension-check.mjs --devices",
+    "test:dispatch": "cd .. && node platform/dispatch-check.mjs",
     "test:connections": "cd .. && node platform/live-check.mjs --connections",
     "test:cache": "node --test cache.test.mjs",
     "test:live:shared": "cd .. && node platform/live-check.mjs --shared",
@@ -40,7 +41,7 @@
     "test:microsoft": "cd .. && node platform/microsoft-check.mjs",
     "test:docker": "npm run build:docker && cd .. && node --test platform/docker-render.test.mjs && node platform/site-check.mjs && node platform/brand-check.mjs --docker-render --docker-record && node platform/check.mjs --azurite --docker-render --docker-record",
     "test:azurite": "cd .. && node platform/check.mjs --azurite",
-    "test:workspace": "cd .. && node platform/desk-check.mjs",
+    "test:workspace": "cd .. && node platform/desk-check.mjs && node platform/recovery-check.mjs",
     "test:brands": "cd .. && node platform/brand-check.mjs"
   },
   "dependencies": {

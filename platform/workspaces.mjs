@@ -6,7 +6,7 @@ import { customRevision,projectDraft } from './custom.mjs'
 import { resourcePolicy } from './live-sites.mjs'
 
 // A null draft represents the original, strictly reconstructed runner sample.
-// Studio projects may be incomplete and must never fall back to running Forma.
+// Workspace projects may be incomplete and must never fall back to running Forma.
 function studioFields(input,origin) {
   let draft
   try {draft=projectDraft(input)}
@@ -99,7 +99,7 @@ export function workspaces(db,origin,brands) {
       example=fields.example
       json=fields.json
     } else {
-      requireThat(!edit || !selected.custom,409,'Open Studio to edit this draft.')
+      requireThat(!edit || !selected.custom,409,'Open Workspace to edit this draft.')
       requireThat(typeof name==='string' && typeof example==='string')
       if (edit) style=presentation(scope.draft)
       forma(origin,name,example,style)

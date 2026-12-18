@@ -1,4 +1,4 @@
-// Served as /record.mjs in workspace Studio. Local Studio keeps its own
+// Served as /record.mjs in Workspace. Local Workspace keeps its own
 // recorder and never receives a workspace token or source file.
 import { ProjectMovie } from './evidence.mjs'
 
@@ -26,4 +26,4 @@ export async function request(take,action,body,approved,signal) {
 export function previewAssembly({clips,mix,captions},signal) {
   return api('assembly/preview',{clips,mix,captions},signal,true)
 }
-export function importAudio() {throw Error('Local audio imports are available in standalone Studio.')}
+export function importAudio() {throw Error('Local audio imports are available in standalone Workspace.')}

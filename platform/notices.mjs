@@ -35,16 +35,18 @@ export function notices(db,deliver,origin,{now=Date.now,picture=async()=>null,in
       JOIN projects p ON p.workspace=m.workspace AND p.id=$3 WHERE u.id=$1 AND u."emailVerified"`,[job.author,job.workspace,job.project_id])
     if (!who) throw Error('Missing recipient')
     const send=(kind,data)=>deliver(kind,who.email,data,'job/'+job.id)
-    const studio=origin+'/studio#'+job.workspace+'/'+job.project_id
+    const path='#'+job.workspace+'/'+job.project_id
+    const workspace=origin+'/workspace'+path
+    const studio=workspace+'/edit'
     const data={name:who.name,project:who.project,finished:job.updated}
     if (job.state==='completed') {
-      const shared={...data,seconds:job.seconds,url:studio+'/review/'+job.id,image,
+      const shared={...data,seconds:job.seconds,url:workspace+'/review/'+job.id,image,
         visibility:job.shared?'Public · Anyone with the link':'Private · Workspace only'}
       return job.export?send('ready',shared):send('recording',{...shared,studio})
     }
     if (job.export) return send('failed',{...data,job:job.id,url:studio,
-      reason:job.media_full?'storage':job.state,retry:job.media_full?origin+'/studio':studio+'/assemble'})
-    return send('recordingFailed',{...data,job:job.id,live:job.live,url:job.media_full?origin+'/studio':studio,
+      reason:job.media_full?'storage':job.state,retry:job.media_full?workspace+'/recordings':origin+'/workspace/tools'+path+'/assemble'})
+    return send('recordingFailed',{...data,job:job.id,live:job.live,url:job.media_full?workspace+'/recordings':studio,
       reason:job.media_full?'storage':job.blocked?'blocked':job.state})
   }
   return async function sweep() {

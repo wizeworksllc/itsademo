@@ -1,3 +1,4 @@
+import {nav,destination,confirmRun,state,cancelJob,play,closePlayer,assemble} from './workspace-qa.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -89,25 +90,27 @@ try {
       }
       return decision==='accept'
     }},stop.signal)
-  await page.goto(origin)
-  await page.selectOption('#projects',created.project)
-  await page.waitForSelector('#permissions:visible')
-  assert.ok(!await page.isVisible('#cloud'))
-  assert.equal(await page.inputValue('#storage'),'local')
-  assert.equal(await page.inputValue('#session-mode'),'fresh')
-  await page.check('[value=device]')
+  await page.goto(origin+'/workspace')
+  const prepare=async()=>{
+    await destination(page,created.project,'setup')
+    assert.equal(await page.inputValue('#prompt [name=device]'),id)
+    assert.equal(await page.inputValue('#prompt [name=storage]'),'local')
+    assert.equal(await page.inputValue('#prompt [name=session]'),'fresh')
+    assert.equal(await page.locator('#prompt [name=session] option[value=profile]').count(),0)
+  }
+  await prepare()
   await page.screenshot({path:join(folder,'permissions.png'),fullPage:true})
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
-  async function request(state) {
-    await page.click('#record')
-    await page.waitForSelector('article:first-child[data-state='+state+'], article:first-child[data-state=failed]',{timeout:50000})
-    assert.equal(await page.locator('article').first().getAttribute('data-state'),state,events.join('\n'))
+  async function request(expected) {
+    if(!await page.isVisible('#prompt [name=device]'))await prepare()
+    await confirmRun(page)
+    await state(home,expected,50000)
   }
   await request('awaiting')
   await pending.promise
   assert.equal(hits,0)
-  await page.locator('article').first().getByText('Cancel').click()
-  await page.waitForSelector('[data-state=cancelled]')
+  await cancelJob(page,(await home()).jobs[0].id)
+  await state(home,'cancelled')
   decision='decline'
   await request('declined')
   assert.equal(hits,0)
@@ -124,24 +127,25 @@ try {
   assert.equal((await post('/v1/jobs/'+local.id+'/report',{},headers)).status(),404)
   const library=async()=> (await post('/v1/assembly/library',{},headers)).json()
   assert.deepEqual((await library()).sources,[])
-  assert.ok(await page.isVisible('#assemble'))
-  await page.selectOption('#storage','workspace')
+  await nav(page,'Recordings')
+  assert.ok(await page.isVisible('[data-act=assemble]'))
+  assert.equal(await page.locator('.films article').count(),0)
+  await prepare()
+  await page.selectOption('#prompt [name=storage]','workspace')
   await request('completed')
   const shared=(await home()).jobs[0]
   assert.equal(shared.storage,'workspace')
   assert.equal((await (await post('/v1/jobs/'+shared.id+'/report',{},headers)).json()).scenario.sha256,revision)
-  await page.locator('article').first().getByText('Review').click()
-  await page.waitForFunction(()=>document.querySelector('video').readyState>=2)
-  await page.click('#review .close')
+  await play(page,shared.id)
+  await closePlayer(page)
   assert.equal(hits,2)
   draft.url+='redirect'
   assert.ok((await post('/v1/projects/update',{draft,version:1},headers)).ok())
-  await page.waitForFunction(()=>!document.querySelector('[value=device]').checked)
-  await page.check('[value=device]')
+  await prepare()
   await request('failed')
   assert.equal(escaped,0)
   assert.deepEqual((await library()).sources.map(source=>source.id),[shared.id])
-  await page.click('#assemble')
+  await assemble(page,created.project)
   await page.click('#cut-add')
   await page.waitForSelector('#cut-render:enabled')
   await page.click('[data-card=opening]')

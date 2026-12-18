@@ -1,4 +1,4 @@
-# Studio workspace design
+# Workspace design
 
 ## The workspace belongs to the author
 
@@ -11,7 +11,7 @@ The four supplied references establish the visual direction. Use the brand mark 
 | Home | Resume work | Inspect the production queue, search scenarios or download a recent MP4 |
 | Applications | Manage site addresses and environments | Choose an application to inspect its scenarios or start another |
 | Scenarios | Find, inspect, edit and run saved demonstrations | Compare versions and review past executions |
-| Scenario editor | Work on one definition using Visual, Script or Record | Validate, inspect, test a step, review runs or open the existing Studio tools |
+| Scenario editor | Work on one definition using Visual, Script or Record | Validate, inspect, test a step, review runs or choose Brand and export |
 | Recordings | Play or save a completed video | Open the existing review player for visibility, masks and assembly |
 
 ## Visual rules
@@ -25,15 +25,28 @@ The four supplied references establish the visual direction. Use the brand mark 
 
 ## Recording boundaries
 
-Sign-in to the product being demonstrated is separate from Studio sign-in. Private login fields and approval screens must stay outside action capture. Element targeting overlays, logs and playback controls belong to Studio. The worker takes the validated script as input.
+Sign-in to the product being demonstrated is separate from Workspace sign-in. Private login fields and approval screens must stay outside action capture. Element targeting overlays, logs and playback controls belong to Workspace. The worker takes the validated script as input.
 
 External clicks, selections and text can change real accounts. Require an explicit review before a live run and before a batch. Show the destination, scenario and input count. Repeating an action may repeat its effects. Cancel must leave the queue unchanged. A future live Record mode should preserve the first take for workflows that cannot safely repeat.
 
 ## Current implementation
 
-The signed-in **Workspace** link opens `/workspace`. The existing recorder and assembly editor remain accessible. The new surface uses the same project records and the same portable Studio JSON. Applications group origins by name. Switching environments changes the starting address and still requires the existing site permissions. The catalog covers the most recent 500 non-trashed jobs. The editor stores prior explicit checkpoints within a 20-project-version window. Older autosaves are not backfilled.
+Sign-in opens `/workspace` directly. The root page handles account access only. `/studio` redirects to Workspace and preserves old scenario, assembly and review bookmarks. Workspace loads the shared video and brand dialogs on `/workspace/tools`. The separate loopback website also uses `/workspace`, with its own local library. Existing project JSON, API contracts, browser storage keys and the hosted origin are unchanged.
 
-Visual editing, script editing, scenario saves, full eligible cloud runs, batch requests, queue inspection, review and downloads use workspace data. Runs here default to private, signed-out cloud browsers. Use **Recording options** for site sign-in, a paired device, storage and visibility choices. Batch admission is per scenario, subject to the existing capacity limits. Previously admitted jobs can continue if a later request fails.
+The first edit in a session or after an explicit save preserves the previous version. Subsequent autosaves update the draft without retaining every intermediate edit. History covers a 20-version window. A conflicting edit can be kept as a copy. Script text stays in the editor until applied and restored versions require an explicit save. The catalog covers the latest 500 non-trashed jobs.
+
+Visual editing, script editing, scenario saves, batch requests, queue inspection, review and downloads use workspace data. For a single website scenario, **Run scenario** offers the current browser extension first when available, other available paired browsers, the cloud browser, a local screen recording and computers running the CLI. Cloud runs default to private and signed out. Batch admission is per scenario, subject to the existing capacity limits. Previously admitted jobs can continue if a later request fails.
+
+### Workspace controls
+
+- **Settings** shows the signed-in account, workspace, available cloud starts and storage controls. Create a workspace there, switch in the sidebar, or sign out. Workspace owners can also open **Recordings → Storage and trash** to preview, restore or permanently delete a video and choose a recovery period for future deletions. Restoring a recording keeps it private.
+- **Devices → Pair computer** accepts the temporary code from the CLI. Check the workspace and computer before approving. Permission to list saved scenarios and request recordings on paired browsers is optional. Confirm in your terminal to finish pairing. Revoking access stops active recordings on that computer and cancels queued jobs.
+- **Applications → Settings** shows recording options for each website scenario. The same controls are available in the scenario editor. The CLI can use a fresh browser or a dedicated profile on an HTTPS site. For custom scenarios, saving locally returns only job status. Saving in the workspace makes the recording available for private review. Approve the take in the terminal.
+- **Cloud browser** offers a fresh session or a private sign-in where supported. Select **Manage site connections** to review permitted services, or **Check site** to inspect the page before recording. A private preview uses a cloud start. Capture stays off until the author approves the starting screen. **Scenarios → Runs** shows available blocked-site suggestions for a selected take.
+- **Scenarios → Import** accepts editable JSON projects and branded project files with artwork. Importing saves a draft for review and never starts playback.
+- **Brand and export** opens the scenario’s tools. Apply a workspace brand, remove it, export a portable project or download the CLI script with its artwork. Projects with private sign-in steps keep those steps in the portable file and require the extension.
+- **Recordings → Assemble** opens the selected scenario's saved edit. **Play → Edit video** opens a specific video for privacy masks or adding a clip. Creating a video takes you back to the Workspace queue. Saved edits protect their source recordings from deletion.
+- The new views share the existing assembly, masks, and brand controls with the standalone editor. Older Studio bookmarks still work. New notification links lead to Workspace and survive sign-in.
 
 The built-in sample uses simplified controls. Eligible public HTTPS applications open an isolated, temporary browser in the editor. Visual, Record and Script share one draft. Picking a target never activates it. In Visual, **Run once** tests an action without editing the draft. In Record, **Run & add** applies an action and inserts a step only after the browser acknowledges success. Pausing returns to Visual on the same page. Both actions can change the site. Private mode sends input through the private sign-in channel without adding steps.
 
@@ -41,7 +54,7 @@ Keep confirmation beside the website so the selected control stays in view. **Es
 
 Single steps and ranges use the current page. Preview all reloads the starting URL in the same browser. Linking the [browser extension](BROWSER-EXTENSION.md) changes the primary action to **Run in tab**. Each rehearsal shows the exact steps for approval, uses the linked session and creates no video. **Record video** uses the linked tab and opens a local download after review. **Sign in privately** stops capture until the author explicitly resumes there. Disconnect to restore cloud recording for compatible projects. A cloud video run opens a fresh browser and repeats the scenario. Avoid rehearsing actions that cannot safely repeat. Submission tracking remains planned.
 
-The extension's review tab offers **Upload and render** for saved scenarios. It requires separate approval and publishes only the finished private recording. The local download remains available. This path never reruns the website.
+The extension's review tab offers **Upload and render** for saved scenarios. Authors can instead select **Automatically upload privately** when approving a recording. Paired browsers remember that choice per workspace. The local download remains available. This path never reruns the website.
 
 ## Local verification
 
@@ -51,4 +64,4 @@ After building the recorder, `npm run test:editor --prefix platform` checks priv
 
 The offline review is built by `node design/workspace/build.mjs` and checked by `node design/workspace/check.mjs`. Open [Workspace.html](../platform/.local/workspace/Workspace.html) locally. It uses fictional fixtures, sample stills and in-memory state, and makes no external requests. It is separate from the authenticated application.
 
-For the signed-in checks, start the platform's Compose services and run `node platform/desk-check.mjs` from the repository root. The check creates a disposable database. If Windows reserves port 55432, set `ITSADEMO_LOCAL_PG_PORT` to the same free loopback port for Compose, migration, tests and local development. Apply migration 019 before using the new workspace against a persistent database.
+For the signed-in checks, start the platform's Compose services and run `node platform/desk-check.mjs` from the repository root. The check uses a disposable database for workspace creation, pairing, recording, storage and recovery. It simulates the public website and private cloud preview without entering credentials or sending live actions. If Windows reserves port 55432, set `ITSADEMO_LOCAL_PG_PORT` to the same free loopback port for Compose, migration, tests and local development. Apply all numbered migrations through 021 before using these controls against a persistent database.
