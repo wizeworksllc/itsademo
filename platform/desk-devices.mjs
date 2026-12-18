@@ -1,4 +1,32 @@
 import {esc,ic,btn,tag,ask,notify} from './desk-ui.mjs'
+import {monitorRecorder} from './recorder-status.mjs'
+
+function recorderMessage({kind,version,release}){
+ const latest=release?' '+release:''
+ switch(kind){
+  case 'ready':return ['Recorder '+version+' is ready','This browser is running the current extension.']
+  case 'unknown':return ['Recorder '+version+' is connected','Workspace couldn’t check for updates. Try again when you’re online.']
+  case 'absent':return ['No recorder detected in this tab','If you installed the extension, make sure it’s enabled in this browser profile, then refresh Workspace.']
+  case 'legacy':return ['Check your recorder version','This extension can’t report its version.'+(release?' Compare the version on your Extensions page with '+release+'.':'')]
+  case 'update':return ['Recorder update available','This browser has '+version+'. Update to '+release+' before your next recording.']
+  case 'reload':return ['Reload the recorder extension','The background recorder isn’t running the expected version. Reload it in Chrome or Edge, then refresh Workspace.']
+  case 'refresh':return ['Refresh Workspace','This tab lost contact with the recorder. Finish recordings and uploads, then save your work before refreshing.']
+  default:return ['Checking recorder'+latest+'…','']
+ }
+}
+const needsAttention=kind=>['legacy','update','reload','refresh'].includes(kind)
+function recorderHelp(state){
+ const update=['legacy','update'].includes(state.kind)
+ if(!update&&state.kind!=='reload')return ''
+ const download=location.hostname==='studio.itsademo.app'
+  ?`<a href="/recorder.zip" download>Download recorder${state.release?' '+esc(state.release):''}</a> and extract the ZIP into the same extension folder.`
+  :'Use the latest extension folder in your local checkout.'
+ return `<details class="recorderHelp"><summary>${update?'How to update':'How to reload'}</summary>
+  <p>Finish recordings and uploads first. Save your changes in Workspace.</p>
+  <ol>${update?`<li>${state.kind==='legacy'?'If your version is older, install the update. ':''}${download}</li>`:''}
+   <li>Open <b>Manage extensions</b> in Chrome or Edge. With Developer mode on, find <b>ItsaDemo! Scenario Recorder</b> and choose <b>Reload</b>.</li>
+   <li>Refresh this Workspace tab, then look under <b>Devices</b> to confirm the version.</li></ol></details>`
+}
 
 export function recordingDevices({api,space,project,find}){
  let available=false,installed=false,local={},devices=[],seq=0
@@ -16,7 +44,43 @@ export function recordingDevices({api,space,project,find}){
   if(m.error)request.reject(Error(m.error))
   else request.resolve(m.data)
  })
- post({op:'hello'})
+ const notice=document.querySelector('#recorder-notice')
+ let state={kind:'checking'},page,hidden
+ const check=monitorRecorder(next=>{state=next;status()})
+ function status(next=page){
+  page=next
+  const {kind,release}=state,details=page==='Devices'
+  const issue=needsAttention(kind)
+  const key=kind+':'+release
+  const visible=details||issue&&hidden!==key
+  notice.hidden=!visible
+  if(!visible){notice.replaceChildren();return}
+  const [title,note]=recorderMessage(state)
+  const content=`<div class="recorderSummary">${ic(kind==='ready'?'check':'screen')}
+    <div><strong>${esc(title)}</strong><small>${esc(note)}</small></div>
+    ${kind==='checking'?'':'<button type="button" data-check>Check again</button>'}
+    ${details?'':'<button type="button" class="plain" data-dismiss aria-label="Dismiss extension notice">×</button>'}</div>${recorderHelp(state)}`
+  if(notice.lastMarkup!==content||!notice.firstChild){
+   notice.innerHTML=content
+   notice.lastMarkup=content
+  }
+  notice.dataset.state=kind
+  notice.classList.toggle('attention',issue)
+ }
+ notice.onclick=async event=>{
+  if(event.target.closest('[data-dismiss]')){
+   hidden=state.kind+':'+state.release
+   status()
+  }
+  const button=event.target.closest('[data-check]')
+  if(!button)return
+  button.disabled=true
+  button.textContent='Checking…'
+  await check(true)
+  button.disabled=false
+  button.textContent='Check again'
+  notify(recorderMessage(state)[0])
+ }
  function bridge(op,data={}){
   return new Promise((resolve,reject)=>{
    const ticket=crypto.randomUUID()
@@ -28,7 +92,7 @@ export function recordingDevices({api,space,project,find}){
  async function refresh(){
   const ticket=++seq
   const list=await api('browsers/list')
-  const info=available?await bridge('info').catch(()=>({})):{}
+  const info=available&&state.kind!=='refresh'?await bridge('info').catch(()=>({})):local
   if(ticket!==seq)return false
   const snapshot=()=>JSON.stringify([devices.map(({seen,...d})=>d),local,installed,available])
   const before=snapshot()
@@ -50,7 +114,7 @@ export function recordingDevices({api,space,project,find}){
    <p>${location.hostname==='studio.itsademo.app'?'<a href="/recorder.zip" download>Download the extension</a> and extract the ZIP.':'Use the extension folder in your local checkout.'} On the Extensions page, enable Developer mode, choose Load unpacked and select the folder with manifest.json. To update, replace the files in the same folder and choose Reload. Refresh Workspace to record in this browser. To receive requests from other devices, choose Devices → Pair this browser.</p></details>`
  }
  function view(){
-  return `<section class="panel"><div class="cap"><h3>Paired browsers</h3>${available&&!here()?btn('device:pair','Pair this browser','plus','primary'):''}</div>
+  return `<section class="panel"><div class="cap"><h3>Paired browsers</h3>${available&&!here()&&state.kind!=='refresh'?btn('device:pair','Pair this browser','plus','primary'):''}</div>
     <p class="deviceNote">${available?'Choose a browser when recording a video. Approve the request in that browser within 10 minutes.':'Install the extension on a computer to record in your signed-in browser. You can send requests from any device.'}</p>
     ${available?'':installation()}
     ${devices.map(d=>{
@@ -67,6 +131,7 @@ export function recordingDevices({api,space,project,find}){
    </section>`
  }
  async function action(command,id){
+  if(state.kind==='refresh'&&['open','manual','pair'].includes(command))throw Error('Refresh Workspace to reconnect the recorder first.')
   const device=devices.find(d=>d.id===id)
   if(command==='pair'){
    const data=await ask('Pair this browser',`<p>Receive requests from this workspace while the browser is running. You approve each recording here, even when another device requests it.</p>
@@ -89,14 +154,14 @@ export function recordingDevices({api,space,project,find}){
   await refresh()
  }
  async function choose(item){
-  const [w]=await Promise.all([api('workspace',{},item.id),refresh()])
+  const [w]=await Promise.all([api('workspace',{},item.id),refresh(),...(installed?[check()]:[])])
   if(w.selected.version!==item.version)throw Error('The scenario changed. Refresh before recording.')
   const online=devices.filter(d=>d.online&&!d.request&&d!==here())
   const runnable=w.revision&&!w.requiresTab
   const managed=runnable&&(!w.selected.custom||w.live||w.siteCopy)&&w.runners.some(r=>r.target==='managed'&&r.online)
   const computer=runnable&&w.runners.some(r=>r.target==='device'&&r.online)
   const choices=[
-   ...(installed?[['local','screen','This browser','Use your existing sign-in. Choose the tab in the extension.','Link browser']]:[]),
+   ...(installed&&state.kind!=='refresh'?[['local','screen','This browser','Use your existing sign-in. Choose the tab in the extension.','Link browser']]:[]),
    ...online.map(d=>[d.id,'screen',d.name,'Approve the recording in the extension on that device.','Send request']),
    ...(managed?[['cloud','server','Cloud browser',w.live?'Start signed out or sign in privately before recording.':'Record a private copy of the site without signing in.','Choose settings']]:[]),
    ...(computer?[['setup','screen','Paired computer','Choose a CLI computer and where to save the video.','Choose computer']]:[]),
@@ -104,6 +169,7 @@ export function recordingDevices({api,space,project,find}){
    ...(!managed&&runnable?[['options','settings','Recording setup','Check cloud availability or pair a computer.','View options']]:[])
   ]
   const selection=ask('Record video',`<strong>${esc(item.name)} · v${item.version}</strong>
+   ${needsAttention(state.kind)?`<div class="recorderHint"><strong>${esc(recorderMessage(state)[0])}</strong><small>${esc(recorderMessage(state)[1])}</small>${recorderHelp(state)}</div>`:''}
    ${!runnable?'<small>'+esc(w.requiresTab?'This scenario needs the browser extension for private sign-in.':w.issue||'Finish the scenario before running it in the cloud.')+'</small>':''}
    <div class="recordChoices" role="radiogroup" aria-label="Recording device">${choices.map(([id,icon,title,note],index)=>`
      <label><input type="radio" name="destination" value="${esc(id)}" ${index?'':'checked'}>${ic(icon)}
@@ -120,5 +186,5 @@ export function recordingDevices({api,space,project,find}){
   notify('Request sent. Open the ItsaDemo extension on '+target.name+' to approve.')
   return 'sent'
  }
- return {refresh,strip,view,action,choose,get online(){return devices.filter(d=>d.online).length}}
+ return {refresh,strip,view,action,choose,status,get online(){return devices.filter(d=>d.online).length}}
 }

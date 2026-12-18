@@ -8,6 +8,8 @@ Workspace runs in a browser. The managed service is designed for recording from 
 
 Sign-in opens [Workspace](../docs/DESIGN.md) directly. Start from Home, Applications, Scenarios, Recordings, Production queue or Devices in the sidebar. **Settings** contains your account, storage and workspace controls. The same navigation stays available while you review, mask or edit a video, manage brands or export scenario files. On a phone, use the menu in the top bar. Existing Studio and tools bookmarks redirect into Workspace.
 
+**Devices** shows [recorder status and update instructions](../docs/BROWSER-EXTENSION.md#check-for-an-update) for the current browser. The uncached `/recorder-version.json` response comes from the manifest packaged with the hosted ZIP. When releasing a new extension, update `version` in the manifest and `recorderBuild` in both `worker.js` and `studio.js`. Chrome can run previously loaded scripts after the manifest changes. The package build checks that all three versions agree. Run `npm run test:recorder-status --prefix platform` with local test services to exercise the update, reload and reconnect messages.
+
 ### Review and download
 
 Choose **Play** in Workspace to watch, jump between recorded moments, download an MP4 or report, and manage link access. The player keeps the originating list or scenario open behind it. **Edit video** opens the selected recording in the same tab. The sidebar remains available. Existing Studio review links still work.

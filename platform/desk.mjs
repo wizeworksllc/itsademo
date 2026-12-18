@@ -142,6 +142,7 @@ function sidebar(){
  $('#side nav .on')?.setAttribute('aria-current','page')
 }
 function frame(){
+ devices?.status(page)
  const title=page==='Editor'?'Scenarios':page==='Queue'?'Production queue':page==='Devices'?'Recording devices':page
  const tools={Home:btn('new','New demo','plus','primary'),Scenarios:btn('new','New scenario','plus','primary'),Applications:btn('add','Add application','plus','primary'),Recordings:btn('new','New demo','plus','primary'),Queue:btn('refresh','Refresh','repeat')}
  sidebar()
@@ -757,7 +758,9 @@ async function boot(){
  if(!preview)devices=recordingDevices({api,space,project:current,find})
  await Promise.all([sync(),devices?.refresh().catch(showError)])
  if(!preview){
-  new ResizeObserver(([e])=>$('#page').style.setProperty('--take-height',e.borderBoxSize[0].blockSize+'px')).observe($('#take-status'))
+  for(const name of ['take-status','recorder-notice']){
+   new ResizeObserver(([e])=>$('#page').style.setProperty('--'+name+'-height',e.borderBoxSize[0].blockSize+'px')).observe($('#'+name))
+  }
   const saved=sessionStorage.getItem(takeKey())
   if(saved){
    try{
