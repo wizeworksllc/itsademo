@@ -1,6 +1,6 @@
 # Author a scenario in your browser
 
-ItsaDemo! Scenario Recorder 0.5.0 is an unpacked desktop extension for Chrome and Edge. Build steps, rehearse, or record a silent walkthrough in the application tab you choose. Keep the watermarked video on your device, review it before uploading, or approve automatic private upload.
+ItsaDemo! Scenario Recorder 0.5.2 is an unpacked desktop extension for Chrome and Edge. Build steps, rehearse, or record a silent walkthrough in the application tab you choose. Keep the watermarked video on your device, review it before uploading, or approve automatic private upload.
 
 ## Set up once
 
@@ -8,7 +8,7 @@ ItsaDemo! Scenario Recorder 0.5.0 is an unpacked desktop extension for Chrome an
 2. Choose **Load unpacked**. Select the [extension folder](../extension) containing `manifest.json`. If you received a ZIP file, extract it first. Keep the folder in place.
 3. Pin **ItsaDemo! Scenario Recorder** in the extensions menu. Refresh [local Workspace](http://127.0.0.1:4175/workspace) in the same browser profile after saving any changes. The in-app browser is a separate profile.
 
-To update, finish any active recording, extract the [latest ZIP](https://studio.itsademo.app/recorder.zip) into the same folder, click **Reload** on the extension card and refresh the Workspace tab. Check that the card shows version 0.5.0. The extension uses a browser alarm to check for requests while the browser is running.
+To update, finish any active recording, extract the [latest ZIP](https://studio.itsademo.app/recorder.zip) into the same folder, click **Reload** on the extension card and refresh the Workspace tab. Check the version on the extension card. Dropdown playback requires version 0.5.1 or later. The extension uses a browser alarm to check for requests while the browser is running.
 
 This development build recognizes the workspace at `http://127.0.0.1:4175/workspace` and the matching Workspace release at `https://studio.itsademo.app/workspace`. Other local ports and `localhost` for Workspace will not connect. The application you demonstrate may use HTTPS or a loopback development server.
 
@@ -65,6 +65,8 @@ For an existing scenario, choose **Use browser extension**, switch to your appli
 | **Run scenario** | Opens the scenario's starting URL in the linked tab, then runs every step. This keeps the browser session and any existing account changes. |
 | **Record video** | Runs the full scenario from its starting URL and opens a local video for review. |
 
+**Dropdowns.** For a standard single-choice dropdown, the extension displays the menu in the tab for about a second. It shows a check beside the current selection and highlights the requested option before changing the real field. The step marker points to the moment the menu opens. The menu uses the site's option labels and may look different from the browser's own menu. Check nearby labels for private information before recording. Large lists show up to eight choices around the target. For a custom menu, use separate clicks to open it and choose an item.
+
 Size the application window before recording. Keep its proportions steady through sign-in and playback so zoom and highlights stay aligned. If the window changes shape, the extension stops the take. Check which actions already ran before starting again.
 
 Review the address, actions and test values. **Confirm and run** uses the current draft, including unsaved edits. Actions can submit forms or change real data. Use test accounts and safe test values. Avoid repeating an action if you aren't sure whether it completed.
@@ -87,7 +89,7 @@ Choose **Record video**, review every step and click **Confirm and record**. The
 
 After a successful run, check the video in the separate ItsaDemo review tab. Choose **Download MP4** to keep a copy, or **Discard**. Browsers without H.264 recording support may offer WebM. Closing the review tab loses any unsaved video. There is a 256 MiB limit per take. A failed step or interrupted recording discards the video.
 
-Local MP4 and WebM downloads include a small ItsaDemo watermark in the lower right. They show the tab without audio, a branded frame or automatic camera moves. A local-only video creates no Workspace library item, link or email. Choose **Disconnect** to return to cloud and paired recording options for compatible scenarios.
+Local MP4 and WebM downloads include the full ItsaDemo! logo with itsademo.app beneath the wordmark in the lower right starting in version 0.5.2. They show the tab without audio, a branded frame or automatic camera moves. A local-only video creates no Workspace library item, link or email. Choose **Disconnect** to return to cloud and paired recording options for compatible scenarios.
 
 ## Review before uploading to Workspace
 

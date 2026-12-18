@@ -85,6 +85,34 @@ async function replay(l,plan,run){
       await sleep(100)
     }
   }
+  async function finishDropdown(documentId,token){
+    // Commit only in the document that opened this picker. The displayed
+    // labels are video pixels only, never included in the timing report.
+    const finish=async commit=>{
+      const [reply]=await chrome.scripting.executeScript({
+        target:{tabId:l.tab,documentIds:[documentId]},args:[token,commit],
+        func:(token,commit)=>{
+          const picker=globalThis.itsaDemoPicker
+          if(picker?.token===token)return picker.finish(commit)
+          return {error:'The dropdown closed before selection.'}
+        }
+      })
+      return reply?.result
+    }
+    try{
+      check()
+      for(let i=0;i<5;i++){
+        await sleep(200)
+        await current()
+        if(movie)await checkFrame()
+      }
+      check()
+    }catch(e){
+      await finish(false).catch(()=>{})
+      throw e
+    }
+    return finish(true)
+  }
   const progress=async phase=>{
     check()
     run.index=index
@@ -167,11 +195,15 @@ async function replay(l,plan,run){
           const [response]=await chrome.scripting.executeScript({
             target:{tabId:l.tab},func:applyInTab,args:[l.origin,step,!!(movie&&plan.cloud)]
           })
+          const at=movie?mark():0
+          const result=response?.result?.picker
+            ?await finishDropdown(response.documentId,response.result.picker)
+            :response?.result
           check()
-          const result=response?.result
           if(result?.error)throw Error(result.error)
           if(result?.ok){
-            if(movie)marks[marks.length-1]={at:mark(),box:result.box}
+            // A select marker belongs at menu opening, before the choice changes.
+            if(movie)marks[marks.length-1]={at,box:result.box}
             break
           }
           // Retry only a target lookup which explicitly did not act.

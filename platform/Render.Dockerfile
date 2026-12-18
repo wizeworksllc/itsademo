@@ -17,7 +17,7 @@ COPY --from=packages /build/node_modules/yaml/ node_modules/yaml/
 COPY package.json ./
 COPY src/evidence.js src/redact.js src/
 COPY src/presentation.js src/camera.js src/brand.js src/watermark.js src/
-COPY images/logo-full.png images/logo-mark.png images/
+COPY images/logo-full.png images/logo-mark.png images/logo-full-with-domain.png images/
 COPY brands/itsademo.yaml brands/
 COPY platform/browser-render.mjs platform/
 COPY web/local-assembly.mjs web/local-masks.mjs web/local-audio.mjs web/

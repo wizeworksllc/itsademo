@@ -69,9 +69,10 @@ function applyInTab(origin,step,clean){
     if(!clean)el.animate([{outline:'3px solid #cf222e'},{outline:'3px solid transparent'}],{duration:1000})
     return ok
   }
-  const hit=document.elementFromPoint(Math.min(innerWidth-1,Math.max(0,rect.left+rect.width/2)),
-    Math.min(innerHeight-1,Math.max(0,rect.top+rect.height/2)))
-  if(!hit||!el.contains(hit))return {waiting:true}
+  const uncovered=box=>el.contains(document.elementFromPoint(
+    Math.min(innerWidth-1,Math.max(0,box.left+box.width/2)),
+    Math.min(innerHeight-1,Math.max(0,box.top+box.height/2))))
+  if(!uncovered(rect))return {waiting:true}
   if(action==='click'){
     const link=el.closest('a[href]')
     const button=el.closest('button,input[type=submit],input[type=image]')||field
@@ -94,19 +95,95 @@ function applyInTab(origin,step,clean){
       return {error:'The field type does not match this step.'}
     const originalType=el.type
     el.focus()
-    if(!el.isConnected||blocked()||document.activeElement!==el||el.type!==originalType||el.readOnly)
+    const changed=()=>!el.isConnected||blocked()||document.activeElement!==el||el.type!==originalType||el.readOnly||el.matches(':disabled')
+    if(changed())
       return {error:'The selected field changed.'}
+    const notify=()=>{
+      el.dispatchEvent(new Event('input',{bubbles:true,composed:true}))
+      el.dispatchEvent(new Event('change',{bubbles:true}))
+      return ok
+    }
     if(action==='type'){
       el.value=input
       if(el.value!==input)return {error:'This field did not accept the supplied text.'}
-    }else{
-      const options=[...el.options].filter(o=>o.label===input&&!o.matches(':disabled,[hidden]')&&!o.closest('optgroup[hidden]'))
-      if(!options.length)return {waiting:true}
-      if(options.length!==1)return {error:'More than one option matches this label.'}
-      el.selectedIndex=options[0].index
+      return notify()
     }
-    el.dispatchEvent(new Event('input',{bubbles:true,composed:true}))
-    el.dispatchEvent(new Event('change',{bubbles:true}))
+    const shown=o=>!o.closest('[hidden]')&&getComputedStyle(o).display!=='none'&&
+      (!o.closest('optgroup')||getComputedStyle(o.parentElement).display!=='none')
+    const choices=()=>[...el.options].filter(o=>o.label===input&&!o.matches(':disabled')&&shown(o))
+    const options=choices()
+    if(!options.length)return {waiting:true}
+    if(options.length!==1)return {error:'More than one option matches this label.'}
+    const option=options[0],previous=el.selectedIndex,expected=option.value
+    const select=()=>{
+      el.selectedIndex=option.index
+      return notify()
+    }
+    if(el.size>1)return select()
+
+    // Native popup windows aren't in the tab stream. Paint the visible labels
+    // in the top layer, keeping focus and all interaction on the real select.
+    const entries=[...el.options].filter(shown)
+    const style=getComputedStyle(el),rtl=style.direction==='rtl'
+    const font=Math.min(20,Math.max(14,parseFloat(style.fontSize)||14))
+    const row=Math.round(font*2.25),gap=5
+    const below=innerHeight-rect.bottom,above=rect.top
+    const limit=Math.min(8,entries.length)
+    const up=below<limit*row+20&&above>below
+    const count=Math.max(1,Math.min(limit,Math.floor(((up?above:below)-20)/row)))
+    const first=Math.max(0,Math.min(entries.length-count,entries.indexOf(option)-Math.floor(count/2)))
+    const host=document.createElement('div')
+    host.popover='manual'
+    host.inert=true
+    host.setAttribute('aria-hidden','true')
+    host.style.cssText='all:initial!important;position:fixed!important;inset:auto!important;margin:0!important;pointer-events:none!important;'
+    const menu=document.createElement('div')
+    menu.style.cssText=`box-sizing:border-box;width:max-content;max-width:${innerWidth-12}px;min-width:${Math.min(innerWidth-12,Math.max(154,rect.width))}px;
+      background:Canvas;color:CanvasText;padding:4px;border:1px solid #858b9590;border-radius:8px;box-shadow:0 5px 18px #0003;
+      font:${font}px system-ui;direction:${style.direction};color-scheme:${style.colorScheme}`
+    host.attachShadow({mode:'closed'}).append(menu)
+    for(const o of entries.slice(first,first+count)){
+      const item=document.createElement('div')
+      item.style.cssText=`position:relative;line-height:${row}px;padding-inline:29px 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:4px;`
+      item.textContent=o.label
+      if(o.matches(':disabled'))item.style.opacity='.48'
+      if(o.selected){
+        const tick=document.createElement('span')
+        tick.textContent='✓'
+        tick.style.cssText='position:absolute;inset-inline-start:8px'
+        item.append(tick)
+      }
+      menu.append(item)
+      if(o===option)item.animate({backgroundColor:'#225fc9',color:'white'},
+        {delay:350,duration:90,fill:'forwards'})
+    }
+    const token=crypto.getRandomValues(new Uint32Array(4)).join('-')
+    const finish=commit=>{
+      clearTimeout(expiry)
+      const open=host.matches(':popover-open')
+      host.remove()
+      delete globalThis.itsaDemoPicker
+      if(!commit)return
+      const remaining=choices()
+      const targets=find().filter(visible)
+      if(!open||changed()||el.selectedIndex!==previous||remaining.length!==1||remaining[0]!==option||
+         option.value!==expected||targets.length!==1||targets[0]!==el||
+         el.closest('[inert],[aria-disabled=true]')||!uncovered(el.getBoundingClientRect()))
+        return {error:'The dropdown changed before selection.'}
+      return select()
+    }
+    // Save only in this document's isolated extension world. Timeout, tab
+    // navigation and cancellation must never apply a delayed selection.
+    globalThis.itsaDemoPicker?.finish(false)
+    const expiry=setTimeout(()=>finish(false),5000)
+    globalThis.itsaDemoPicker={token,finish}
+    document.documentElement.append(host)
+    host.showPopover()
+    const size=menu.getBoundingClientRect()
+    const left=rtl?rect.right-size.width:rect.left
+    host.style.setProperty('left',Math.max(6,Math.min(left,innerWidth-size.width-6))+'px','important')
+    host.style.setProperty('top',Math.max(4,up?rect.top-size.height-gap:rect.bottom+gap)+'px','important')
+    return {picker:token,box:ok.box}
   }else return {error:'Unsupported action.'}
   return ok
 }

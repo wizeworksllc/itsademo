@@ -8,6 +8,7 @@
 !src/brand.js
 !images/logo-full.png
 !images/logo-mark.png
+!images/logo-full-with-domain.png
 !brands/itsademo.yaml
 !platform/browser-render.mjs
 !src/redact.js
