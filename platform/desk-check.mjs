@@ -1,6 +1,7 @@
 import {chromium} from 'playwright'
 import {randomUUID} from 'node:crypto'
-import {mkdtemp,mkdir,readFile} from 'node:fs/promises'
+import {execFileSync} from 'node:child_process'
+import {mkdtemp,mkdir,readFile,writeFile} from 'node:fs/promises'
 import {starter} from '../web/public/brand-kit.mjs'
 import {blank} from '../web/public/model.mjs'
 import assert from 'node:assert/strict'
@@ -10,14 +11,22 @@ import {devices} from './devices.mjs'
 import {sha} from './jobs.mjs'
 
 const db=await fixture()
-let browser,server
+let browser,server,container
 try{
  await mkdir('platform/.local',{recursive:true})
  const folder=await mkdtemp('platform/.local/desk-')
- server=await start({database:db.config,port:0,folder})
+ const storage={}
+ if(process.argv.includes('--azurite')){
+  storage.ITSADEMO_MEDIA_BACKEND='azurite'
+  storage.ITSADEMO_MEDIA_CONTAINER='qa-'+randomUUID()
+  const {BlobServiceClient}=await import('@azure/storage-blob')
+  container=BlobServiceClient.fromConnectionString('UseDevelopmentStorage=true').getContainerClient(storage.ITSADEMO_MEDIA_CONTAINER)
+ }
+ server=await start({database:db.config,port:0,folder,storage,dockerRender:process.argv.includes('--docker-render')})
  const {origin}=server
  browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true})
- const page=await browser.newPage({viewport:{width:1440,height:900}})
+ const context=await browser.newContext({viewport:{width:1440,height:900}})
+ const page=await context.newPage()
  const errors=[]
  page.setDefaultTimeout(5000)
  page.on('pageerror',e=>errors.push(e.message))
@@ -185,18 +194,12 @@ try{
  await page.waitForSelector('.films article:has-text("Private")')
  assert.equal(page.url(),origin+'/workspace')
  await page.locator('.films article button:has-text("Play")').first().click()
- await page.waitForSelector('#project-review a[target][href]:visible')
- const videoTools=await page.getAttribute('#project-review a[target]','href')
- assert.ok(videoTools.startsWith('/workspace/tools#'))
- const [tools]=await Promise.all([page.waitForEvent('popup'),page.click('#project-review a[target]')])
- tools.setDefaultTimeout(14000)
- tools.on('pageerror',e=>{console.error(e.message);errors.push(e.message)})
- await tools.waitForURL(origin+videoTools)
+ const tools=page
  await tools.waitForSelector('#review-video:visible')
  await tools.click('#take-mask')
  await tools.waitForSelector('#masks[open]')
  await tools.click('#masks .close')
- await tools.click('#take-add')
+ await tools.click('#take-edit')
  await tools.waitForSelector('#cut-render:enabled').catch(async e=>{
   console.log((await tools.locator('#assembly').innerText()).slice(-390));throw e
  })
@@ -204,19 +207,112 @@ try{
  await tools.screenshot({path:folder+'/workspace-assembly.png'})
  console.log('Tools screenshots',folder)
  await tools.click('#assembly .close')
- await tools.click('#assemble')
+ await act('nav:Scenarios')
+ await page.fill('#query','Create a project')
+ await page.click('#detail button:has-text("Edit scenario")')
+ await page.waitForSelector('[data-scene-video]:visible')
+ await page.click('[data-scene-video]')
+ await page.waitForFunction(()=>document.querySelector('.watch .viewer')?.readyState>=2&&document.querySelector('.takes video')?.readyState>=2)
+ await page.locator('.watch .viewer').evaluate(v=>v.pause())
+ await page.screenshot({path:folder+'/videos.png'})
+ await page.click('[data-cut]')
  await tools.waitForSelector('#cut-render:enabled')
  assert.doesNotMatch(await tools.locator('#assembly').innerText(),/NaN/)
  await tools.fill('#cut-last','45')
  await tools.click('#cut-meta')
+ await tools.fill('#cut-frame','0')
+ await tools.click('#cut-meta')
+ await tools.click('#ann-tab')
+ await tools.setInputFiles('#ann-tools input[type=file]','images/logo-mark.png')
+ await tools.waitForSelector('.ann-bar')
+ await tools.fill('#ann-last','27')
+ await tools.click('#cut-meta')
+ await tools.click('[data-mark=arrow]')
+ await tools.click('#cap-tab')
+ await tools.click('#cap-add')
+ await tools.fill('#cap-text','Workspace test')
+ await tools.check('#cap-burn')
+ await tools.fill('#cap-start','0.1')
+ await tools.click('#cut-meta')
+ await tools.click('#mix-tab')
+ const wav=execFileSync('ffmpeg',['-loglevel','error','-f','lavfi','-i','sine=frequency=380:duration=1','-f','wav','pipe:1'])
+ for(const key of ['voice','music']){
+  await tools.setInputFiles('#mix-'+key+'-file',{name:'test.wav',mimeType:'audio/wav',buffer:wav})
+  await tools.waitForSelector('.mix-lane.'+key)
+ }
  await tools.waitForSelector('#cut-save:has-text("Saved in workspace")')
+ await tools.locator('.mix-lane.voice').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+ const lane=await tools.locator('.mix-lane.voice').boundingBox()
+ await tools.mouse.move(lane.x+30,lane.y+10)
+ await tools.mouse.down()
+ await tools.mouse.move(lane.x+125,lane.y+10,{steps:5})
+ await tools.mouse.up()
+ assert.ok(Number(await tools.inputValue('#mix-voice-start'))>0)
+ assert.equal(await tools.inputValue('#mix-music-start'),'0')
+ await tools.fill('#mix-voice-start','0.3')
+ await tools.click('#mix-original')
+ await tools.waitForSelector('#cut-save:has-text("Saved in workspace")')
+ await tools.setViewportSize({width:1512,height:1080})
+ await tools.evaluate(()=>document.querySelector('#assembly').scrollTop=0)
+ await tools.waitForFunction(()=>document.querySelector('.cut-screen').offsetHeight===document.querySelector('#cut-video').offsetHeight)
+ await tools.screenshot({path:folder+'/timeline.png'})
+ assert.equal(await tools.locator('#track-labels button').count(),6)
+ await tools.setViewportSize({width:390,height:844})
+ await tools.evaluate(()=>document.querySelector('#assembly').scrollTop=0)
+ await tools.screenshot({path:folder+'/phone-editor.png'})
+ assert.ok(await tools.evaluate(()=>document.querySelector('#assembly').scrollWidth<=innerWidth+1))
+ await tools.setViewportSize({width:1440,height:900})
+ await tools.click('#assembly .close')
+ await tools.click('[data-cut]')
+ await tools.waitForSelector('#cut-render:enabled')
+ assert.equal(await tools.locator('.mix-lane').count(),2)
+ assert.equal(await tools.locator('.ann-bar').count(),2)
+ assert.equal(await tools.inputValue('#mix-voice-start'),'0.3')
  await tools.click('#cut-render')
- await tools.waitForSelector('#bar:has-text("Production queue")')
- await tools.waitForFunction(()=>document.querySelector('#queue .empty'),undefined,{timeout:90000})
- assert.equal((await db.db.query("SELECT state FROM jobs WHERE assembly IS NOT NULL")).rows[0]?.state,'completed')
- await tools.close()
- await page.click('#project-review header button')
- await page.waitForURL(origin+'/workspace')
+ await tools.waitForSelector('.takes .take:has-text("Edited video")',{timeout:90000})
+ await tools.locator('.takes .take').first().click()
+ await tools.waitForSelector('.watch .viewer')
+ assert.equal(await tools.locator('.takes .take').count(),2)
+ const result=await tools.getAttribute('.watch [download]','href')
+ const output=await tools.request.get(origin+result)
+ assert.equal(output.status(),200)
+ await writeFile(folder+'/timeline.mp4',await output.body())
+ execFileSync('ffmpeg',['-loglevel','error','-ss','0.5','-i',folder+'/timeline.mp4','-frames:v','1','-vf','scale=900:-2',folder+'/export.png'])
+ if(container){
+  const names=[]
+  for await(const blob of container.listBlobsFlat())if(blob.name.includes('/edits/'))names.push(blob.name)
+  assert.equal(names.length,2,'The same audio on two tracks uses one private object')
+ }
+ const streams=JSON.parse(execFileSync('ffprobe',['-loglevel','error','-show_entries','stream=codec_type','-of','json','pipe:0'],{input:await output.body()}))
+ assert.ok(streams.streams.some(s=>s.codec_type==='audio'))
+ await tools.click('[data-cut]')
+ await tools.waitForSelector('#cut-render:enabled')
+ assert.equal(await tools.locator('.cut-row').count(),1)
+ assert.equal(await tools.locator('.mix-lane').count(),2)
+ await tools.click('#assembly .close')
+ const {rows:[exported]}=await db.db.query("SELECT state,workspace,project_id,edit_source FROM jobs WHERE assembly IS NOT NULL")
+ assert.equal(exported.state,'completed')
+ const retry=await page.context().newPage()
+ await retry.goto(origin+'/workspace#'+exported.workspace+'/'+exported.project_id+'/assemble/'+exported.edit_source)
+ await retry.waitForSelector('#cut-render:enabled')
+ assert.equal(await retry.locator('.mix-lane').count(),2)
+ assert.equal(await retry.inputValue('#mix-voice-start'),'0.3')
+ // Simulate twelve exports newer than the latest original recording.
+ await retry.route('**/v1/catalog/videos',async route=>{
+  const response=await route.fetch()
+  const json=await response.json()
+  const edited=json.items.find(j=>j.assembled)
+  json.total=13
+  json.items=Array.from({length:12},(_,i)=>({...edited,id:edited.id.slice(0,-2)+String(i).padStart(2,'0')}))
+  await route.fulfill({response,json})
+ })
+ await retry.goto('about:blank')
+ await retry.goto(origin+'/workspace#'+exported.workspace+'/'+exported.project_id+'/edit')
+ await retry.click('[data-scene-video]:visible')
+ await retry.waitForSelector('.take[aria-pressed=true]:has-text("Latest recording")')
+ assert.equal(await retry.getAttribute('.take[aria-pressed=true]','data-select'),exported.edit_source)
+ await retry.close()
+ assert.equal(new URL(page.url()).pathname,'/workspace')
  console.log('Workspace brand library, project export, mask dialog, assembly and saved clip passed.')
  // Make the test store look live without contacting it or submitting a job.
  let submitted=0
@@ -286,5 +382,6 @@ try{
 }finally{
  await browser?.close()
  await server?.close()
+ await container?.deleteIfExists()
  await db.close()
 }

@@ -3,10 +3,11 @@ import { pipeline } from 'node:stream/promises'
 import { brandOf } from '../web/public/cut-plan.mjs'
 import { requireThat,leaseMs,maxMovie } from './jobs.mjs'
 import { sendVideo } from './video.mjs'
+import { assetsOf } from './render-plan.mjs'
 
 // Exports wait in PostgreSQL. A preview or probe exists only while the
 // requesting browser is connected, and can never publish to the library.
-export function renderBroker(jobs,brands,checked) {
+export function renderBroker(jobs,brands,checked,assets) {
   const interactive=new Set(),active=new Map(),claiming=new Set()
   let closed=false
   function release(task,error,value) {
@@ -86,11 +87,21 @@ export function renderBroker(jobs,brands,checked) {
       await read(req,false)
       return reply(await claim(worker))
     }
-    const route=/^\/v1\/render\/([a-f0-9-]{36})\/(source|progress|preview|mask|details|begin|part|finish)$/.exec(path)
+    const route=/^\/v1\/render\/([a-f0-9-]{36})\/(asset|source|progress|preview|mask|details|begin|part|finish)$/.exec(path)
     requireThat(route,404)
     const [,id,action]=route,task=active.get(worker)
     requireThat(task && task.id===id && task.lease===req.headers['x-job-lease'],409,'Render expired.')
     const {kind,lease,agent}=task
+    if(action==='asset'){
+      const {digest}=await read(req,false)
+      requireThat(['preview','export'].includes(kind),404)
+      const ref=assetsOf(task.cut.plan).find(r=>r.digest===digest)
+      requireThat(ref,404)
+      const bytes=await assets.get(task.user,ref.kind,digest)
+      requireThat(active.get(worker)===task,409)
+      res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':bytes.length,'Cache-Control':'no-store'})
+      return res.end(bytes)
+    }
     if (action==='source') {
       const {take}=await read(req,false)
       const record=task.cut.selected.get(take)

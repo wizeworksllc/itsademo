@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ItsaDemo! Scenario Recorder",
-  "version": "0.5.0",
+  "version": "0.5.2",
   "minimum_chrome_version": "126",
   "description": "Build scenarios and record local walkthrough videos in the browser tab you choose.",
   "icons": {"16":"16.png","32":"32.png","48":"48.png","128":"128.png"},

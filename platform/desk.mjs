@@ -1,6 +1,7 @@
 import { $,esc,btn,ic,options,when,tag,tabs,mark,flatten,nameOf,notify,ask } from './desk-ui.mjs'
 import { blank,readEditable } from './model.mjs'
 import { scenarioEditor } from './scenario-editor.mjs'
+import { scenarioVideos } from './scenario-videos.mjs'
 import { reviewRecording } from './desk-review.mjs'
 import { recordingDevices } from './desk-devices.mjs'
 import { workspaceSetup } from './desk-setup.mjs'
@@ -117,7 +118,7 @@ function recordings(limit){
  const empty=all.length?'No matching recordings. Try a different filter.':'Your completed recordings will appear here.'
  return `<div class="films">${videos.map(j=>`<article><button class="poster" data-act="play:${j.id}" aria-label="Play ${esc(j.title||find(j.project).name)}">${thumb(j)}<time>▶ ${duration(j.seconds)}</time></button>
  <div><strong>${esc(j.title||find(j.project).name)}</strong><small>${when(j.time)}</small><small>${j.shared?'Public · Link only':'Private'}${j.assembled?' · Assembly':''}</small>
- <div class="row">${btn('play:'+j.id,'Play','play')}${preview?btn('play:'+j.id,'Review','recordings'):`<a class="button" href="${media(j,'download')}" download>${ic('download')} MP4</a>`}</div></div></article>`).join('')||'<p class="empty">'+empty+'</p>'}</div>`
+ <div class="row">${btn('play:'+j.id,'Play','play')}${preview?btn('play:'+j.id,'Review','recordings'):`<a class="button" href="${media(j,'download')}" download>${ic('download')} MP4</a>${!j.assembled&&ws.active.role==='owner'?btn('cut:'+j.id,'Edit video','film'):''}`}</div></div></article>`).join('')||'<p class="empty">'+empty+'</p>'}</div>`
 }
 function search(){return `<label class="search">${ic('search')}<input type="search" placeholder="Search ${page==='Home'?'scenarios':page.toLowerCase()}…" aria-label="Search" id="query" value="${esc(filter.query)}"></label>`}
 function filt(k,name,arr){return `<select aria-label="${name}" data-filter="${k}">${options([['',name],...new Set(arr)],filter[k])}</select>`}
@@ -233,10 +234,10 @@ function render(){
  setup?.settings()||panel('Workspace settings','<p class="empty">Settings are unavailable in this offline preview.</p>')
  results()
 }
-function tools(id=current,assembly=false){
+function tools(id=current){
  if(preview)return notify('Sign in to Workspace to use recording tools.')
  sessionStorage.setItem('space',space);sessionStorage.setItem('project',id)
- location.assign('/workspace/tools#'+encodeURIComponent(space)+'/'+encodeURIComponent(id)+(assembly?'/assemble':'/tools'))
+ location.assign('/workspace/tools#'+encodeURIComponent(space)+'/'+encodeURIComponent(id)+'/tools')
 }
 async function go(next,id,restore,extra={}){
  if(editor?.saving())return notify('Finishing your save. Try again in a moment.')
@@ -260,6 +261,7 @@ async function go(next,id,restore,extra={}){
   frame()
   const x=find(id)
   editor=scenarioEditor({data,restore,item:x,space,preview,sites:apps.flatMap(x=>x.sites),records:()=>records(x),
+   videos:preview?null:context=>scenarioVideos({...context,media,edit:ws.active.role==='owner'?editVideo:null,review:reviewTake}),
    api:(path,body)=>api(path,body,id),
    tools:()=>tools(id),setup:method=>preview?tools(id):setup.recording(id,method),recordVideo:()=>execute([id]),history:()=>go('Scenarios',id).then(()=>{if(!editor){detail='Versions';results()}}),
    save:async(draft,version,checkpoint)=>{
@@ -358,6 +360,29 @@ async function execute(ids){
  finally{await sync();await go('Queue')}
 }
 const reviewRoute=()=>/^#([a-f0-9-]{36})\/([a-f0-9-]{36})\/review\/([a-f0-9-]{36})$/.exec(location.hash)
+let videoEditor
+async function videoAction(job,mask){
+ try{
+  const token=epoch
+  const {workspaceCuts}=await import('./workspace-cuts.mjs')
+  const data=await open(job.project)
+  if(token!==epoch)return
+  videoEditor??=workspaceCuts({space,closed:()=>document.body.hidden,leave:()=>location.replace('/'),
+   afterExport:()=>{
+    $('#assembly').close()
+    notify('Export queued. The new video will appear when ready.')
+    if(!editor)sync().then(()=>go('Queue')).catch(showError)
+   }})
+  const controller=await videoEditor
+  if(mask)return controller.mask(job,...mask)
+  await controller.edit(job,data.draft)
+ }catch(error){showError(error)}
+}
+const editVideo=job=>videoAction(job)
+function reviewTake(job){
+ history.pushState({review:true},'','#'+space+'/'+job.project+'/review/'+job.id)
+ return openReview()
+}
 async function openReview(){
  const route=reviewRoute()
  const hash=location.hash
@@ -373,7 +398,7 @@ async function openReview(){
   return notify('This recording is unavailable in this workspace.')
  }
  let updated=false
- reviewRecording({job,hash,media,title:job.title||find(job.project).name,
+ reviewRecording({job,media,edit:ws.active.role==='owner'?editVideo:null,mask:ws.active.role==='owner'?(job,...args)=>videoAction(job,args):null,title:job.title||find(job.project).name,
   post:(path,body)=>api(path,body,job.project),
   changed:(_,shared)=>{job.shared=shared;updated=true},
   onClose:()=>{
@@ -426,6 +451,7 @@ async function act(action){
    }
    return
   }
+  case 'cut':return editVideo(runs.find(j=>j.id===id))
   case 'play':{
    const j=runs.find(j=>j.id===id)
    if(!j)return
@@ -448,7 +474,7 @@ async function act(action){
    const videos=recent()
    if(!videos.length)return notify('Record a scenario to start assembling a video.')
    const v=await ask('Assemble video',`<label>Scenario<select name="id">${options(items.filter(x=>videos.some(j=>j.project===x.id)).map(x=>[x.id,x.name]),videos[0].project)}</select></label>`,'Open assembly')
-   if(v)tools(v.id,true)
+   if(v)return editVideo({project:v.id})
    return
   }
  }
@@ -477,14 +503,14 @@ document.addEventListener('change',e=>{
  }
 })
 async function boot(){
- if(!preview&&/^#[a-f0-9-]{36}\/[a-f0-9-]{36}\/(?:assemble|tools)$/.test(location.hash)){
+ if(!preview&&/^#[a-f0-9-]{36}\/[a-f0-9-]{36}\/tools$/.test(location.hash)){
   location.replace('/workspace/tools'+location.hash)
   return
  }
  const proposal=!preview&&location.hash.startsWith('#prepare/')?location.hash.slice(9):null
  if(proposal!==null)history.replaceState(null,'',location.pathname)
  const route=!preview&&reviewRoute()
- const section=!preview&&/^#([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/(edit|queue|recordings))?$/.exec(location.hash)
+ const section=!preview&&/^#([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/(?:(edit|queue|recordings)|(assemble)(?:\/([a-f0-9-]{36}))?))?$/.exec(location.hash)
  if(section){space=section[1];current=section[2]}
  const inbox=!preview&&/^#devices\/([a-f0-9-]{36})$/.exec(location.hash)
  if(inbox){space=inbox[1];current=null;history.replaceState(null,'',location.pathname)}
@@ -516,7 +542,8 @@ async function boot(){
  activeId=items[0]?.id
  if(section&&space===section[1]&&current===section[2]){
   history.replaceState(null,'',location.pathname)
-  await go({edit:'Editor',queue:'Queue',recordings:'Recordings'}[section[3]||'edit'],current)
+  await go({edit:'Editor',queue:'Queue',recordings:'Recordings',assemble:'Recordings'}[section[3]||section[4]||'edit'],current)
+  if(section[4]==='assemble'&&ws.active.role==='owner')await editVideo({project:current,id:section[5]})
  }else{
   const destination=location.hash
   await go(route||destination==='#assemble'?'Recordings':inbox?'Devices':destination==='#projects'?'Scenarios':'Home')
@@ -537,7 +564,7 @@ async function boot(){
   $('#project-review')?.close()
   const route=reviewRoute()
   if(route&&route[1]===space)openReview()
-  else if(location.hash&&location.hash!=='#'+space+'/'+activeId+'/edit')location.reload()
+  else if(location.hash&&(!editor||location.hash!=='#'+space+'/'+activeId+'/edit'))location.reload()
  })
  setInterval(async()=>{
   if(working||editor||document.hidden||$('dialog[open]')||$('#query:focus')||!['Home','Queue','Recordings','Devices'].includes(page))return

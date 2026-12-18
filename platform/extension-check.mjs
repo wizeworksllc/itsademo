@@ -269,6 +269,32 @@ try{
  site.on('framenavigated',f=>visited.push(f.url()))
  await page.bringToFront()
  await edit('choose:2')
+ // Never commit a pending dropdown if the run stops or the page changes.
+ const menu=site.locator('html > [popover]:popover-open')
+ await site.selectOption('select','Red')
+ await site.evaluate(()=>{
+  window.changes=[]
+  for(const type of ['input','change'])document.querySelector('select').addEventListener(type,e=>changes.push(e.type))
+ })
+ await play('one',1)
+ await menu.waitFor()
+ assert.equal(await site.inputValue('select'),'Red')
+ await edit('ext:cancel')
+ await result('Playback stopped')
+ assert.equal(await menu.count(),0)
+ assert.equal(await site.inputValue('select'),'Red')
+ await play('one',1)
+ await menu.waitFor()
+ await site.evaluate(()=>document.querySelector('select').options[1].disabled=true)
+ await result('dropdown changed')
+ assert.equal(await menu.count(),0)
+ assert.deepEqual(await site.evaluate(()=>changes),[])
+ await site.evaluate(()=>document.querySelector('select').options[1].disabled=false)
+ await play('one',1)
+ await result('complete through step 3')
+ assert.deepEqual(await site.evaluate(()=>changes),['input','change'])
+ assert.equal(await site.inputValue('select'),'Blue')
+ assert.equal(await menu.count(),0)
  await play('from',4)
  await result('complete through step 6')
  assert.equal(await page.locator('.tabProgress progress').evaluate(p=>p.value===4&&p.max===4),true)
@@ -283,16 +309,16 @@ try{
  const reviewTab=()=>browser.pages().find(p=>p.url().startsWith('chrome-extension://'+id+'/review.html'))
  const videoDraft=JSON.parse(json)
  videoDraft.scenes[0].line='A walkthrough from this browser.'
- videoDraft.scenes[0].steps=[{action:'pause',duration:500},{action:'signIn'},steps[1],steps[3]]
+ videoDraft.scenes[0].steps=[{action:'pause',duration:500},{action:'signIn'},steps[1],steps[2],steps[3]]
  await edit('mode:Script')
  await page.fill('#json',JSON.stringify(videoDraft))
  await edit('mode:Editor')
  await edit('save')
  await page.waitForSelector('#saved:has-text("v3")')
- await play('video',4,false)
+ await play('video',5,false)
  await result('cancelled')
  assert.ok(!reviewTab())
- await play('video',4,true,pairing)
+ await play('video',5,true,pairing)
  const checkPrivate=()=>page.waitForSelector('.tabAuthor:has-text("Capture off")',{timeout:18000})
    .catch(async e=>{console.log(await page.locator('.tabAuthor').innerText(),errors);throw e})
  await checkPrivate()
@@ -374,13 +400,29 @@ try{
  // The green/blue test page has no red artwork. Check both downloadable copies.
  function checkLogo(path){
   const size=224*72*3
-  const pixels=execFileSync('ffmpeg',['-v','error','-i',path,'-vf','crop=224:72:iw-ow:ih-oh','-fps_mode','passthrough','-f','rawvideo','-pix_fmt','rgb24','-'],{maxBuffer:32*1024*1024})
+  const pixels=execFileSync('ffmpeg',['-v','error','-i',path,'-vf','crop=224:72:iw-ow:ih-oh','-fps_mode','passthrough','-enc_time_base','1:1000000','-f','rawvideo','-pix_fmt','rgb24','-'],{maxBuffer:32*1024*1024})
   assert.ok(pixels.length>=size)
   for(let n=0;n<pixels.length;n+=size){
    const corner=pixels.subarray(n,n+size)
    assert.ok(corner.some((r,i)=>i%3===0&&r>150&&r-corner[i+1]>70&&r-corner[i+2]>70),'Logo missing at frame '+n/size)
   }
  }
+ // The highlight must survive both tab capture and the hosted composition.
+ function checkDropdown(file){
+  const rgb=execFileSync('ffmpeg',['-v','error','-i',file,'-vf','fps=10,scale=480:270','-f','rawvideo','-pix_fmt','rgb24','-'],{maxBuffer:64*1024*1024})
+  let visible=0
+  const size=480*270*3
+  for(let f=0;f<rgb.length;f+=size){
+   let blue=0
+   for(let i=f;i<f+size;i+=3){
+    if(Math.abs(rgb[i]-34)<22&&Math.abs(rgb[i+1]-95)<22&&Math.abs(rgb[i+2]-201)<22)blue++
+   }
+   if(blue>=120)visible++
+  }
+  assert.ok(visible>=3,'Expected the dropdown highlight in the downloaded video, got '+visible+' samples.')
+ }
+ checkDropdown(moviePath)
+ checkDropdown(renderedPath)
  checkLogo(moviePath)
  checkLogo(renderedPath)
  console.log('Rendered private MP4',renderedPath)
@@ -395,12 +437,12 @@ try{
   if(legacy)assert.ok(await moments.isHidden())
   else{
    assert.equal(await moments.locator('button.scene-jump').count(),1)
-   assert.equal(await moments.locator('button.step-jump').count(),3)
+   assert.equal(await moments.locator('button.step-jump').count(),4)
    const reportFile=player.waitForEvent('download')
    await player.click('#take-report')
    const {tabTiming}=JSON.parse(await readFile(await (await reportFile).path(),'utf8'))
    const times=tabTiming[0].steps
-   assert.deepEqual(times.map(s=>s.action),['pause',steps[1].action,steps[3].action])
+   assert.deepEqual(times.map(s=>s.action),['pause',steps[1].action,'select',steps[3].action])
    assert.ok(times.every((s,i)=>Object.keys(s).length===2&&(!i||s.at>=times[i-1].at)))
    await moments.locator('button.step-jump').last().click()
    await player.waitForFunction(ms=>{
@@ -419,6 +461,11 @@ try{
  }
  await player.goto(reviewUrl)
  await verifyPlayer()
+ await player.click('#take-edit')
+ await player.waitForSelector('#cut-render:enabled',{timeout:30000})
+ await player.waitForSelector('#cut-save:has-text("Saved in workspace")')
+ await player.click('#assembly .close')
+ console.log('Extension recording opens as a verified editable source in Workspace.')
  await player.goto(origin+'/workspace')
  await player.click('nav [data-act="nav:Recordings"]')
  await player.waitForSelector('#bar:has-text("Recordings")')
@@ -452,7 +499,7 @@ try{
  console.log('Extension render plays and seeks from its review link and the Recordings list.')
  await review.close()
  await page.bringToFront()
- await play('video',4)
+ await play('video',5)
  await checkPrivate()
  await press('Stop and discard video')
  await result('Video discarded')
@@ -546,7 +593,7 @@ try{
  await submit()
  await page.waitForSelector('.tabAuthor:has-text("approve the recording")')
  await press('Link for playback or video')
- await play('video',3)
+ await play('video',4)
  await checkPrivate()
  assert.equal(await capturing(),false)
  assert.ok(!reviewTab())

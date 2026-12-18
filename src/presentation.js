@@ -31,8 +31,9 @@ function caption(ctx, value, w, h, unit, embedded, { font, ink }) {
   const line = value.trim().replace(/\s+/g, ' ');
   ctx.font = 34 * unit + 'px ' + font + '600';
   let lines = [line];
-  // Leave the lower corners clear of long captions.
-  if (ctx.measureText(line).width >= w * .73) {
+  // Reserve space for the full logo, its margin and the caption background.
+  const maxLine = w * .71;
+  if (ctx.measureText(line).width >= maxLine) {
     const spaces = [...line.matchAll(/ /g)].map(m => m.index);
     const dist = x => Math.abs(line.length / 2 - x);
     const at = spaces.sort((a, b) => dist(a) - dist(b))[0] ?? Math.floor(line.length / 2);
@@ -42,7 +43,7 @@ function caption(ctx, value, w, h, unit, embedded, { font, ink }) {
   const center = embedded ? h * .953 : h - (lines.length === 1 ? 78 : 95) * unit;
   if (!embedded) {
     ctx.font = size + 'px ' + font + '600';
-    const width = Math.min(w * .73, Math.max(...lines.map(l => ctx.measureText(l).width))) + 48 * unit;
+    const width = Math.min(maxLine, Math.max(...lines.map(l => ctx.measureText(l).width))) + 48 * unit;
     const height = (lines.length === 1 ? 68 : 100) * unit;
     ctx.fillStyle = '#141519e6';
     ctx.beginPath();
@@ -50,7 +51,7 @@ function caption(ctx, value, w, h, unit, embedded, { font, ink }) {
     ctx.fill();
   }
   lines.forEach((l, i) => text(ctx, font, l, w / 2, center + (i - (lines.length - 1) / 2) * 36 * unit,
-    size, w * .73, embedded ? ink : '#fff', 'center'));
+    size, maxLine, embedded ? ink : '#fff', 'center'));
 }
 
 // Fit the visible artwork, accounting for export padding on a transparent

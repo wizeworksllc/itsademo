@@ -6,9 +6,11 @@ import { loadKit,useWorkspaceBrands } from './brand-kit.mjs'
 
 // This surface only handles authoring. A worker receives the validated
 // scenario definition, never the inspector, preview DOM or overlays.
-export function scenarioEditor({data,restore,item,space,sites,preview,records,tools,setup,recordVideo,history,save,api}){
+export function scenarioEditor({data,restore,item,space,sites,preview,records,tools,setup,recordVideo,history,save,api,videos}){
  const root=$('#main'),controller=new AbortController(),sa=controller.signal
  const on=(node,event,handler)=>node.addEventListener(event,handler,{signal:sa})
+ const library=videos?.({root,signal:sa,api})
+ let startScene
  const clone=structuredClone
  let d=clone(restore||data.draft),version=data.version,saved=JSON.stringify(data.draft)
  let selected=preview&&item.name==='LinkedIn app review'?4:0,mode='Editor',code=null
@@ -148,6 +150,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   <hr>${field('scene','Scene name',scene.name,90)}
   <label>Scene narration<textarea data-field="line" maxlength="180" rows="3">${esc(scene.line)}</textarea></label>
   <small>Applies to every step in this scene.</small>
+  ${library?`<button hidden data-ed="moment" data-scene-video="${lookup().i}" data-name="${esc(scene.name)}" data-count="${d.scenes.length}"></button>`:''}
   <div class="row">${control('scene','Add scene','plus')}${d.scenes.length>1?control('earlier','','up','','Move scene up')+control('later','','down','','Move scene down')+control('deleteScene','','delete','','Delete scene'):''}</div>
   <details><summary>Scenario settings</summary>${field('name','Scenario name',d.name,90)}${field('url','Starting URL',d.url,2048)}
   ${effects.map(k=>`<label class="check"><input type="checkbox" data-field="${k}" ${d[k]?'checked':''}>${k[0].toUpperCase()+k.slice(1)}</label>`).join('')}
@@ -204,9 +207,10 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   <div class="selectors">
   ${sel('app','Application',names.includes(app)?names:[app,...names],app)}
   ${sel('env','Environment',site?sites.filter(x=>x.name===app).map(x=>[x.origin,x.environment+' · '+(URL.parse(x.origin)?.host||x.origin)]):[['','Unassigned']],site?.origin)}
-  <div class="tabs">${tab('Editor','list')}${tab('Script','code')}${tab('Runs','clock')}</div></div>
+  <div class="tabs">${tab('Editor','list')}${tab('Script','code')}${tab('Runs','clock')}${library?`<button data-ed="mode:Videos" class="${mode==='Videos'?'on':''}">${ic('recordings')} Videos <em>${library.count}</em></button>`:''}</div></div>
   ${mode==='Script'?`<section class="panel script"><div class="cap"><h3>Scenario JSON</h3>${control('apply','Apply script','check','primary')}</div>
   <textarea id="json" aria-label="Scenario JSON" spellcheck="false"></textarea><p role="alert" class="error"></p></section>`:
+  mode==='Videos'?'<div class="scenarioVideos"></div>':
   mode==='Runs'?`<section class="panel"><div class="cap"><h3>Execution history</h3>${control('versions','Versions','clock')}</div>${records()}</section>`:
   `<div data-surface="${kind}" class="panes ${left?'':'noLeft'} ${right?'':'noRight'}">
   <section class="panel left"><div class="cap"><h3>Steps (${all.length})</h3>${control('add','Add step','plus','accent')}${control('left','','panel','plain','Collapse steps')}</div>
@@ -216,6 +220,8 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   <div role="separator" tabindex="0" aria-label="Resize ${editing?'run options':'inspector'}" aria-orientation="vertical" data-resize="right"></div>
   <section class="panel right">${editing?`<div class="cap"><h3>${ic('play')} Build and test</h3>${control('right','','panel','plain','Collapse run options')}</div>${methods()}`:inspector()}</section></div>`}
   <div class="bottomBar"><span></span><div class="row">${control('setup','Recording options','settings','plain')}${control('advanced','Brand and export','northeast','plain')}</div></div>`
+  library?.mount(root.querySelector('.scenarioVideos'),startScene)
+  startScene=null
   if(mode==='Script'){
    const {brand,...fields}=d
    $('#json').value=code??JSON.stringify(fields,null,2)
@@ -623,7 +629,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   const scenes=[]
   for(let i=0;i<steps.length;i+=100)scenes.push({name:'Playback',steps:steps.slice(i,i+100)})
   readTabDraft({name:d.name,url:d.url,scenes})
-  if(mode==='Script'||mode==='Runs'){mode='Editor';paint()}
+  if(mode!=='Editor'){mode='Editor';paint()}
   const cloud=video&&!dirty()?{workspace:space,project:item.id,workspaceName:data.workspace,name:d.name,
     version,embedded:d.embedded,zoom:d.zoom,highlights:d.highlights,captions:d.captions,
     hasLines:d.scenes.some(s=>s.line?.trim())}:undefined
@@ -694,6 +700,11 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
     await tabs.action(t,index)
     if(['insert','start','discard','disconnect','stop'].includes(t)&&!sa.aborted)paint()
     return
+   case 'moment':{
+    const el=root.querySelector('[data-scene-video]')
+    startScene={id:el.dataset.source,at:Number(el.dataset.at)}
+    mode='Videos';paint();return
+   }
    case 'mode':apply();if(mode!==t)capturing=false;mode=t;pick=false;paint();return
    case 'cancelReview':clearReview();browser.canvas.focus({preventScroll:true});return
    case 'choose':selected=Number(t);pick=false;paint();return
@@ -869,6 +880,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   const v=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value
   const wasSample=usable()
   change(()=>{obj[k==='scene'?'name':k]=v},false)
+  if(k==='scene'&&root.querySelector('[data-scene-video]'))root.querySelector('[data-scene-video]').hidden=true
   if(k==='name')$('.editTop h2').textContent=v
   if(k==='url'&&(browser||wasSample!==usable())){
    if(browser)void disconnect()

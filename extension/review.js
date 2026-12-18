@@ -22,7 +22,7 @@ function createOutput(width,height,marked){
   canvas.height=height
   const ctx=canvas.getContext('2d',{alpha:false})
   const scale=Math.min(width/1920,height/1080)
-  const w=2*Math.max(1,Math.round(100*scale)),h=2*Math.max(1,Math.round(24*scale))
+  const w=2*Math.max(1,Math.round(badge.naturalWidth*scale/2)),h=2*Math.max(1,Math.round(badge.naturalHeight*scale/2))
   const margin=2*Math.round(12*scale)
   const output=canvas.captureStream(0)
   const sink=output.getVideoTracks()[0]

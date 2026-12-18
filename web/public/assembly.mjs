@@ -756,6 +756,23 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
   }
   $('cancel-import').onclick=cancelImport
   $('importing').oncancel=cancelImport
+  if(recorder.importImage){
+    const tools=document.getElementById('ann-tools')
+    const file=document.createElement('input')
+    file.type='file'
+    file.accept='image/png,image/jpeg,image/webp'
+    file.hidden=true
+    const button=document.createElement('button')
+    button.id='ann-image'
+    button.innerHTML=icon('frame')+'Image'
+    button.onclick=()=>file.click()
+    file.onchange=()=>{addFile(file.files[0],'image');file.value=''}
+    tools.append(button,file)
+    document.getElementById('ann-tab').lastChild.textContent='Overlays'
+    const notice=document.createElement('small')
+    notice.textContent='Added media is uploaded to this workspace. Use WAV, MP3 or M4A up to 2 min 54 s per track.'
+    document.getElementById('mix-tracks').before(notice)
+  }
   $('file').onchange=()=>{
     addFile($('file').files[0])
     $('file').value=''
@@ -767,13 +784,20 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     sequence.returnToSource()
     if (preview) showStyle(clips.length>=maxClips)
     error()
-    $('import-heading').textContent='Importing '+(track?trackLabel[track].toLowerCase():'MP4')
-    $('import-status').textContent=track?'Preparing and checking the audio on this computer. Keep this window open.':
+    $('import-heading').textContent='Importing '+(track==='image'?'image':track?trackLabel[track].toLowerCase():'MP4')
+    $('import-status').textContent=recorder.workspace?'Preparing and uploading media to your workspace. Keep this window open.':track?'Preparing and checking the audio on this computer. Keep this window open.':
       'Preparing and checking a 30 fps editing copy on this computer. Keep this window open.'
     $('cancel-import').textContent='Cancel import'
     $('importing').querySelector('progress').hidden=false
     $('importing').showModal()
     try {
+      if(track==='image'){
+        const asset=await recorder.importImage(file,job.signal)
+        if(job!==importing)return
+        annotations.image(asset)
+        cancelImport()
+        return
+      }
       if (track) {
         const asset=await importAudio(file,job.signal)
         if (job!==importing) return
@@ -793,7 +817,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     } catch (e) {
       if (job!==importing) return
       importing=null
-      $('import-heading').textContent=(track?'Audio':'MP4')+' import failed'
+      $('import-heading').textContent=(track==='image'?'Image':track?'Audio':'MP4')+' import failed'
       $('import-status').textContent=e.message
       $('importing').querySelector('progress').hidden=true
       $('cancel-import').textContent='Close'

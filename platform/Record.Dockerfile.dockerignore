@@ -4,6 +4,7 @@
 !brands/itsademo.yaml
 !images/logo-full.png
 !images/logo-mark.png
+!images/logo-full-with-domain.png
 !src/brand.js
 !src/camera.js
 !src/cursor.js

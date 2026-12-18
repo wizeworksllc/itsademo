@@ -131,7 +131,39 @@ export function drawLanes(container,mix,frames,pixel,layout) {
     lane.style.width=width+'px'
     lane.title=trackLabel[key]+' · '+seconds(t.start)+' s · '+t.volume+'%'
     lane.setAttribute('aria-label','Edit '+lane.title)
-    lane.onclick=()=>{
+    let gesture,moved=false
+    lane.onpointerdown=e=>{
+      if(!e.isPrimary||e.button!==0)return
+      lane.setPointerCapture(e.pointerId)
+      gesture={id:e.pointerId,x:e.clientX}
+      moved=false
+    }
+    lane.onpointermove=e=>{
+      if(gesture?.id!==e.pointerId)return
+      const delta=e.clientX-gesture.x
+      if(!moved&&Math.abs(delta)<4)return
+      moved=true
+      const x=left+delta
+      const p=layout[Math.max(0,layout.findLastIndex(p=>p.left<=x))]
+      const start=Math.min(frames-1,Math.max(0,Math.round(p.start+(x-p.left)/p.scale)))
+      gesture.start=start
+      lane.style.marginLeft=pixel(start)+'px'
+      lane.style.width=pixel(Math.min(frames,start+samples/samplesPerFrame))-pixel(start)+'px'
+    }
+    lane.onpointerup=lane.onpointercancel=lane.onlostpointercapture=e=>{
+      if(gesture?.id!==e.pointerId)return
+      const {start}=gesture
+      gesture=null
+      lane.style.marginLeft=left+'px'
+      lane.style.width=width+'px'
+      if(moved&&e.type==='pointerup'){
+        const field=$(key+'-start')
+        field.value=seconds(start)
+        field.onchange()
+      }
+    }
+    lane.onclick=e=>{
+      if(moved&&e.detail)return
       $('tab').click()
       $(key+'-volume').focus({preventScroll:true})
       if (matchMedia('(max-width:1000px)').matches) $('tab').scrollIntoView({block:'center'})

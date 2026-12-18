@@ -47,6 +47,7 @@ test('exports and completed cloud takes email their author once',async t=>{
   await job('ready','completed',{media:'m1',seconds:134})
   await job('full','failed',{full:true})
   await job('stopped','interrupted')
+  await db.query("UPDATE jobs SET edit_source='take' WHERE id='stopped'")
   await job('cancelled','cancelled')
   await job('take','completed',{assembly:null,media:'m2',seconds:20})
   const live='a'.repeat(64),tab='B'+'A'.repeat(86)+'='
@@ -90,7 +91,7 @@ test('exports and completed cloud takes email their author once',async t=>{
   assert.equal(by.full.data.reason,'storage')
   assert.equal(by.full.data.retry,origin+'/workspace#w/p/recordings')
   assert.equal(by.stopped.data.reason,'interrupted')
-  assert.equal(by.stopped.data.retry,origin+'/workspace/tools#w/p/assemble')
+  assert.equal(by.stopped.data.retry,origin+'/workspace#w/p/assemble/take')
 
   assert.equal(by.take.kind,'recording')
   assert.equal(by.take.data.image,null,'A failed picture still sends the email')

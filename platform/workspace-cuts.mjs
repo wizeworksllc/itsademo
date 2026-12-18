@@ -1,11 +1,8 @@
 import { setupAssembly } from './assembly.mjs'
 import { setupMasks } from './masks.mjs'
-import { connectMedia } from './record.mjs'
-import { checkReport } from './evidence.mjs'
-import { maxClips } from './cut-plan.mjs'
-import { setMoments,downloadReport } from './review-markers.mjs'
+import { connectMedia,importImage,loadImages } from './record.mjs'
 import { icon } from './ui.mjs'
-import { watchAccess } from './watch-access.mjs'
+import { useWorkspaceBrands } from './brand-kit.mjs'
 
 const $=id=>document.getElementById(id)
 const label=record=>(record.take?'Recording':'Assembly')+' · '+new Date(record.updated).toLocaleString(undefined,
@@ -78,28 +75,53 @@ function privateCopy(post) {
 }
 
 
-export async function workspaceCuts({space,project,flush,leave,route,jobId,projectDraft,closed,afterExport}) {
-  const css=document.createElement('link')
-  css.rel='stylesheet'
-  css.href='/workspace-cuts.css'
-  document.head.append(css)
-  const assemble=$('assemble'),review=document.querySelector('.review-link'),status=$('cut-save')
+export function workspaceCuts({space,leave,closed,afterExport}) {
+  let cutId='',draft,project
+  const status=$('cut-save')
   const items=new Map(),entry={}
   const media=(id,action='movie')=>'/v1/media/'+encodeURIComponent(space)+'/'+encodeURIComponent(project)+'/'+encodeURIComponent(id)+'/'+encodeURIComponent(action)
   async function post(path,data={},signal,binary=false) {
-    const res=await fetch('/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Itsademo':'preview',
-      'X-Workspace':space,'X-Project':project},body:JSON.stringify(data),signal:signal??AbortSignal.timeout(120000)})
+    const upload=data instanceof ArrayBuffer
+    const res=await fetch('/v1/'+path,{method:'POST',headers:{'Content-Type':upload?'application/octet-stream':'application/json','X-Itsademo':'preview',
+      'X-Workspace':space,'X-Project':project},body:upload?data:JSON.stringify(data),signal:signal??AbortSignal.timeout(120000)})
     if (res.status===401) leave()
     if (!res.ok) throw Error((await res.json()).error || 'Could not open the recording.')
     return binary?res.blob():res.json()
   }
   connectMedia(post,items,media)
+  {
+    const scroll=$('seq-scroll'),group=document.createElement('div')
+    group.className='track-group'
+    scroll.before(group)
+    group.innerHTML='<div id="track-labels" aria-label="Timeline tracks"></div>'
+    group.append(scroll)
+    const add=document.createElement('div')
+    add.className='track-actions'
+    add.innerHTML='<strong>Timeline</strong>'
+    const help=document.createElement('small')
+    help.textContent='Images and audio you add are uploaded to this workspace.'
+    help.id='track-upload'
+    for(const [name,tab,tool] of [['Image','ann-tab','ann-image'],['Overlay','ann-tab'],['Caption','cap-tab','cap-add'],['Voiceover','mix-tab','mix-voice-add'],['Music','mix-tab','mix-music-add']]){
+      const button=document.createElement('button')
+      button.innerHTML=icon('plus')+name
+      if(tool&&tool!=='cap-add')button.setAttribute('aria-describedby','track-upload')
+      button.onclick=()=>{
+        $(tab).click()
+        if(tool)$(tool).click()
+        if(matchMedia('(max-width:900px)').matches)$(tab).scrollIntoView({block:'center'})
+      }
+      add.append(button)
+    }
+    group.before(add)
+    group.after(help)
+  }
   const masks=privateCopy(post)
   let version,records,desired,stored,pending,timer,busy=false
   const dirty=()=>desired!==stored
   const snapshot=()=>JSON.stringify({clips:entry.assembly,mix:entry.mix,captions:entry.subtitles,follow:entry.follow})
   async function load() {
-    const data=await post('assembly/library')
+    const data=await post('assembly/library',{cutId})
+    await loadImages(data.plan.clips)
     records=[...data.sources,...data.exports].sort((a,b)=>b.updated-a.updated)
     items.clear()
     for (const record of data.sources) {
@@ -131,7 +153,7 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
         while (!closed() && dirty()) {
           const text=desired
           status.textContent='Saving…'
-          const result=await post('assembly/save',{version,plan:JSON.parse(text)})
+          const result=await post('assembly/save',{version,cutId,plan:JSON.parse(text)})
           version=result.version
           stored=text
         }
@@ -160,14 +182,14 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
   window.addEventListener('beforeunload',event=>{
     if (!closed() && dirty()) {event.preventDefault();event.returnValue=true}
   })
-  const recorder={workspace:true,running:()=>busy,async assemble() {
+  const recorder={workspace:true,importImage,running:()=>busy,async assemble() {
     if (busy) throw Error('A video is already being created.')
     busy=true
     $('assembly').inert=true
     try {
-      if (!await sync() || !await flush()) throw Error('Save your edits before creating a video.')
+      if (!await sync()) throw Error('Save your edits before creating a video.')
       status.textContent='Starting export…'
-      try {await post('assembly/create',{version,request:crypto.randomUUID()})}
+      try {await post('assembly/create',{version,cutId,request:crypto.randomUUID()})}
       catch (error) {status.textContent='Saved in workspace';throw error}
       afterExport()
     } finally {
@@ -175,98 +197,37 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
       $('assembly').inert=false
     }
   }}
-  const tools=setupAssembly({entry:()=>entry,projectDraft,save,recorder,listTakes:()=>[...items.values()]})
-  const panel=document.createElement('dialog')
-  panel.id='project-review'
-  panel.setAttribute('aria-labelledby','review-title')
-  panel.innerHTML=`<div class="review-top"><h2 id="review-title">Review video</h2>
-    <select id="review-pick" aria-label="Project videos"></select>
-    <button class="close" aria-label="Close review">${icon('close')}</button></div>
-    <p id="review-state" role="status"></p>
-    <div class="review-body" hidden><video id="review-video" controls playsinline aria-label="Workspace video"></video>
-      <div class="moments"></div></div>
-    <section id="sharing" hidden aria-label="Recording visibility"></section>
-    <footer hidden><span id="review-details"></span>
-      <button class="btn secondary" id="take-report">Report</button>
-      <a class="btn secondary" id="take-download" download>Save original</a>
-      <button class="btn secondary" id="take-mask">Privacy masks</button>
-      <button class="btn primary" id="take-add">Add to assembly</button></footer>`
-  document.body.append(panel)
-  const pick=$('review-pick'),video=$('review-video'),message=$('review-state')
-  const access=watchAccess($('sharing'),post,(id,shared)=>{
-    const record=records.find(item=>item.id===id)
-    record.shared=shared
-    pick.selectedOptions[0].textContent=label(record)
+  const tools=setupAssembly({entry:()=>entry,projectDraft:()=>structuredClone(draft),save,recorder,listTakes:()=>[...items.values()]})
+  const dialog=$('assembly'),back=dialog.querySelector('.close')
+  back.lastChild.textContent=' Back'
+  $('cut-render').firstChild.textContent='Export video '
+  $('cut-record').textContent='Back to Workspace'
+  $('cut-record').onclick=()=>back.click()
+  dialog.addEventListener('cancel',e=>{
+    e.preventDefault()
+    back.click()
   })
-  let ticket=0
-  const projectHash='#'+space+'/'+project
-  function notice(text) {
-    message.textContent=text
-    message.hidden=!text
-    panel.querySelector('.review-body').hidden=panel.querySelector('footer').hidden=!!text
+  back.onclick=async()=>{if(!busy&&await sync())dialog.close()}
+  return {
+    mask(job,report,video){
+      if(busy||dirty()||pending)throw Error('Finish saving the video before masking.')
+      project=job.project
+      return masks(job,report,video)
+    },
+    async edit(job,scenario){
+      if(busy||dialog.open||dirty()||pending)throw Error('Finish saving the current video first.')
+      busy=true
+      try{
+        project=job.project
+        useWorkspaceBrands(id=>post('brands/open',{id}))
+        cutId=job.assembled?job.editSource:job.id||''
+        draft=scenario
+        await load()
+        const source=records.find(r=>r.id===cutId)
+        if(cutId&&!source?.take)throw Error('This recording is no longer available.')
+        $('assembly-heading').textContent='Edit video · '+draft.name
+        tools.open(null,entry.assembly.length?null:source?.take)
+      }finally{busy=false}
+    }
   }
-  function release() {
-    access.close()
-    ticket++
-    video.pause()
-    video.removeAttribute('src')
-    video.load()
-    video.ontimeupdate=null
-  }
-  async function show(record) {
-    release()
-    const current=ticket
-    if (!record) return notice(records.length?'This recording is unavailable. Choose another video.':'Save a recording in this workspace to review it here.')
-    history.replaceState(null,'',projectHash+'/review/'+record.id)
-    notice('Checking recording…')
-    try {
-      const report=checkReport(await post('jobs/'+record.id+'/report'))
-      if (current!==ticket) return
-      if (report.output.sha256!==record.checksum) throw Error('The video and report do not match.')
-      setMoments(panel.querySelector('.moments'),video,report)
-      video.onerror=()=>{if (current===ticket) notice('Playback unavailable. Reopen the recording to retry.')}
-      video.src=media(record.id)
-      access.show(record.id)
-      $('take-mask').onclick=()=>masks(record,report,video)
-      $('take-download').href=media(record.id,'download')
-      $('take-report').onclick=()=>downloadReport(report,record.id)
-      $('review-details').textContent=record.take?'Revision '+record.revision.slice(0,12):report.frames+' frames · 30 fps'
-      $('take-add').hidden=!record.take
-      $('take-add').disabled=entry.assembly.length>=maxClips
-      $('take-add').onclick=()=>{panel.close();tools.open(null,record.take)}
-      notice('')
-    } catch (error) {if (current===ticket) notice(error.message)}
-  }
-  panel.querySelector('.close').onclick=()=>panel.close()
-  panel.onclose=()=>{
-    release()
-    history.replaceState(null,'',projectHash+'/tools')
-  }
-  pick.onchange=()=>show(records.find(r=>r.id===pick.value))
-  async function open(mode,id) {
-    if (busy || !await flush() || (dirty() && !await sync())) return
-    busy=true
-    try {
-      await load()
-      if (mode==='assemble') {
-        await tools.open()
-        if($('assembly').open)history.replaceState(null,'',projectHash+'/assemble')
-        return
-      }
-      pick.replaceChildren(...records.map(r=>new Option(label(r),r.id)))
-      pick.hidden=!records.length
-      if (id) pick.value=id
-      panel.showModal()
-      await show(records.find(r=>r.id===pick.value))
-    } catch (error) {$('status').textContent=error.message}
-    finally {busy=false}
-  }
-  $('assembly').addEventListener('close',()=>history.replaceState(null,'',projectHash+'/tools'))
-  $('assembly').addEventListener('cancel',event=>{if (dirty() || busy) event.preventDefault()})
-  $('assembly').querySelector('.close').onclick=async()=>{if (!busy && await sync()) $('assembly').close()}
-  $('cut-record').textContent='Go to workspace'
-  assemble.hidden=review.hidden=false
-  assemble.onclick=()=>open('assemble')
-  review.onclick=event=>{event.preventDefault();open('review')}
-  if (route) await open(route,jobId)
 }

@@ -6,7 +6,7 @@ import { describeOutput,hashFile,version } from '../src/evidence.js'
 import { watermarkOverlay } from '../src/watermark.js'
 import { cuts,totalFrames,lengthOf,brandOf,joinFrames,movingFrames } from './public/cut-plan.mjs'
 import { paintCard } from './public/title-card.mjs'
-import { paintMark } from './public/annotation-plan.mjs'
+import { paintMark,overlayImages } from './public/annotation-plan.mjs'
 import { crop } from './public/camera-plan.mjs'
 import { createRequire } from 'node:module'
 import { maskSource,probe } from './local-masks.mjs'
@@ -45,7 +45,7 @@ async function cardRenderer(kit,width,height) {
 
 // Flatten artwork into transparent stills. User text never enters FFmpeg's filter syntax.
 async function annotationRenderer(width,height,firstIndex) {
-  const {createCanvas,GlobalFonts}=await import('@napi-rs/canvas')
+  const {createCanvas,GlobalFonts,loadImage}=await import('@napi-rs/canvas')
   const require=createRequire(import.meta.url)
   GlobalFonts.registerFromPath(require.resolve('@fontsource/inter/files/inter-latin-700-normal.woff2'),'AnnotationInter')
   const inputs=[]
@@ -56,6 +56,8 @@ async function annotationRenderer(width,height,firstIndex) {
     const scale=Math.min(wOut/source.width,hOut/source.height)
     const w=source.width*scale,h=source.height*scale
     for (const m of clip.annotations) {
+      if(m.type==='image'&&!overlayImages.has(m.asset))
+        overlayImages.set(m.asset,await loadImage(await readFile(m.asset+'.png')))
       ctx.clearRect(0,0,wOut,hOut)
       ctx.save()
       ctx.translate((wOut-w)/2,(hOut-h)/2)

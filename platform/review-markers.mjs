@@ -3,7 +3,7 @@ import { lengthOf } from './cut-plan.mjs'
 
 const clock=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0')
 
-function markers(report) {
+export function markers(report) {
   if (report.kind==='assembly') {
     let frame=0
     return report.clips.map(c=>{
