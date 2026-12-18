@@ -368,7 +368,12 @@ chrome.runtime.onMessage.addListener((m,s,respond)=>{
         link=(await session.get('link')).link
       }
       if(!link||link.id!==m.id||link.state!=='ready')return
-      return chrome.tabs.sendMessage(link.studio,m,{documentId:link.document})
+      const result=await chrome.tabs.sendMessage(link.studio,m,{documentId:link.document})
+      if(m.action==='return'&&result?.ok){
+        const tab=await chrome.tabs.update(link.studio,{active:true})
+        await chrome.windows.update(tab.windowId,{focused:true})
+      }
+      return result
     }).then(respond,()=>respond(null))
     return true
   }
@@ -382,7 +387,13 @@ chrome.tabs.onUpdated.addListener((id,change,tab)=>{
   if(!change.status&&!change.url)return
   handle(async l=>{
     if(!l)return
-    if(l.studio===id&&change.status==='loading')return end(l,'Workspace reloaded.')
+    if(l.studio===id&&change.status){
+      // Back from a review link can report loading without replacing the
+      // Workspace document. Only keep an idle link if its exact bridge replies.
+      if(l.state==='ready'&&await send(l,'linked').catch(()=>false))return
+      if(change.status==='loading'||l.state==='ready')return end(l,'Workspace reloaded.')
+      return
+    }
     if(l.tab!==id)return
     if(playing?.id===l.id&&playing.private)return
     if(change.url&&target(change.url)!==l.origin)return end(l,'You left the selected website.')

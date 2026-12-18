@@ -97,6 +97,14 @@ nav button.on,.tabs button.on,.switch button.on{color:#cc1622;background:var(--t
 .cover .mark{width:46px;height:46px}
 .queueRow,.history{min-height:61px;padding:12px 18px;gap:13px;border-bottom:1px solid #e7e9ee}
 .queueRow>:nth-child(2),.history>:nth-child(2){flex:1;overflow-wrap:anywhere;min-width:0}
+.activityRow{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px 16px;border-top:1px solid var(--line)}
+.activityRow>div:first-child{flex:1 1 210px;min-width:0}
+.activityRow small{margin-top:4px}
+.activityRow .row{gap:6px}
+.activityRow :is(button,.button){font-size:13px;padding-inline:10px}
+#info .activityRow{padding:12px 0}
+#info .activityRow .row{width:100%}
+.runList{overflow:auto}
 progress{width:17%;height:7px;appearance:none}
 progress::-webkit-progress-bar{background:var(--line);border-radius:12px;overflow:hidden}
 progress::-webkit-progress-value{background:#45a848;border-radius:12px}
@@ -133,6 +141,7 @@ td button:not(.plain),.films button:not(.poster),.films a{min-height:29px;font-s
 .films article{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(148px,1fr);gap:12px}
 .films .poster{aspect-ratio:1.5;min-height:130px}
 .films article>div{display:flex;flex-direction:column;gap:5px;padding:2px 0;align-items:start}
+.films .row :is(button,a){white-space:normal}
 .films .row{gap:6px;margin-top:auto}
 .films small{font-size:12px}
 .films .icon{width:13px;height:13px}
@@ -176,7 +185,29 @@ dd{margin:0;overflow-wrap:anywhere}
 .history .pill:last-child{margin-left:auto;flex:none}
 footer{margin-top:auto;padding-top:10px}
 footer button{flex:1;min-height:40px;font-size:15px}
-#main.editor{height:calc(100dvh - 62px);padding:15px 14px 6px;gap:12px;grid-template-rows:auto auto minmax(0,1fr) auto}
+#main.editor{height:calc(100dvh - 62px - var(--take-height,0px));padding:15px 14px 6px;gap:12px;grid-template-rows:auto auto minmax(0,1fr) auto}
+#take-status:not([hidden]){display:flex;gap:14px;align-items:center;border-bottom:1px solid var(--line);padding:10px 20px;background:var(--fog)}
+#take-status video{width:88px;aspect-ratio:16/9;object-fit:contain;background:var(--ink);border-radius:5px}
+#take-status>.icon{width:22px;height:22px;color:var(--muted)}
+#take-status .takeInfo{flex:1;min-width:0}
+#take-status strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#take-status .plain{font-size:21px;width:32px;color:var(--muted)}
+#prompt:has(.recordChoices) form{gap:14px}
+#prompt .deviceInstall{padding:0}
+#prompt .deviceInstall p{font-size:14px;line-height:1.5}
+.recordChoices{display:grid;gap:8px}
+.recordChoices label{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:7px;padding:12px;cursor:pointer}
+.recordChoices label:hover{background:var(--fog)}
+.recordChoices label:has(:checked){border-color:var(--red);background:var(--tint)}
+.recordChoices label:has(:checked) svg{color:var(--red)}
+.recordChoices input[type=radio]{width:16px;height:16px;min-height:0;flex:none;margin:0;accent-color:var(--red)}
+.recordChoices small{margin-top:3px}
+@media(max-width:1050px){
+ #take-status:not([hidden]){flex-wrap:wrap;gap:9px;padding:10px 14px}
+ #take-status video{width:60px}
+ #take-status .row:not(:empty){order:1;width:100%;gap:6px}
+ #take-status .row>*{flex:1;padding-inline:6px;min-height:40px}
+}
 .editTop{gap:18px;flex-wrap:wrap}
 .editTop>div:first-child{margin-right:auto;min-width:0}
 .editTop small{font-size:15px}
@@ -225,6 +256,7 @@ footer button{flex:1;min-height:40px;font-size:15px}
 .runBar svg{width:14px;height:14px}
 #logArea div,#logArea p{display:flex;gap:11px;align-items:center;font-size:12px;min-height:32px;padding:6px 13px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #logArea div svg{stroke:#167431}
+#logArea time{flex:none;font-variant-numeric:tabular-nums}
 #logArea div svg:has(path[d^="M5 5"]){stroke:var(--red)}
 .config{padding:15px;display:flex;flex-direction:column;gap:16px}
 .config input:not([type=checkbox]),.config textarea{width:100%}
@@ -495,6 +527,18 @@ dialog p{overflow-wrap:anywhere}
  .cap .search{min-width:100%}
  .cap select{width:100%}
  .queueRow{padding:11px;gap:8px}
+ .queueRow,.deviceRow{flex-wrap:wrap}
+ .activityRow{padding:12px;gap:8px}
+ .activityRow>div:first-child{flex-basis:145px}
+ .activityRow .row{width:100%}
+ .activityRow :is(button,.button){flex:auto;min-height:36px}
+ .deviceRow.row{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:start;column-gap:10px}
+ .deviceRow.row>div{grid-column:2}
+ .deviceRow.row>:is(button,.button){grid-column:2/-1;justify-self:start;white-space:normal;min-height:36px}
+ .deviceRow.row>.pill{grid-column:3;grid-row:1}
+ .deviceRow.row>.icon{margin-top:1px}
+ #bar [data-act=refresh]{margin-left:auto}
+ .selectors select{text-overflow:ellipsis}
  .queueRow progress{display:none}
  #detail{padding:13px}
  .tabs button{padding-inline:9px}

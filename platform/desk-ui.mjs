@@ -24,6 +24,9 @@ export const options=(arr,selected)=>arr.map(x=>{
  const [v,t]=Array.isArray(x)?x:[x,x]
  return `<option value="${esc(v)}" ${v===selected?'selected':''}>${esc(t)}</option>`
 }).join('')
+export const videoKind=j=>j.assembled?'Edited video':'Recording'
+export const videoAccess=j=>j.shared?'Public · Link only':'Private'
+export const editLabel=j=>j.assembled?(j.editSource!=null?'Open current edit':''):'Edit video'
 export const when=t=>t?new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):'—'
 export const tag=s=>`<span class="pill ${['Completed','Passed','Production','Online'].includes(s)?'good':['Failed','Interrupted','Declined'].includes(s)?'bad':['Running','Queued','Preparing','Recording','Rendering'].includes(s)?'wait':s==='Staging'?'blue':''}">${esc(s)}</span>`
 export const tabs=(prefix,labels,current)=>`<div class="tabs">${labels.map(t=>btn(prefix+':'+t,t,'',current===t?'on':'')).join('')}</div>`

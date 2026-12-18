@@ -29,7 +29,7 @@
 .jumpList button{padding:7px 10px;display:block;text-align:left;white-space:normal;overflow-wrap:anywhere;font-size:13px;border:0;border-radius:0;border-left:2px solid var(--line)}
 .jumpList button.current{color:var(--red);background:var(--tint);border-left-color:currentColor}
 .jumpList small{color:inherit;margin-bottom:4px}
-[data-scene-video]{white-space:normal;margin:6px 0}
+[data-scene-video]{white-space:normal;margin:6px 0;flex-shrink:0}
 .films .row{flex-wrap:wrap}
 #masked-result{width:min(94vw,900px);padding:clamp(16px,3vw,28px)}
 #masked-result h2{font-size:22px}

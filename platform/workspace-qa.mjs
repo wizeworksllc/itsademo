@@ -29,7 +29,7 @@ export async function edit(page,id){
 export async function destination(page,id,target='cloud'){
  await choose(page,id)
  await action(page,'run:'+id)
- await page.selectOption('#prompt [name=destination]',target)
+ await page.check('#prompt [name=destination][value="'+target+'"]')
  await submit(page)
  await page.waitForSelector(target==='cloud'?'#prompt [name=visibility]':'#prompt [name=device]')
 }

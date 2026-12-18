@@ -155,7 +155,8 @@ async function review(cloud){
   else hint.textContent+=' Save the scenario first and use an MP4-capable browser for cloud rendering.'
   download.download='ItsaDemo-'+new Date().toISOString().replace(/[:.]/g,'-')+(mp4?'.mp4':'.webm')
   document.querySelector('#discard').onclick=()=>{
-    if(confirm('Discard this recording? Any downloaded copy will stay on your device.')){
+    const submitted=!document.querySelector('#return').hidden
+    if(confirm(submitted?'Close the local copy? Your Workspace video and any downloads will stay available.':'Discard this recording? Any downloaded copy will stay on your device.')){
       URL.revokeObjectURL(url)
       window.close()
     }

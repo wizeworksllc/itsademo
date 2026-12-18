@@ -4,6 +4,7 @@ main{max-width:1050px;background:white;padding:clamp(16px,3vw,32px);border:1px s
 header{display:flex;align-items:center;font-size:22px;letter-spacing:-1px;font-weight:800}
 header span{color:#cf222e}
 header img{width:30px;margin-right:8px}
+#return{background:#cf222e;color:white;border-color:#cf222e;margin:14px 0 6px}
 h1{margin:20px 0 0;letter-spacing:-.035em;font-size:26px}
 p{color:#525660;margin:6px 0 20px}
 video{width:100%;background:#101014;max-height:60vh;border-radius:6px}

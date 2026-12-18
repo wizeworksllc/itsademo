@@ -1,5 +1,5 @@
 import { checkReport } from './evidence.mjs'
-import { esc,ic,when } from './desk-ui.mjs'
+import { esc,ic,when,videoKind,editLabel } from './desk-ui.mjs'
 import { watchAccess } from './watch-access.mjs'
 import { setMoments,downloadReport } from './review-markers.mjs'
 
@@ -9,7 +9,7 @@ export function reviewRecording({job,title,post,media,edit,mask,changed,onClose,
  panel.id='project-review'
  panel.setAttribute('aria-labelledby','review-title')
  panel.innerHTML=`<header>
-   <div><h2 id="review-title">${esc(title)}</h2><small>${job.assembled?'Assembly':'Recording'} · ${when(job.time)} · ${Number(job.seconds).toFixed(1)} s</small></div>
+   <div><h2 id="review-title">${esc(title)}</h2><small>${videoKind(job)} · ${when(job.time)} · ${Number(job.seconds).toFixed(1)} s</small></div>
    <button class="plain" aria-label="Close review" autofocus>${ic('close')}</button>
   </header>
   <p role="status">Checking recording…</p>
@@ -21,7 +21,7 @@ export function reviewRecording({job,title,post,media,edit,mask,changed,onClose,
     <a id="take-download" class="button primary" download>${ic('download')} Download MP4</a>
     <button id="take-report">${ic('download')} Report</button>
     ${mask?'<button id="take-mask">Mask details</button>':''}
-    ${edit&&(!job.assembled||job.editSource!=null)?'<button id="take-edit">'+ic('film')+(job.assembled?' Open current edit':' Edit video')+'</button>':''}
+    ${edit&&editLabel(job)?'<button id="take-edit">'+ic('film')+' '+editLabel(job)+'</button>':''}
   </div>
   <section id="sharing" class="row" hidden aria-label="Recording visibility"></section>`
  const pick=selector=>panel.querySelector(selector)
