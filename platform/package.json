@@ -28,6 +28,7 @@
     "test:live": "cd .. && node platform/live-check.mjs",
     "test:editor": "cd .. && node platform/editor-actions-check.mjs && node platform/editor-live-check.mjs",
     "test:extension": "cd .. && node platform/extension-check.mjs",
+    "test:devices": "cd .. && node platform/extension-check.mjs --devices",
     "test:connections": "cd .. && node platform/live-check.mjs --connections",
     "test:cache": "node --test cache.test.mjs",
     "test:live:shared": "cd .. && node platform/live-check.mjs --shared",

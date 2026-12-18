@@ -146,7 +146,7 @@ export async function listen({origin,token,folder=tmpdir(),image},shutdown) {
       state='uploading'
       await pending
       await beat()
-      if (kind==='browser') report.tabTiming=tabTiming(job.plan.scenes,report.output.seconds)
+      if (kind==='browser'&&!job.plan.screen) report.tabTiming=tabTiming(job.plan.scenes,report.output.seconds)
       await uploadRecording(call,report,file,signal)
     } catch {
       clearInterval(timer)

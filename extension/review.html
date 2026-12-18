@@ -13,7 +13,12 @@
   <section hidden id="cloud">
     <h2>Render in Studio</h2>
     <strong id="destination"></strong>
-    <p>Send this silent video, step times and target positions to your workspace. Studio uses the saved scenario and creates a private recording. The site will not run again.</p>
+    <p>Studio receives the full tab video, including the area under the watermark, plus step times and target positions. It places the mark after zooms and framing. The finished recording is private.</p>
+    <details id="corner">
+      <summary>Check the area under the watermark</summary>
+      <small>Play or pause the video above to check this corner before uploading.</small>
+      <canvas aria-label="Lower-right corner before watermarking"></canvas>
+    </details>
     <form>
       <fieldset>
         <label><input name="embedded" type="checkbox"> Branded frame</label>

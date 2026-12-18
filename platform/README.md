@@ -12,9 +12,15 @@ After signing in, choose **Workspace** for the [new Studio workspace](../docs/DE
 
 Choose **Play** in Workspace to watch, jump between recorded moments, download an MP4 or report, and manage link access. The player keeps the originating list or scenario open behind it. **Edit in Studio** opens advanced editing in another tab. Existing Studio review links still work.
 
-New video renders, including private videos, carry the ItsaDemo mark in the lower-right corner. The shared artwork is in [watermark.js](../src/watermark.js). Rendering applies it after camera moves and composition. Existing files and local originals from the extension are unchanged. Paired devices and independently deployed recording workers need the updated recorder to stamp their output.
+New video renders, including private videos, carry the ItsaDemo mark in the lower-right corner. The shared artwork is in [watermark.js](../src/watermark.js). Rendering applies it after camera moves and composition. Paired devices and independently deployed recording workers need the updated recorder to stamp their output.
+
+Extension 0.4.2 stamps local MP4 and WebM downloads with the 1920 × 1080 renderer's badge packaged as `extension/watermark.png`. For a saved scenario, the extension also prepares a separate temporary MP4 for Studio when the browser supports both encoders. The author can inspect the covered corner before approving the upload. Both encoders pause for private sign-in. Older files stay unchanged.
 
 ### Try a website in the scenario editor
+
+Extension 0.5.0 adds **Devices** and opt-in private upload. Apply migration 020 before serving Workspace. The unpacked build is packaged at `/recorder.zip` in the hosted API image. Its background check uses `/v1/browser-pulse` without login cookies. A hashed, per-workspace key can report presence and check for pending requests. Only a signed-in owner can issue, read or remove requests. Opening a request also requires the paired browser key. Presence expires after 95 seconds. A request pins one project version for ten minutes and can open once. No command runs remotely without local approval.
+
+Use `npm run test:devices --prefix platform` for a phone-sized request, a paired desktop capture, automatic upload, a portrait MOV import and revocation. Native screen uploads reuse the private transfer and render service, with no invented browser timing data.
 
 Choose **Use browser extension** to [capture steps, rehearse or record a local video](../docs/BROWSER-EXTENSION.md). The **Sign in privately** step releases tab capture until the author resumes. **Scenarios → Import** accepts Studio project JSON from MCP or your own assistant. **Disconnect** restores the cloud controls. **Open live browser** is the cloud option described below.
 

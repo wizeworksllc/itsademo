@@ -10,7 +10,8 @@ import {setTimeout as wait} from 'node:timers/promises'
 import {execFileSync} from 'node:child_process'
 
 const db=await fixture()
-let browser,server,container
+const pairing=process.argv.includes('--devices')
+let browser,server,container,phone
 try{
  await mkdir('platform/.local',{recursive:true})
  const folder=await mkdtemp('platform/.local/desk-')
@@ -54,6 +55,22 @@ try{
  await page.goto(origin)
  await page.click('a[href="/workspace"]')
  await page.waitForSelector('.resume')
+ if(pairing){
+  await act('nav:Devices')
+  await act('device:pair')
+  await page.fill('#prompt [name=name]','Test laptop')
+  await submit()
+  await page.waitForSelector('.deviceRow:has-text("This browser")')
+  await page.reload()
+  await page.waitForSelector('.deviceStrip:has-text("Test laptop")')
+  await db.db.query('UPDATE browser_devices SET last_seen=0')
+  await worker.evaluate(()=>chrome.alarms.create('browser-presence',{when:Date.now()+1000,periodInMinutes:.5}))
+  for(let n=0;n<25;n++){
+   if((await db.db.query('SELECT last_seen FROM browser_devices')).rows[0]?.last_seen>0)break
+   await wait(200)
+  }
+  assert.ok((await db.db.query('SELECT last_seen FROM browser_devices')).rows[0]?.last_seen>0,'Heartbeat did not reach Studio')
+ }
  await act('nav:Applications')
  await act('add')
  await page.fill('[name=name]','Store')
@@ -69,7 +86,26 @@ try{
  page.on('request',r=>{if(r.url().endsWith('/v1/jobs'))requests++})
  await page.waitForSelector('[data-ed="ext:start"].primary')
  await page.screenshot({path:'platform/.local/extension-start.png'})
- await edit('ext:start')
+ if(pairing){
+  await act('nav:Devices')
+  phone=await chromium.launch({channel:'chromium',headless:true,chromiumSandbox:true})
+  const mobile=await phone.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+  mobile.setDefaultTimeout(8000)
+  assert.ok((await mobile.request.post(origin+'/api/auth/sign-in/email',{headers:{origin},data:{email,password}})).ok())
+  await mobile.goto(origin+'/workspace')
+  await mobile.waitForSelector('.deviceStrip:has-text("Test laptop")')
+  await mobile.locator('.resume [data-act^="run:"]').click()
+  await mobile.waitForSelector('#prompt [name=destination]')
+  assert.match(await mobile.innerText('#prompt option:checked'),/Test laptop/)
+  await mobile.click('#prompt .primary')
+  await mobile.waitForSelector('.deviceRow:has-text("Cancel request")')
+  await mobile.screenshot({path:'platform/.local/device-phone.png'})
+  await page.bringToFront()
+  await page.waitForSelector('[data-act="device:open"]',{timeout:12000})
+  await page.screenshot({path:'platform/.local/device-desktop.png'})
+  await act('device:open')
+  console.log('Paired, reloaded, checked background presence and received a phone request.')
+ }else await edit('ext:start')
  await page.waitForSelector('.tabAuthor:has-text("Choose a tab")')
  const site=await browser.newPage()
  site.setDefaultTimeout(5000)
@@ -177,7 +213,7 @@ try{
  await page.waitForSelector('#saved:has-text("v2")')
  await edit('mode:Visual')
  const ready=()=>page.waitForSelector('[data-ed="ext:disconnect"]')
- const play=async (key,n,accept=true)=>{
+ const play=async (key,n,accept=true,automatic=false)=>{
   await page.bringToFront()
   await page.waitForSelector('[data-ed=run]:enabled:has-text("Run in tab")')
   await edit(key)
@@ -185,6 +221,11 @@ try{
   assert.equal(await page.locator('#playbackApproval li').count(),n)
   if(key==='run')await page.screenshot({path:'platform/.local/extension-approval.png'})
   const previous=await page.locator('.tabAuthor [role=status]').textContent()
+  if(automatic)await page.check('#automaticUpload')
+  else if(pairing&&key==='video'&&await page.locator('#automaticUpload').count()&&await page.isChecked('#automaticUpload')){
+   console.log('Private upload preference persisted on this paired browser.')
+   await page.uncheck('#automaticUpload')
+  }
   await page.click('#playbackApproval button'+(accept?'.primary':':first-child'))
   await page.waitForFunction(previous=>document.querySelector('.tabAuthor [role=status]')?.textContent!==previous,previous,{polling:35})
  }
@@ -234,7 +275,7 @@ try{
  await play('video',4,false)
  await result('cancelled')
  assert.ok(!reviewTab())
- await play('video',4)
+ await play('video',4,true,pairing)
  const checkPrivate=()=>page.waitForSelector('.tabAuthor:has-text("Capture off")',{timeout:18000})
    .catch(async e=>{console.log(await page.locator('.tabAuthor').innerText(),errors);throw e})
  await checkPrivate()
@@ -275,11 +316,22 @@ try{
  console.log('Local MP4 duration',probe.format.duration,'frames by color',channels)
  assert.ok(channels[1]>0&&channels[2]>0&&channels[0]===0)
  assert.equal(await capturing(),false)
- assert.equal((await db.db.query('select count(*)::int as n from jobs')).rows[0].n,0)
- await review.check('#consent')
- for(const name of ['embedded','zoom','highlights','captions'])await review.check('[name='+name+']')
- await review.screenshot({path:'platform/.local/extension-cloud.png'})
- await review.click('#send')
+ // A saved scenario must keep a clean source for composition. Let authors
+ // inspect the covered corner before opting into an upload.
+ await review.click('#corner summary')
+ await review.waitForFunction(()=>{
+  const c=document.querySelector('#corner canvas')
+  const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data
+  return pixels[3]===255&&!pixels.some((value,i)=>i%4===0&&value>150)
+ },null,{timeout:5000})
+ await review.click('#corner summary')
+ if(!pairing){
+  assert.equal((await db.db.query('select count(*)::int as n from jobs')).rows[0].n,0)
+  await review.check('#consent')
+  for(const name of ['embedded','zoom','highlights','captions'])await review.check('[name='+name+']')
+  await review.screenshot({path:'platform/.local/extension-cloud.png'})
+  await review.click('#send')
+ }
  await review.waitForSelector('#progress:has-text("Submitted")',{timeout:12000}).catch(async e=>{
   console.log(await review.innerText('#progress'),errors);throw e
  })
@@ -302,13 +354,18 @@ try{
  const details=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',renderedPath]))
  assert.equal(details.streams[0].r_frame_rate,'30/1')
  assert.ok(Math.abs(Number(details.format.duration)-Number(probe.format.duration))<0.1)
- // The green/blue test page has no red artwork. Only its rendered copy has the logo.
- function hasLogo(path){
-  const corner=execFileSync('ffmpeg',['-v','error','-i',path,'-frames:v','1','-vf','crop=iw/8:ih/12:iw-ow:ih-oh','-f','rawvideo','-pix_fmt','rgb24','-'])
-  return corner.some((r,i)=>i%3===0&&r>150&&r-corner[i+1]>70&&r-corner[i+2]>70)
+ // The green/blue test page has no red artwork. Check both downloadable copies.
+ function checkLogo(path){
+  const size=224*72*3
+  const pixels=execFileSync('ffmpeg',['-v','error','-i',path,'-vf','crop=224:72:iw-ow:ih-oh','-fps_mode','passthrough','-f','rawvideo','-pix_fmt','rgb24','-'],{maxBuffer:32*1024*1024})
+  assert.ok(pixels.length>=size)
+  for(let n=0;n<pixels.length;n+=size){
+   const corner=pixels.subarray(n,n+size)
+   assert.ok(corner.some((r,i)=>i%3===0&&r>150&&r-corner[i+1]>70&&r-corner[i+2]>70),'Logo missing at frame '+n/size)
+  }
  }
- assert.equal(hasLogo(moviePath),false)
- assert.equal(hasLogo(renderedPath),true)
+ checkLogo(moviePath)
+ checkLogo(renderedPath)
  console.log('Rendered private MP4',renderedPath)
  // A successful download alone doesn't exercise the review player.
  const player=await browser.newPage()
@@ -387,6 +444,35 @@ try{
  assert.ok(!reviewTab())
  await page.bringToFront()
  await edit('mode:Script')
+ // Exercise the local-only fallback on browsers without H.264 recording.
+ const webmOnly=await browser.addInitScript(()=>{
+  if(location.protocol==='chrome-extension:'){
+   const test=MediaRecorder.isTypeSupported.bind(MediaRecorder)
+   MediaRecorder.isTypeSupported=mime=>mime.startsWith('video/webm')&&test(mime)
+  }
+ })
+ const offline=JSON.parse(json)
+ offline.scenes[0].steps=[{action:'pause',duration:600}]
+ await page.fill('#json',JSON.stringify(offline))
+ await edit('mode:Visual')
+ await play('video',1)
+ await result('Video ready')
+ const only=reviewTab()
+ await only.waitForSelector('video:visible')
+ assert.ok(await only.locator('#cloud').isHidden())
+ const localFile=only.waitForEvent('download')
+ await only.click('#download')
+ const saved=await localFile
+ assert.match(saved.suggestedFilename(),/\.webm$/)
+ const savedPath=await saved.path()
+ checkLogo(savedPath)
+ const vp=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',savedPath]))
+ assert.equal(vp.streams[0].codec_name,'vp9')
+ console.log('Verified VP9 WebM watermark across all frames.')
+ await only.close()
+ await webmOnly.dispose()
+ await page.bringToFront()
+ await edit('mode:Script')
  await page.fill('#json',json)
  await edit('mode:Visual')
  await edit('ext:disconnect')
@@ -438,6 +524,9 @@ try{
  await page.waitForSelector('[data-ed=run]:has-text("Connect tab")')
  await site.goto('https://shop.example/')
  await edit('run')
+ await page.waitForSelector('#prompt [name=destination]')
+ assert.equal(await page.inputValue('#prompt [name=destination]'),'local')
+ await submit()
  await page.waitForSelector('.tabAuthor:has-text("Choose a tab")')
  await press('Link for playback or video')
  await play('video',3)
@@ -449,6 +538,44 @@ try{
  await reviewTab().close()
  await page.bringToFront()
  await edit('ext:disconnect')
+ if(pairing){
+  const mobile=phone.contexts()[0].pages()[0]
+  await mobile.bringToFront()
+  await mobile.waitForSelector('.deviceRow:has-text("Cancel request")',{state:'detached',timeout:12000})
+  await mobile.click('[data-act="screen"]')
+  const portrait=resolve(folder,'screen.mov')
+  execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=1080x2340:r=30:d=1',
+   '-f','lavfi','-i','sine=duration=1','-c:v','libx264','-preset','ultrafast','-c:a','aac',portrait])
+  await mobile.selectOption('#prompt [name=scenario]',{label:'Check store'})
+  await mobile.setInputFiles('#prompt [name=movie]',portrait)
+  await mobile.check('#prompt [name=approve]')
+  await mobile.screenshot({path:'platform/.local/screen-phone.png'})
+  await mobile.click('#prompt button.primary')
+  await mobile.waitForSelector('#bar:has-text("Production queue")')
+  let job
+  for(let i=0;i<120;i++){
+   job=(await db.db.query('SELECT id,state,share_id,workspace,project_id FROM jobs WHERE id<>$1 ORDER BY ordinal DESC LIMIT 1',[render.id])).rows[0]
+   if(['completed','interrupted','failed'].includes(job?.state))break
+   await wait(500)
+  }
+  assert.equal(job?.state,'completed')
+  assert.equal(job.share_id,null)
+  const video=await mobile.request.get(origin+'/v1/media/'+job.workspace+'/'+job.project_id+'/'+job.id+'/download')
+  assert.equal(video.status(),200)
+  const mp4=resolve(folder,'phone.mp4')
+  await writeFile(mp4,await video.body())
+  const {streams}=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',mp4]))
+  assert.equal(streams.length,1)
+  assert.equal(streams[0].height,1920)
+  assert.ok(Math.abs(streams[0].width/1920-1080/2340)<.001)
+  checkLogo(mp4)
+  console.log('Private portrait screen upload, orientation, watermark and audio removal passed.')
+  await act('nav:Devices')
+  await page.click('button[data-act^="device:revoke:"]')
+  await submit()
+  await page.waitForSelector('[data-act="device:pair"]')
+  assert.equal((await db.db.query('SELECT count(*)::int n FROM browser_devices')).rows[0].n,0)
+ }
  if(process.argv.includes('--live')){
   // A public sample form, with only GETs allowed. Never press Submit.
   await site.route('https://httpbin.org/**',r=>r.request().method()==='GET'?r.continue():r.abort())
@@ -511,6 +638,7 @@ try{
  assert.equal(requests,0)
  console.log('Capture, review, save, single, range and full tab playback, approval, cancellation, private fields and origin isolation passed. No cloud starts.')
 }finally{
+ await phone?.close()
  await browser?.close()
  await server?.close()
  await db.close()

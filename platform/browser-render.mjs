@@ -8,18 +8,28 @@ import {compose} from '../src/presentation.js'
 
 const json=async file=>JSON.parse(await readFile(file,'utf8'))
 export async function renderBrowser(){
-  const {source,settings,scenes,brand:style}=await json('browser.json')
+  const {source,settings,scenes,brand:style,screen=false}=await json('browser.json')
   const path='source.mp4'
   if(!source.ready||(await stat(path)).size!==source.bytes||await hashFile(path)!==source.checksum)throw Error('Source changed.')
   const {stdout}=await promisify(execFile)(process.env.ITSADEMO_FFPROBE||'ffprobe',[
-    '-v','error','-protocol_whitelist','file','-f','mov','-enable_drefs','0','-max_pixels','2228224',
-    '-show_entries','stream=codec_name,width,height:format=duration','-of','json',path
+    '-v','error','-protocol_whitelist','file','-f','mov','-enable_drefs','0','-max_pixels',screen?'8912896':'2228224',
+    '-show_entries','stream=codec_type,codec_name,width,height:stream_side_data=rotation:format=duration','-of','json',path
   ],{timeout:20000,windowsHide:true})
   const {streams,format}=JSON.parse(stdout)
-  const {width,height,codec_name}=streams[0]??{}
+  const video=streams.filter(s=>s.codec_type==='video')
+  let {width,height,codec_name,side_data_list=[]}=video[0]??{}
   const duration=Number(format.duration)
-  if(streams.length!==1||codec_name!=='h264'||!(duration>0&&duration<=600)||
-     !(width>=240&&height>=180&&width<=1920&&height<=1080)||width%2||height%2)
+  if(video.length!==1||!(duration>0&&duration<=600)||!(width>=180&&height>=180))
+    throw Error('Unsupported screen recording.')
+  if(screen){
+    const angle=side_data_list.find(s=>s.rotation!==undefined)?.rotation??0
+    if(!['h264','hevc'].includes(codec_name)||angle%90||Math.max(width,height)>4096||width*height>8912896)
+      throw Error('Use an H.264 or HEVC video up to 4K.')
+    if(angle%180)[width,height]=[height,width]
+    const scale=Math.min(1,1920/Math.max(width,height),1080/Math.min(width,height))
+    width=2*Math.round(width*scale/2)
+    height=2*Math.round(height*scale/2)
+  }else if(streams.length!==1||codec_name!=='h264'||width<240||width>1920||height>1080||width%2||height%2)
     throw Error('Unsupported tab video.')
   let brand
   if(style){
@@ -48,7 +58,7 @@ export async function renderBrowser(){
   // Pin the frame count. FFmpeg versions differ in how long they retain
   // the last frame of a variable-rate tab recording.
   const frames=Math.max(1,Math.round(duration*30))
-  const camera={tabSource:{frames},moves,scenes:chapters,drawHighlights(ctx,ms){
+  const camera={tabSource:{frames,screen},moves,scenes:chapters,drawHighlights(ctx,ms){
     const mark=highlights.findLast(h=>h.at<=ms)
     if(!mark||ms-mark.at>600)return
     const {x,y,width:w,height:h}=mark.rect

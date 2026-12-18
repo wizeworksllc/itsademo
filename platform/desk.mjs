@@ -2,6 +2,7 @@ import { $,esc,btn,ic,options,when,tag,tabs,mark,flatten,nameOf,notify,ask } fro
 import { blank,readEditable,readTabDraft,toScenario } from './model.mjs'
 import { scenarioEditor } from './scenario-editor.mjs'
 import { reviewRecording } from './desk-review.mjs'
+import { recordingDevices } from './desk-devices.mjs'
 
 const preview=false
 let space=sessionStorage.getItem('space'),current=sessionStorage.getItem('project')
@@ -13,7 +14,8 @@ async function api(path,body={},project=current) {
  if(!res.ok)throw Object.assign(Error(result.error),{status:res.status})
  return result
 }
-const routes={Home:'home',Applications:'layers',Scenarios:'list',Recordings:'recordings',Submissions:'upload',Workers:'server',Settings:'settings'}
+const routes={Home:'home',Applications:'layers',Scenarios:'list',Recordings:'recordings',Submissions:'upload',Devices:'screen',Settings:'settings'}
+let devices
 const envs=['Production','Staging','Local development']
 const terminal=['completed','saved','failed','interrupted','declined','cancelled']
 let ws,items=[],runs=[],sites=[],apps=[],page='Home',activeId,activeApp,detail='Overview',editor,epoch=0,working=false
@@ -47,15 +49,15 @@ async function sync(){
  if(!apps.some(a=>a.name===activeApp))activeApp=apps[0]?.name
 }
 function sidebar(){
- const online=ws.runners.some(r=>r.online)
+ const online=devices?.online||0
  $('#side').innerHTML=`<div class="brand"><button data-act="nav:Home"><img src="/logo.png" alt="ItsaDemo!"></button>${btn('collapse','','panel','plain','Toggle navigation')}</div>
  <nav>${Object.entries(routes).map(([p,k])=>btn('nav:'+p,p,k,(p===(page==='Editor'?'Scenarios':page==='Queue'?'Home':page)?'on':''),p)).join('')}</nav>
  <div class="foot"><label>Workspace<select id="space">${options(ws.spaces.map(s=>[s.id,s.name]),space)}</select></label>
- ${btn('nav:Workers',online?'Worker online':'No worker online','',online?'online':'offline')}
+ ${btn('nav:Devices',online?online+' browser'+(online===1?'':'s')+' online':'Recording devices','',online?'online':'offline')}
  <div class="account"><b>${esc(ws.account.name.slice(0,2).toUpperCase())}</b><div><strong>${esc(ws.account.name)}</strong><small>${esc(ws.account.email)}</small></div></div></div>`
 }
 function frame(){
- const title=page==='Editor'?'Scenarios':page==='Queue'?'Production queue':page
+ const title=page==='Editor'?'Scenarios':page==='Queue'?'Production queue':page==='Devices'?'Recording devices':page
  const tools={Home:btn('new','New demo','plus','primary'),Scenarios:btn('new','New scenario','plus','primary'),Applications:btn('add','Add application','plus','primary'),Recordings:btn('new','New demo','plus','primary'),Queue:btn('refresh','Refresh','repeat')}
  sidebar()
  $('#bar').innerHTML=`${btn('collapse','','menu','plain mobile','Toggle navigation')}<h1>${title}</h1>
@@ -86,7 +88,7 @@ const statuses=()=>filt('status','All statuses',items.map(x=>x.status))
 function home(){
  const x=items[0],film=x.history.find(j=>j.state==='completed')
  const cover=film||x.sample||preview?thumb(film):`<div class="cover">${mark(x.app)}${esc(x.app)}</div>`
- return `<div class="homeGrid">${panel('Continue where you left off',`<div class="resume"><div class="poster">${cover}</div>
+ return (devices?.strip()||'')+`<div class="homeGrid">${panel('Continue where you left off',`<div class="resume"><div class="poster">${cover}</div>
  <div><h3>${esc(x.name)}</h3><div class="row">${mark(x.app)}${esc(x.app)}</div>${tag(x.status)}
  <div class="row muted">${ic('list')} ${x.steps} steps ${ic('clock')} v${x.version}</div>
  ${btn('edit:'+x.id,'Continue editing','annotate','primary')}${btn('run:'+x.id,'Run scenario','play')}</div></div>`)}
@@ -163,9 +165,11 @@ function render(){
  frame()
  $('#main').innerHTML=page==='Home'?home():['Applications','Scenarios'].includes(page)?library():
  page==='Recordings'?`<div class="filters">${search()}${filt('app','All applications',apps.map(x=>x.name))}${filt('status','All visibility',['Private','Public'])}</div>`+
-  panel('Recordings','<div id="results"></div>',btn('classic','Storage and assembly','film')):
+  panel('Recordings','<div id="results"></div>',(preview?'':btn('screen','Upload screen recording','upload'))+btn('classic','Storage and assembly','film')):
  page==='Queue'?panel('Production queue','<div id="queue">'+queue()+'</div>'):
- page==='Workers'?panel('Recording workers',ws.runners.map(r=>`<div class="queueRow">${ic('server')}<strong>${esc(r.name||r.id)}</strong>${tag(r.online?'Online':'Offline')}</div>`).join(''),btn('classic','Manage devices','server')):
+ page==='Devices'?(devices?.view()||'')+panel('Other recording options',
+  (preview?'':`<div class="deviceRow row">${ic('recordings')}<div><strong>This phone, tablet or computer</strong><small>Use your screen recorder, then choose a video to save privately.</small></div>${btn('screen','Upload screen recording','upload')}</div>`)+
+  ws.runners.map(r=>`<div class="deviceRow row">${ic('server')}<div><strong>${r.target==='managed'?'Cloud browser':esc(r.name||r.id)}</strong></div>${tag(r.online?'Online':'Offline')}</div>`).join(''),btn('classic','Manage CLI devices','server')):
  page==='Submissions'?panel('Submissions','<p class="empty">Submission tracking is planned. Download review videos from Recordings.</p>',btn('nav:Recordings','Recordings','recordings')):
  panel('Workspace settings','<div class="empty"><p>'+esc(ws.active.name)+'</p><p>Manage workspaces, devices, storage and sign-in on the recording screen.</p></div>',btn('classic','Recording screen','settings'))
  results()
@@ -179,7 +183,10 @@ async function go(next,id,restore,extra={}){
  if(editor?.dirty()&&!confirm('Leave without saving changes to this scenario?'))return
  const token=++epoch
  let data
- if(next==='Editor')data=await open(id)
+ if(next==='Editor'){
+  data=await open(id)
+  if(extra.request&&extra.request.version!==data.version)throw Error('The scenario changed. Request a new recording.')
+ }
  if(token!==epoch)return
  editor?.dispose()
  editor=null
@@ -199,6 +206,7 @@ async function go(next,id,restore,extra={}){
     frame()
     return result.version
    }})
+  if(extra.connect)editor.connect()
  }else render()
  window.scrollTo(0,0)
 }
@@ -238,8 +246,23 @@ async function importScenario(){
  await sync()
  await go('Editor',project)
 }
+async function screenRecording(item){
+ const {uploadScreen}=await import('./desk-screen.mjs')
+ if(await uploadScreen({space,items,item})){await sync();await go('Queue')}
+}
 async function execute(ids){
  if(!ids.length)return
+ if(devices&&ids.length===1&&!find(ids[0]).sample){
+  const item=find(ids[0]),target=await devices.choose(item)
+  if(!target)return
+  if(target==='local'){
+   if(editor&&activeId===item.id)return editor.connect()
+   return go('Editor',item.id,null,{connect:true})
+  }
+  if(target==='sent')return go('Devices')
+  if(target==='file')return screenRecording(item)
+  if(target==='setup')return classic(item.id)
+ }
  const plans=[]
  for(const id of ids){
   const w=await api('workspace',{},id)
@@ -297,7 +320,13 @@ async function act(action){
  const app=apps.find(x=>x.name===activeApp)
  switch(a){
   case 'collapse':document.body.classList.toggle(matchMedia('(max-width:900px)').matches?'drawer':'collapsed');return
-  case 'nav':await sync();return go(id)
+  case 'nav':await sync();if(id==='Devices')await devices?.refresh();return go(id)
+  case 'screen':return screenRecording()
+  case 'device':{
+   const request=await devices.action(id,action.split(':')[2])
+   if(request)return go('Editor',request.project,null,{connect:true,request})
+   render();return
+  }
   case 'new':return create()
   case 'import':return importScenario()
   case 'add':return addSite()
@@ -358,30 +387,33 @@ document.addEventListener('change',e=>{
 })
 async function boot(){
  const route=!preview&&reviewRoute()
+ const inbox=!preview&&/^#devices\/([a-f0-9-]{36})$/.exec(location.hash)
+ if(inbox){space=inbox[1];current=null;history.replaceState(null,'',location.pathname)}
  if(route){space=route[1];current=route[2]}
  try{ws=await api('workspace')}catch(e){
   if(e.status!==404)throw e
   space=current=null;ws=await api('workspace')
  }
  space=ws.active.id;current=ws.selected.id
- if(route&&space===route[1]){
+ if(route&&space===route[1]||inbox&&space===inbox[1]){
   sessionStorage.setItem('space',space)
   sessionStorage.setItem('project',current)
  }
- await sync()
+ if(!preview)devices=recordingDevices({api,space,project:current,find})
+ await Promise.all([sync(),devices?.refresh().catch(showError)])
  activeId=items[0]?.id
- await go(route?'Recordings':'Home')
+ await go(route?'Recordings':inbox?'Devices':'Home')
  if(route)openReview()
  if(!preview)window.addEventListener('popstate',()=>{
   $('#project-review')?.close()
   if(reviewRoute())openReview()
  })
  setInterval(async()=>{
-  if(working||editor||document.hidden||$('dialog[open]')||$('#query:focus')||!['Home','Queue','Recordings'].includes(page))return
+  if(working||editor||document.hidden||$('dialog[open]')||$('#query:focus')||!['Home','Queue','Recordings','Devices'].includes(page))return
   const before=JSON.stringify(runs)
   try{
-   await sync()
-   if(!editor&&!working&&!$('dialog[open]')&&before!==JSON.stringify(runs))render()
+   const [,changed]=await Promise.all([sync(),['Home','Devices'].includes(page)&&devices?.refresh()])
+   if(!editor&&!working&&!$('dialog[open]')&&(changed||before!==JSON.stringify(runs)))render()
   }catch(e){showError(e)}
  },5000)
 }

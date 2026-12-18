@@ -30,11 +30,12 @@ import { recordingSlots,recordingPool } from './recording-supervisor.mjs'
 import { notices } from './notices.mjs'
 import { catalog } from './catalog.mjs'
 import { browserUploads } from './browser-upload.mjs'
+import { browserDevices,browserPulse } from './browser-devices.mjs'
 import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
-  ['/workspace','desk.html'],...['desk.css','desk.mjs','desk-review.mjs','review-markers.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
+  ['/workspace','desk.html'],...['desk.css','desk.mjs','desk-devices.mjs','desk-screen.mjs','desk-review.mjs','review-markers.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
   ['/watch','watch.html'],['/watch.mjs','watch.mjs'],
   ['/watch-access.mjs','watch-access.mjs'],
   ['/site-connections','../web/public/site-connections.html'],
@@ -200,6 +201,12 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       // In-cluster workers reach the API by its Service name. That host only serves worker routes.
       const internal=!!internalHost && req.headers.host===internalHost
       requireThat(origin && library && (internal?/^\/v1\/(render|runner)\//.test(path):req.headers.host===new URL(origin).host),403)
+      if(req.method==='GET'&&path==='/recorder.zip'){
+        const zip=await readFile(join(local,'recorder.zip')).catch(()=>null)
+        requireThat(zip,404,'For a local checkout, load the extension folder directly.')
+        res.setHeader('Content-Disposition','attachment; filename="ItsaDemo-Scenario-Recorder.zip"')
+        return reply(zip,200,'application/zip')
+      }
       if (path==='/watch' || path.startsWith('/v1/watch')) res.setHeader('X-Robots-Tag','noindex, nofollow')
       if (path==='/v1/watch' && req.method==='POST') {
         requireThat(req.headers.origin===origin,403)
@@ -241,6 +248,21 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
           action==='download'?'recording-'+id.slice(0,8)+'.mp4':null)
       }
       const auth=req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
+      if(path==='/v1/browser-pulse'){
+        // Unpacked extension IDs vary. Only the presence endpoint accepts
+        // cross-origin requests, without cookies, and returns a single flag.
+        const sender=req.headers.origin
+        requireThat(/^chrome-extension:\/\/[a-p]{32}$/.test(sender)&&!req.headers.cookie,403)
+        res.setHeader('Access-Control-Allow-Origin',sender)
+        if(req.method==='OPTIONS'){
+          res.setHeader('Access-Control-Allow-Headers','Authorization')
+          res.setHeader('Access-Control-Allow-Methods','POST')
+          res.setHeader('Access-Control-Max-Age','600')
+          res.writeHead(204);return res.end()
+        }
+        requireThat(req.method==='POST',405)
+        return reply(await browserPulse(db,auth))
+      }
       const remote=external && trialActive() && !!auth && timingSafeEqual(Buffer.from(sha(auth)),Buffer.from(fingerprint))
       // A trial orchestrator must fail closed against a full pool, the wrong
       // workspace, or an older API that does not understand these routes.
@@ -375,6 +397,10 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       const scope=await library.resolve(account,workspace,project)
       const {spaces,projects,active,selected,revision}=scope
       const user={id:account.id,workspace:active.id,project:selected.id,version:selected.version}
+      if(path.startsWith('/v1/browsers/')){
+        requireThat(active.role==='owner',403)
+        return reply(await browserDevices(db,user,path.slice('/v1/browsers/'.length),body))
+      }
       if(tabUpload){
         requireThat(active.role==='owner',403)
         return reply(await browserUpload(user,scope.draft,tabUpload[1],body,req.headers))

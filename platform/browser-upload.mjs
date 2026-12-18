@@ -9,6 +9,11 @@ const blockSize=512*1024
 const ttl=300000
 const options=['embedded','zoom','highlights','captions']
 function renderPlan(draft,body){
+  // A native phone capture has no browser actions or synthetic step times.
+  if(body.screen===true){
+    requireThat(body.marks===undefined&&body.settings===undefined,422)
+    return {kind:'browser',screen:true,scenes:[],settings:{embedded:false,zoom:false,highlights:false,captions:false}}
+  }
   const {brand,...fields}=draft
   try{readTabDraft(fields)}catch{requireThat(false,422,'Save a valid scenario before recording.')}
   const {marks,settings}=body
@@ -41,6 +46,9 @@ export function browserUploads(db,jobs,media){
     const revision=sha('browser:'+JSON.stringify({draft,plan,checksum}))
     return transaction(db,async client=>{
       await client.query('SELECT pg_advisory_xact_lock(5,hashtext($1))',[workspace])
+      if(body.device!==undefined)requireThat(typeof body.device==='string'&&await row(client,
+        'SELECT id FROM browser_devices WHERE workspace=$1 AND owner_id=$2 AND id=$3 FOR SHARE',workspace,author,body.device),
+        409,'This pairing was removed. Review the video before uploading.')
       const existing=await row(client,'SELECT id,state,revision,project_id,assembly FROM jobs WHERE workspace=$1 AND author=$2 AND request=$3',workspace,author,request)
       if(existing){
         requireThat(existing.project_id===project&&existing.revision===revision,409,'Start a fresh recording for changed settings.')

@@ -182,6 +182,8 @@ Use `join` when a review needs a main take and a short proof clip in one file.
 
 Clips play in the order given, scaled to the first clip's size. Each clip becomes a chapter. The command also writes `review.run.json`, which links every clip to its own run evidence. See [join clips](docs/SCENARIOS.md#join-clips).
 
+New CLI recordings, supervised captures, masked copies and joined videos include an ItsaDemo watermark in the lower-right corner. The [browser extension](docs/BROWSER-EXTENSION.md) also marks local downloads starting with version 0.4.2. Existing files are unchanged.
+
 ## Reuse a brand across tours
 
 The [cinematic script](examples/rocketease-cinematic.yaml) uses the [ItsaDemo! profile](brands/itsademo.yaml). To apply the [RocketEase profile](brands/rocketease.yaml) for one recording, run these commands from the project folder.

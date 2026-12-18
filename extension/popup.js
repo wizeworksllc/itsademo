@@ -6,6 +6,16 @@ async function show(){
   if(!link){
     $('status').textContent='Idle'
     $('hint').textContent=error||'Open a scenario in Studio and choose Use browser extension. Then come back here on your application tab.'
+    const paired=await chrome.runtime.sendMessage({channel:'browser-device',op:'inbox'})
+    if(paired?.length){
+      $('hint').textContent='Open Recording devices to review incoming requests. Recording starts only after you approve.'
+      for(const device of paired){
+        const open=document.createElement('button')
+        open.textContent='Requests · '+device.name
+        open.onclick=()=>chrome.tabs.create({url:device.href})
+        $('actions').append(open)
+      }
+    }
     return
   }
   const {name,origin,state,count,here,match}=link

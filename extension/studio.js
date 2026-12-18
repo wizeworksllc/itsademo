@@ -2,6 +2,34 @@
 if (window===top && location.pathname==='/workspace' &&
     ['https://studio.itsademo.app','http://127.0.0.1:4175'].includes(location.origin)) {
   let current,origin,approval
+  const device=(op,workspace,data={})=>chrome.runtime.sendMessage({channel:'browser-device',op,workspace,...data})
+  async function devices(action,{workspace,project},body={}){
+    const response=await fetch('/v1/browsers/'+action,{method:'POST',redirect:'error',
+      headers:{'X-Itsademo':'preview','X-Workspace':workspace,'X-Project':project,'Content-Type':'application/json'},
+      body:JSON.stringify(body),signal:AbortSignal.timeout(10000)})
+    const result=await response.json()
+    if(!response.ok)throw Error(result.error||'Check the workspace and retry.')
+    return result
+  }
+  async function manage(m){
+    const {workspace,project}=m
+    const local=await device('get',workspace)
+    if(m.op==='browser-info')return {id:local?.id,automatic:local?.automatic}
+    if(m.op==='browser-pair'){
+      const key=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('')
+      const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))),x=>x.toString(16).padStart(2,'0')).join('')
+      const {id}=await devices('pair',{workspace,project},{name:m.name,hash})
+      if(!await device('save',workspace,{id,key,name:m.name}))throw Error('Could not save this pairing.')
+      return {id}
+    }
+    if(!local||local.id!==m.device)throw Error('Open the request on the paired browser.')
+    if(m.op==='browser-open'){
+      await devices('open',{workspace,project},{id:local.id,key:local.key,request:m.request})
+      await device('refresh',workspace)
+    }else if(m.op==='browser-forget')await device('forget',workspace,{id:local.id})
+    else if(m.op==='browser-manual')await device('preference',workspace,{id:local.id,automatic:false})
+    return {id:local.id}
+  }
   // The recording never passes through page scripts or window.postMessage.
   chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     if(sender.id!==chrome.runtime.id||message.channel!=='tab-upload'||!current||message.id!==current)return
@@ -26,7 +54,15 @@ if (window===top && location.pathname==='/workspace' &&
   const deliver=data=>window.postMessage({...data,source:'itsademo-recorder'},location.origin)
   // Only the isolated bridge forwards an approved, immutable snapshot. No
   // application page can post a per-step execution command to the worker.
-  function approve(plan){
+  async function approve(plan){
+    const cloud=plan.video&&plan.cloud
+    let paired
+    if(cloud){
+      delete cloud.automatic
+      delete cloud.device
+      const local=await device('get',cloud.workspace)
+      if(local&&(await devices('list',cloud)).some(d=>d.id===local.id))paired=local
+    }
     const box=document.createElement('dialog')
     box.id='playbackApproval'
     approval=box
@@ -52,7 +88,19 @@ if (window===top && location.pathname==='/workspace' &&
     }
     add(form,'p','This uses your signed-in session. Actions may submit forms, publish content or change data.')
     if(plan.steps.some(s=>s.action==='signIn'))add(form,'p','Wait for Capture off before signing in. Return to this site in the same tab and use the extension to continue.')
-    add(form,'p',plan.video?'Only the linked tab is recorded, without audio. All visible details may appear. '+(plan.cloud?'You can download the original or choose cloud rendering after review.':'This take is local only. Save your scenario before recording to enable cloud rendering.'):'No video will be made.')
+    add(form,'p',plan.video?'Only the linked tab is recorded, without audio. All visible details may appear. Downloads include an ItsaDemo watermark. '+(plan.cloud?'You can choose cloud rendering after review.':'This take is local only. Save your scenario before recording to enable cloud rendering.'):'No video will be made.')
+    let automatic=false
+    if(cloud){
+      const label=add(form,'label','')
+      label.className='check'
+      const toggle=add(label,'input','')
+      toggle.type='checkbox'
+      toggle.id='automaticUpload'
+      automatic=toggle.checked=!!paired?.automatic
+      toggle.onchange=e=>{if(e.isTrusted)automatic=toggle.checked}
+      label.append('Automatically upload privately to '+cloud.workspaceName+' after recording')
+      add(form,'small','Includes the full tab, even under the watermark. '+(paired?'Remembered on this paired browser. ':'')+'Leave unchecked to review first.')
+    }
     const footer=add(form,'footer','')
     const cancel=add(footer,'button','Cancel')
     const confirm=add(footer,'button',plan.video?'Confirm and record':'Confirm and run')
@@ -68,7 +116,16 @@ if (window===top && location.pathname==='/workspace' &&
         accepted=true
         box.close()
       }
-      box.onclose=()=>{approval=null;box.remove();resolve(accepted)}
+      box.onclose=()=>{
+        if(accepted&&cloud){
+          cloud.automatic=automatic
+          if(paired){
+            cloud.device=paired.id
+            void device('preference',cloud.workspace,{id:paired.id,automatic})
+          }
+        }
+        approval=null;box.remove();resolve(accepted)
+      }
       box.showModal()
       cancel.focus()
     })
@@ -76,7 +133,12 @@ if (window===top && location.pathname==='/workspace' &&
   window.addEventListener('message',async event=>{
     const m=event.data
     if(event.source!==window || event.origin!==location.origin || m?.source!=='itsademo-studio')return
-    if(m.op==='hello')return deliver({op:'available',playback:true,video:true})
+    if(m.op==='hello')return deliver({op:'available',playback:true,video:true,devices:true})
+    if(['browser-info','browser-pair','browser-forget','browser-open','browser-manual'].includes(m.op)){
+      try{deliver({op:'browser-reply',ticket:m.ticket,data:await manage(m)})}
+      catch(e){deliver({op:'browser-reply',ticket:m.ticket,error:e.message})}
+      return
+    }
     if(m.op==='pair'){approval?.close();current=m.id;origin=m.origin}
     if(!current||m.id!==current||!['pair','stop','pause','resume','focus','review','accept','cancel','play'].includes(m.op))return
     try{

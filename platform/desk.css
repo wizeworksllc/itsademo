@@ -32,6 +32,17 @@ summary{cursor:pointer;font-weight:500}
 .row,.between,.cap,.filters,.editTop,.selectors,.account,.queueRow,.history,.brand,.crumb,#bar,.tabs,.switch,footer,dl>div{display:flex;align-items:center;gap:10px}
 .between,.cap,dl>div{justify-content:space-between}
 .row{flex-wrap:wrap}
+.deviceStrip,.deviceRow,.deviceNote{padding:13px 16px}
+.deviceInstall{padding:0 16px 15px}
+.deviceInstall summary{color:var(--red)}
+#prompt:has([name=movie]) form{gap:10px}
+#prompt:has([name=movie]) p{font-size:14px;margin:0}
+#prompt:has([name=movie]) h2{font-size:21px}
+.deviceRow{border-top:1px solid var(--line)}
+.deviceRow>div,.deviceStrip>div{flex:1 1 185px;min-width:0}
+.deviceStrip>.icon,.deviceRow>.icon{color:var(--red);width:22px;height:22px}
+.deviceStrip small,.deviceRow small{margin-top:3px}
+#prompt video{width:100%;max-height:33dvh;background:var(--ink);border-radius:6px}
 .muted{color:var(--muted);font-size:13px}
 #side{position:fixed;inset:0 auto 0 0;width:var(--side);border-right:1px solid var(--line);background:var(--fog);padding:0 8px 16px;z-index:4;display:flex;flex-direction:column;overflow:auto}
 .brand{height:73px;min-height:73px;justify-content:center;margin-bottom:10px;gap:0}

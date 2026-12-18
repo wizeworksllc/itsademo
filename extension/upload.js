@@ -1,6 +1,38 @@
-// Only an explicit review-tab action can start a transfer. Use the pinned
+// Show the pixels hidden by the local badge without offering a second download.
+function previewCorner(movie){
+  const details=document.querySelector('#corner'),canvas=details.querySelector('canvas')
+  const player=document.querySelector('video'),clip=document.createElement('video')
+  const ctx=canvas.getContext('2d')
+  function update(){
+    if(details.open&&clip.readyState>=1&&!clip.seeking)clip.currentTime=player.currentTime
+  }
+  clip.onloadedmetadata=()=>{
+    canvas.width=Math.ceil(clip.videoWidth/6)
+    canvas.height=Math.ceil(clip.videoHeight/8)
+    update()
+  }
+  clip.onseeked=()=>{
+    const {width,height}=canvas
+    ctx.drawImage(clip,clip.videoWidth-width,clip.videoHeight-height,width,height,0,0,width,height)
+  }
+  details.ontoggle=()=>{
+    if(details.open){
+      clip.src=URL.createObjectURL(movie)
+      player.addEventListener('timeupdate',update)
+    }else{
+      player.removeEventListener('timeupdate',update)
+      URL.revokeObjectURL(clip.src)
+      clip.removeAttribute('src')
+      clip.load()
+      ctx.clearRect(0,0,canvas.width,canvas.height)
+    }
+  }
+}
+
+// Approval comes from the trusted record dialog or the review form. Use the pinned
 // Studio document rather than a host permission, access token or cookie API.
 function offerUpload(cloud,movie){
+  previewCorner(movie)
   const $=id=>document.getElementById(id)
   const form=$('cloud').querySelector('form')
   $('cloud').hidden=false
@@ -12,9 +44,8 @@ function offerUpload(cloud,movie){
   }
   let request=crypto.randomUUID(),digest,signature
   const progress=t=>{$('progress').textContent=t}
-  form.onsubmit=async event=>{
-    event.preventDefault()
-    if(!event.isTrusted||!$('consent').checked||$('send').disabled)return
+  async function transfer(automatic){
+    if($('send').disabled)return
     const settings=Object.fromEntries([...form.querySelectorAll('[name]')].map(f=>[f.name,f.checked]))
     if(signature&&signature!==JSON.stringify(settings))request=crypto.randomUUID()
     signature=JSON.stringify(settings)
@@ -34,7 +65,8 @@ function offerUpload(cloud,movie){
       progress('Checking the video…')
       digest??=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await movie.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('')
       if(stopped)return progress('Upload cancelled.')
-      const result=await send('begin',{request,bytes:movie.size,checksum:digest,version:cloud.version,marks:cloud.marks,settings})
+      const result=await send('begin',{request,bytes:movie.size,checksum:digest,version:cloud.version,marks:cloud.marks,settings,
+        ...(automatic&&cloud.device?{device:cloud.device}:{})})
       job=result.id
       if(!result.queued){
         const size=result.blockSize
@@ -55,7 +87,7 @@ function offerUpload(cloud,movie){
         await send('finish',{})
       }
       form.hidden=true
-      document.querySelector('main > p').textContent='Your original is still available to download here.'
+      document.querySelector('main > p').textContent='Your watermarked video is still available to download here.'
       progress('Submitted. Check the production queue in Studio, then open Recordings to watch the private result.')
     }catch(e){
       progress(e.message+' You can still download your local video.')
@@ -64,4 +96,9 @@ function offerUpload(cloud,movie){
       $('send').disabled=$('discard').disabled=form.querySelector('fieldset').disabled=false
     }
   }
+  form.onsubmit=event=>{
+    event.preventDefault()
+    if(event.isTrusted&&$('consent').checked)void transfer(false)
+  }
+  if(cloud.automatic===true)void transfer(true)
 }

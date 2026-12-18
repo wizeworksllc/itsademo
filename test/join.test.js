@@ -35,6 +35,13 @@ test('join scales clips to the first, keeps sound, adds chapters and links each 
   const info = await probe(out);
   assert.deepEqual([info.width, info.height, info.fps, info.audio], [640, 360, 30, true]);
   assert.ok(Math.abs(info.seconds - 2.5) < 0.15);
+  // Inspect the badge on both sides of the cut, including the letterboxed clip.
+  for (const time of ['0.5','2']) {
+    const {stdout: badge} = await exec('ffmpeg', ['-v','error','-ss',time,'-i',out,
+      '-vf','crop=66:16:566:336','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','-'], {encoding:'buffer'});
+    assert.ok(badge.filter(v=>v>215).length > 0.5 * 66 * 16 * 3);
+    assert.ok(badge.some((r,i)=>i%3===0 && r>150 && r-badge[i+1]>60 && r-badge[i+2]>60));
+  }
   const { stdout: meta } = await exec('ffprobe', ['-v', 'error', '-show_chapters', '-of', 'json', out]);
   assert.deepEqual(JSON.parse(meta).chapters.map(c => c.tags.title), ['Part A', 'b']);
   const evidence = JSON.parse(await readFile(join(dir, 'out', 'both.run.json'), 'utf8'));

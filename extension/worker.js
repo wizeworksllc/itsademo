@@ -2,6 +2,7 @@
 // form values, credentials or scenario steps go into extension storage.
 importScripts('playback.js','movie.js')
 const trusted=new Set(['https://studio.itsademo.app','http://127.0.0.1:4175'])
+importScripts('devices.js')
 let playing
 const session=chrome.storage.session
 const save=link=>session.set({link})
@@ -272,7 +273,7 @@ async function route(m,s,l){
     await detach(l)
     l.state='running'
     await status(l)
-    playing={id:l.id,cancelled:false,movie:m.plan.video?createMovie(l.tab):null}
+    playing={id:l.id,cancelled:false,movie:m.plan.video?createMovie(l.tab,!!m.plan.cloud):null}
     void replay(l,m.plan,playing)
   }else if(m.op==='link'&&fromPopup&&l.state==='waiting'){
     const tab=await active()
@@ -324,9 +325,16 @@ function handle(fn){
 }
 chrome.runtime.onMessage.addListener((m,s,respond)=>{
   if(s.id!==chrome.runtime.id)return
+  if(m.channel==='browser-device')return
   if(m.channel==='tab-upload'){
     if(!s.url?.startsWith(chrome.runtime.getURL('review.html#'))||s.frameId!==0)return
-    session.get('link').then(({link})=>{
+    session.get('link').then(async({link})=>{
+      // A short clip can finish hashing before the review tab has returned
+      // its finish acknowledgement and the worker has restored the link.
+      for(let n=0;m.action==='begin'&&link?.id===m.id&&link.state==='running'&&n<100;n++){
+        await new Promise(resolve=>setTimeout(resolve,50))
+        link=(await session.get('link')).link
+      }
       if(!link||link.id!==m.id||link.state!=='ready')return
       return chrome.tabs.sendMessage(link.studio,m,{documentId:link.document})
     }).then(respond,()=>respond(null))

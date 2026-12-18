@@ -15,6 +15,9 @@ a{background:#cf222e;color:white;border-color:#cf222e;text-decoration:none}
 #cloud form:not([hidden]){display:grid;gap:14px}
 #cloud fieldset{border:0;padding:0;margin:0;display:flex;gap:16px;flex-wrap:wrap}
 #cloud small{color:#525660}
+#corner{margin-bottom:16px}
+#corner summary{cursor:pointer;font-weight:600}
+#corner canvas{display:block;max-width:100%;margin-top:8px;border:1px solid #dce0e6}
 #cloud input{accent-color:#cf222e}
 #send{background:#cf222e;color:white}
 #send:disabled{opacity:.55;cursor:progress}
