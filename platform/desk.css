@@ -87,6 +87,42 @@ nav button.on,.tabs button.on,.switch button.on{color:#cc1622;background:var(--t
 .cap h3{display:flex;align-items:center;gap:10px}
 .empty{padding:28px 18px;overflow-wrap:anywhere}
 .homeGrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px}
+.startPanel{width:100%;max-width:1120px;margin:clamp(8px,4vh,56px) auto 0}
+.startPanel h2{font-size:clamp(25px,3vw,34px)}
+.startPanel>p{font-size:17px;margin:6px 0 24px}
+.startGrid{display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);gap:20px}
+.startGrid>section:first-child{display:grid;grid-template-rows:auto repeat(4,1fr) auto}
+.startGrid .cap{border-bottom:1px solid var(--line);padding:14px 20px}
+.startGrid .cap h3{font-size:18px}
+.startChoice{width:100%;display:grid;grid-template-columns:auto 1fr auto;text-align:left;gap:14px;white-space:normal;padding:18px 20px;min-height:82px;border:0;border-bottom:1px solid var(--line);border-radius:0}
+.startChoice:focus-visible{outline-offset:-3px}
+.startChoice>span:first-child{display:grid;place-items:center;width:42px;height:42px;border-radius:9px;color:var(--red);background:var(--tint)}
+.startChoice span .icon{width:22px;height:22px}
+.startChoice>.icon{color:var(--muted)}
+.startChoice:hover{background:#fff8f8;border-color:var(--line)}
+.startChoice:hover strong,.startChoice:hover>.icon,.startBlank button{color:var(--red)}
+.startChoice strong{font-size:16px}
+.startChoice small,.startPanel .example small{line-height:1.45;margin-top:4px;font-size:14px}
+.startBlank{padding:7px 14px}
+.startBlank button,.startGrid .example button{min-height:44px}
+.startGrid .example{display:flex;flex-direction:column;gap:18px;padding:20px}
+.startGrid .example .poster{aspect-ratio:16/9;height:auto;max-height:none}
+.startGrid .example>div+div{display:block}
+.startGrid .example strong{font-size:18px}
+.startGrid .example .row{margin-top:16px;flex-wrap:wrap}
+.startGrid .example button{flex:1;width:auto;font-size:14px}
+.startNote{display:flex;gap:7px;align-items:center;margin-top:18px}
+#main:has(.startPanel) .deviceStrip{width:100%;max-width:1120px;margin:auto}
+@media(max-width:1060px){
+ .startGrid>section:first-child{display:block}
+ .startGrid{grid-template-columns:minmax(0,1fr);gap:14px}
+ .startPanel{margin-top:0}
+ .startPanel>p{margin-bottom:16px}
+ .startChoice{padding:14px;gap:10px}
+ .startGrid .example{padding:14px}
+ .startGrid .example .poster{max-height:260px}
+ .startChoice>span:first-child{width:36px;height:36px}
+}
 .resume{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(190px,1fr);gap:20px;padding:13px 16px 18px}
 .resume>div+div{display:grid;gap:9px;align-content:center;justify-items:start;min-width:0}
 .resume>div+div button{width:100%;min-height:37px;font-size:15px}
@@ -228,6 +264,8 @@ footer button{flex:1;min-height:40px;font-size:15px}
 .recordChoices label:has(:checked) svg{color:var(--red)}
 .recordChoices input[type=radio]{width:16px;height:16px;min-height:0;flex:none;margin:0;accent-color:var(--red)}
 .recordChoices small{margin-top:3px}
+.recordChoices .suggested{display:inline-block;margin:0 0 0 6px;color:#166438;font-weight:600;font-size:12px}
+.recordSuggestion{margin-top:-8px}
 @media(max-width:1050px){
  #take-status:not([hidden]){flex-wrap:wrap;gap:9px;padding:10px 14px}
  #take-status video{width:60px}
@@ -437,6 +475,13 @@ dialog p{overflow-wrap:anywhere}
 #private-blocked{color:var(--red);margin-bottom:8px}
 #private-controls .btn{flex:auto}
 #prompt label{overflow-wrap:anywhere}
+@media(max-width:520px){
+ #prompt{padding:16px}
+ #prompt form{grid-template-columns:minmax(0,1fr)}
+ #prompt footer button{white-space:normal;min-height:44px;padding-inline:8px}
+ #prompt input:not([type=checkbox],[type=radio]),#prompt select{min-width:0;max-width:100%;font-size:16px}
+ #bar [data-act=skip]{margin-left:auto;min-height:40px}
+}
 #prompt:has([name=start]) form{gap:11px}
 #project-review{width:min(96vw,1290px);padding:0;max-height:94dvh;overscroll-behavior:contain}
 #project-review header{display:flex;align-items:start;justify-content:space-between;gap:16px;padding:18px 22px;border-bottom:1px solid var(--line)}

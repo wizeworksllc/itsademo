@@ -62,12 +62,24 @@ npm run dev --prefix platform
 
 Open [the platform preview](http://127.0.0.1:4175/). The [local Workspace](http://127.0.0.1:4174/workspace) runs separately and keeps its own browser library.
 
-1. Select **Create account**. Use a test email and a unique password of at least 12 characters. By default, open the latest `verify-*.txt` for your address in `platform/.local/mail/`. Paste its link into your browser, choose **Verify email**, then sign in. Choose **Continue editing** to inspect the Forma sample, then **Record video → Confirm and record**.
+1. Select **Create account**. Use a test email and a unique password of at least 12 characters. By default, open the latest `verify-*.txt` for your address in `platform/.local/mail/`. Paste its link into your browser, choose **Verify email**, then sign in. Choose **Open example** to inspect the Forma sample, then **Record video → Confirm and record**.
 2. Close the tab once the job appears. Leave the server running. Sign in with the same account in another browser on this computer. Select the same workspace and project if needed.
 3. Choose **Recordings → Play** when the job is ready. Play the MP4, then download the video and report.
 4. [Pair a computer](#pair-a-computer) to record the same sample with a CLI you start separately. Try cancelling during recording. A new attempt requires a new **Start recording** action.
 
 **Settings → New workspace** creates a separate workspace with a starter scenario. Switch workspaces in the sidebar. Recordings retain the version used when they started.
+
+### Start a demo
+
+Home offers starting points when the only project is the untouched Forma sample. **Skip for now** remembers your choice for that account and workspace in this browser. **New demo** on Home or Recordings brings back these choices. The sidebar remains available throughout.
+
+- **Record my website** saves a one-page scenario with an editable hold time, initially ten seconds. Choose a recorder and review its settings. Cancel to keep editing the saved scenario.
+- **Capture my actions** saves the starting page. In the editor, choose the browser, then **Capture actions**. Review the steps and replace omitted text before adding them. Choose **Record video** separately.
+- **Upload a recording** creates a named demo when you approve a private upload. To add a take to an existing scenario, use **Recordings → Upload screen recording** instead.
+- **Import a scenario** opens an ItsaDemo JSON file for review. **Start with a blank scenario** opens the manual editor.
+- **Try an example** lets you inspect or record the Forma walkthrough.
+
+Run `npm run test:onboarding --prefix platform` with the local PostgreSQL service, Chrome and FFmpeg. It uses a temporary database and an in-memory verification inbox. The local test selects a recorder without visiting a customer site and verifies a private MP4 upload through rendering and download.
 
 ### Pair a computer
 

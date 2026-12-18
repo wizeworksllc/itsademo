@@ -45,7 +45,7 @@ try {
   const line='[data-field=line]'
   const desktop=await open(1440,true)
   desktop.setDefaultTimeout(7500)
-  await desktop.click('[data-act=new]')
+  await desktop.click('[data-act=blank]')
   await desktop.selectOption('#prompt [name=origin]','')
   await desktop.fill('#prompt [name=title]','Onboarding')
   await desktop.click('#prompt .primary')

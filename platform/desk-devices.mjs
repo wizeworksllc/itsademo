@@ -205,12 +205,19 @@ export function recordingDevices({api,space,project,find,canRefresh}){
    ['file','upload','Upload a screen recording','Add a video from this device to edit privately in Workspace.','Choose file'],
    ...(!managed&&runnable?[['options','settings','Recording setup','Check cloud availability or pair a computer.','View options']]:[])
   ]
+  const [first]=choices[0]
+  const suggestion=first==='local'?'Use this browser to keep your current sign-in.':
+   first==='cloud'?'The cloud browser is ready. No installation is needed.':
+   first==='setup'?'Your paired computer is online and can run this scenario.':
+   first==='file'?'No compatible recorder is online. Use your device’s screen recorder and upload the video here.':
+   'A paired browser is online. You’ll approve the request there.'
   const selection=ask('Record video',`<strong>${esc(item.name)} · v${item.version}</strong>
+   <small class="recordSuggestion">${esc(suggestion)}</small>
    ${needsAttention(state.kind)?`<div class="recorderHint"><strong>${esc(recorderMessage(state)[0])}</strong><small>${esc(recorderMessage(state)[1])}</small>${recorderActions(state)}${recorderHelp(state)}</div>`:''}
    ${!runnable?'<small>'+esc(w.requiresTab?'This scenario needs the browser extension for private sign-in.':w.issue||'Finish the scenario before running it in the cloud.')+'</small>':''}
    <div class="recordChoices" role="radiogroup" aria-label="Recording device">${choices.map(([id,icon,title,note],index)=>`
      <label><input type="radio" name="destination" value="${esc(id)}" ${index?'':'checked'}>${ic(icon)}
-     <span><strong>${esc(title)}</strong><small>${esc(note)}</small></span></label>`).join('')}</div>
+     <span><strong>${esc(title)}</strong>${index===0&&first!=='file'&&!needsAttention(state.kind)?'<small class="suggested">Recommended</small>':''}<small>${esc(note)}</small></span></label>`).join('')}</div>
    ${installed?'':installation()}`,choices[0][4])
   const form=document.querySelector('#prompt form')
   const reconnect=form.querySelector('[data-refresh-workspace]')

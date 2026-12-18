@@ -43,6 +43,7 @@
     "test:docker": "npm run build:docker && cd .. && node --test platform/docker-render.test.mjs && node platform/site-check.mjs && node platform/brand-check.mjs --docker-render --docker-record && node platform/check.mjs --azurite --docker-render --docker-record",
     "test:azurite": "cd .. && node platform/check.mjs --azurite",
     "test:workspace": "cd .. && node platform/desk-check.mjs && node platform/recovery-check.mjs",
+    "test:onboarding": "cd .. && node platform/onboarding-check.mjs",
     "test:brands": "cd .. && node platform/brand-check.mjs"
   },
   "dependencies": {
