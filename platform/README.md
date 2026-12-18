@@ -73,13 +73,24 @@ Open [the platform preview](http://127.0.0.1:4175/). The [local Workspace](http:
 
 Home offers starting points when the only project is the untouched Forma sample. **Skip for now** remembers your choice for that account and workspace in this browser. **New demo** on Home or Recordings brings back these choices. The sidebar remains available throughout.
 
-- **Record my website** saves a one-page scenario with an editable hold time, initially ten seconds. Choose a recorder and review its settings. Cancel to keep editing the saved scenario.
+- **Record my website** saves a one-page scenario with an editable hold time of 1–60 seconds, initially ten seconds. Review the recording settings or cancel to keep editing the saved scenario.
 - **Capture my actions** saves the starting page. In the editor, choose the browser, then **Capture actions**. Review the steps and replace omitted text before adding them. Choose **Record video** separately.
 - **Upload a recording** creates a named demo when you approve a private upload. To add a take to an existing scenario, use **Recordings → Upload screen recording** instead.
 - **Import a scenario** opens an ItsaDemo JSON file for review. **Start with a blank scenario** opens the manual editor.
 - **Try an example** lets you inspect or record the Forma walkthrough.
 
-Run `npm run test:onboarding --prefix platform` with the local PostgreSQL service, Chrome and FFmpeg. It uses a temporary database and an in-memory verification inbox. The local test selects a recorder without visiting a customer site and verifies a private MP4 upload through rendering and download.
+### Record a website without installing anything
+
+For a single timed page with no narration, Workspace checks which recorders can run the scenario. If there is no browser extension or online paired recorder, it skips the device picker. Reopening the scenario and choosing **Record video** repeats the check.
+
+1. When a live cloud browser is available, choose whether to sign in first and who can watch. The default is private. **Start recording** uses one cloud start. **Open private browser** keeps capture paused until you approve the starting screen.
+2. To use your own signed-in tab, choose **Record on this device instead**. This option opens directly when the cloud cannot record the page. **Check again** rechecks availability without making another scenario.
+3. Follow **Open website**, sign in and hide sensitive content. Return to Workspace, choose **Choose website tab** and share just that tab. Confirm the live preview shows the correct page. Workspace cannot verify the URL of a manually shared tab. Any navigation in that tab during capture can appear in the video.
+4. Start the timed recording or cancel the preview. Use **Stop recording** to finish early. The silent clip stays in the current page until you approve **Upload privately**. Discarding or closing the page loses the local take. The uploaded video is watermarked and has no automatic step timings.
+
+Tab capture requires a browser that supports sharing a single tab and encoding H.264 MP4. Workspace rejects windows, entire screens and unidentified surfaces. If sharing is unavailable, use your device’s screen recorder, review and trim the result, then choose **Upload a recording**. A full workspace needs free space before either path can save a video.
+
+Run `npm run test:onboarding --prefix platform` with local PostgreSQL, Chrome and FFmpeg. The check uses a disposable database and an in-memory verification inbox. It simulates cloud availability, limits and a small screen without tab sharing. An isolated Chrome profile shares a uniquely titled local fixture tab. The check records, reviews, uploads, renders and downloads a private MP4 without visiting a customer site.
 
 ### Pair a computer
 

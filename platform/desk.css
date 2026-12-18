@@ -483,6 +483,24 @@ dialog p{overflow-wrap:anywhere}
  #bar [data-act=skip]{margin-left:auto;min-height:40px}
 }
 #prompt:has([name=start]) form{gap:11px}
+.websiteSummary{display:flex;align-items:center;gap:12px;padding:12px;border-radius:8px;background:var(--fog)}
+.websiteSummary>.icon{width:23px;height:23px;color:var(--red)}
+.websiteSummary>div{min-width:0}
+.websiteSummary small{margin-top:3px}
+.websiteTake{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.websiteTake h2{margin:0}
+.websiteTake [data-prepare] p{margin:0}
+#prompt:has(.websiteSummary) [role=alert]:empty{display:none}
+.websiteTake ol{padding-left:22px;line-height:1.5;margin:14px 0 18px}
+.websiteTake li+li{margin-top:9px}
+.websiteTake li::marker{color:var(--muted);font-weight:600}
+.websiteTake a{display:inline-flex;align-items:center;gap:3px;color:var(--red);font-weight:600}
+.websiteTake a .icon{width:14px;height:14px}
+.websiteTake [role=status]:empty{display:none}
+.websiteTake [data-prepare]>button,.websiteTake [data-record]{width:100%;min-height:44px;margin-top:8px}
+.websiteTake [data-live] video{display:block;margin-bottom:12px}
+.websiteTake footer{padding:0}
+.websiteTake [hidden]{display:none}
 #project-review{width:min(96vw,1290px);padding:0;max-height:94dvh;overscroll-behavior:contain}
 #project-review header{display:flex;align-items:start;justify-content:space-between;gap:16px;padding:18px 22px;border-bottom:1px solid var(--line)}
 #project-review h2{font-size:22px;margin-bottom:4px}

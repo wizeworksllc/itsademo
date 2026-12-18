@@ -142,7 +142,7 @@ export function recordingDevices({api,space,project,find,canRefresh}){
   const names=devices.filter(d=>d.online).map(d=>esc(d.name)+(d===here()?' · this browser':''))
   const request=here()?.request
   return `<section class="panel deviceStrip row">${ic('screen')}<div><strong>${request?'Recording requested':names.length?'Available to record':'Recording devices'}</strong>
-   <small>${request?esc(find(request.project)?.name):names.join('  /  ')||(available?'Pair this browser to receive requests from your other devices.':'Connect a browser or upload a screen recording from this device.')}</small></div>
+   <small>${request?esc(find(request.project)?.name):names.join('  /  ')||(available?'Pair this browser to receive requests from your other devices.':'Pairing is optional. You can start a website demo from this device.')}</small></div>
    ${request?btn('device:open','Review request','play','primary'):''}
    ${btn('nav:Devices','Devices','arrow')}</section>`
  }
@@ -197,6 +197,17 @@ export function recordingDevices({api,space,project,find,canRefresh}){
   const runnable=w.revision&&!w.requiresTab
   const managed=runnable&&(!w.selected.custom||w.live||w.siteCopy)&&w.runners.some(r=>r.target==='managed'&&r.online)
   const computer=runnable&&w.runners.some(r=>r.target==='device'&&r.online)
+  // Keep the same path after cancel, refresh or a retake. A manual recording
+  // cannot stand in for a scripted sequence or a sign-in checkpoint.
+  if(!installed&&!online.length&&!computer&&!needsAttention(state.kind)&&!w.siteCopy&&
+    item.steps===1&&/^https?:\/\//.test(item.origin)){
+   const {draft,version}=await api('projects/open',{},item.id)
+   if(version!==item.version)throw Error('The scenario changed. Refresh before recording.')
+   const scene=draft.scenes[0],step=scene.steps[0]
+   const seconds=step?.duration/1000
+   if(draft.scenes.length===1&&!scene.line&&step?.action==='pause'&&Number.isInteger(seconds)&&seconds>=1&&seconds<=60)
+    return {website:{url:draft.url,seconds}}
+  }
   const choices=[
    ...(installed&&state.kind!=='refresh'?[['local','screen','This browser','Use your existing sign-in. Choose the tab in the extension.','Link browser']]:[]),
    ...online.map(d=>[d.id,'screen',d.name,'Approve the recording in the extension on that device.','Send request']),

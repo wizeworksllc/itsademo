@@ -450,8 +450,8 @@ async function startWebsite(capture){
   <small>Use a page address without passwords, tokens or private links.</small>
   <label>Demo name (optional)<input name="title" maxlength="60" placeholder="Use the website name"></label>
   ${capture?'':'<label>Time on page (seconds)<input name="duration" type="number" min="1" max="60" required value="10"></label>'}
-  <p>${capture?'Save a scenario, then choose Capture actions in the editor. You can review each step before adding it. No video will be recorded.':'Save a one-page scenario and choose a recorder. You can edit the steps before recording.'}</p>`,
-  capture?'Open editor':'Choose recorder',data=>{
+  <p>${capture?'Save a scenario, then choose Capture actions in the editor. You can review each step before adding it. No video will be recorded.':'We’ll save this page as a scenario and check how you can record it. You’ll confirm before recording starts.'}</p>`,
+  capture?'Open editor':'Continue',data=>{
    const raw=data.url.trim()
    const url=URL.parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)?raw:'https://'+raw)
    if(!raw||/^[/?#]|^https?:(?!\/\/)/i.test(raw)||!url||url.href.length>2048||url.username||url.password||
@@ -499,10 +499,10 @@ async function importScenario(){
  await sync()
  await go('Editor',project)
 }
-async function screenRecording(item,newDemo=false){
+async function screenRecording(item,newDemo=false,recorded){
  const {uploadScreen}=await import('./desk-screen.mjs')
  const createProject=newDemo?name=>api('projects/create',{draft:{...blank(),name}}):null
- const job=await uploadScreen({space,items,item,createProject})
+ const job=await uploadScreen({space,items,item,createProject,recorded})
  if(job){
   await sync()
   track(job.project,job.id,'file')
@@ -514,6 +514,12 @@ async function execute(ids){
  if(devices&&ids.length===1&&!find(ids[0]).sample){
   const item=find(ids[0]),target=await devices.choose(item)
   if(!target)return
+  if(target.website){
+   const result=await setup.recording(item.id,'website',target.website)
+   if(result==='retry')return execute(ids)
+   if(result==='file'||result instanceof File)return screenRecording(item,false,result==='file'?null:result)
+   return
+  }
   if(target==='local'){
    if(editor&&activeId===item.id)return editor.connect()
    return go('Editor',item.id,null,{connect:true})
