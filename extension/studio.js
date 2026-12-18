@@ -2,7 +2,7 @@
 if (window===top && location.pathname==='/workspace' &&
     ['https://studio.itsademo.app','http://127.0.0.1:4175'].includes(location.origin)) {
   let current,origin,approval
-  const recorderBuild='0.5.5'
+  const recorderBuild='0.5.6'
   const device=(op,workspace,data={})=>chrome.runtime.sendMessage({channel:'browser-device',op,workspace,...data})
   async function devices(action,{workspace,project},body={}){
     const response=await fetch('/v1/browsers/'+action,{method:'POST',redirect:'error',

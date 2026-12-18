@@ -4,3 +4,4 @@ recordings/
 .env
 .env.local
 *.itsademo
+browser-stores/out/

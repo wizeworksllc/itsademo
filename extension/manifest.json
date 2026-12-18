@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
   "name": "ItsaDemo! Scenario Recorder",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "minimum_chrome_version": "126",
-  "description": "Build scenarios and record local walkthrough videos in the browser tab you choose.",
+  "description": "Capture steps in a tab you choose, replay them and record silent product demos with ItsaDemo Workspace.",
+  "homepage_url": "https://itsademo.app/recorder",
   "icons": {"16":"16.png","32":"32.png","48":"48.png","128":"128.png"},
   "action": {
     "default_title": "ItsaDemo! Scenario Recorder",

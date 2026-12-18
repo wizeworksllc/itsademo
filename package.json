@@ -11,6 +11,9 @@
     "itsademo": "./bin/itsademo.js"
   },
   "scripts": {
+    "store:build": "node browser-stores/build.mjs",
+    "store:test": "node browser-stores/check.mjs",
+    "store:kit": "node browser-stores/kit.mjs",
     "demo": "node bin/itsademo.js record examples/onboarding.yaml",
     "itsademo": "node bin/itsademo.js",
     "test": "node --test \"test/*.test.js\"",

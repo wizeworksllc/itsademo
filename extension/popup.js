@@ -7,6 +7,10 @@ async function show(){
     $('status').textContent='Idle'
     $('hint').textContent=error||'Open a scenario in Workspace and choose Use browser extension. Then come back here on your application tab.'
     const paired=await chrome.runtime.sendMessage({channel:'browser-device',op:'inbox'})
+    const workspace=document.createElement('button')
+    workspace.textContent='Open Workspace'
+    workspace.onclick=()=>chrome.tabs.create({url:'https://studio.itsademo.app/workspace'})
+    $('actions').append(workspace)
     if(paired?.length){
       $('hint').textContent='Open Recording devices to review incoming requests. Recording starts only after you approve.'
       for(const device of paired){
@@ -36,7 +40,7 @@ async function show(){
     }
     $('actions').append(b)
   }
-  const info='Actions happen on the real site. Clicks and option labels are captured. Supply test text in Workspace. Pause before signing in.'
+  const info='Actions happen on the real site. Workspace receives control identifiers and option labels. Supply test text in Workspace. Pause before signing in.'
   if(state==='running'){
     $('actions').dataset.run=JSON.stringify([link.id,link.private,link.here,link.match])
     if(link.private){
@@ -55,7 +59,7 @@ async function show(){
     button('studio','Return to Workspace')
     return
   }else if(state==='waiting'&&match){
-    $('hint').textContent='Link this tab to run or film a scenario from Workspace. Choose Capture actions to build new steps as you browse.'
+    $('hint').textContent='Link this tab for playback or video. Capture actions sends clicks, field identifiers and selected option labels to Workspace for review. Enter test text there. Pause before sign-in.'
     button('link','Link for playback or video')
     button('start','Capture actions')
     button('pick','Pick an element to verify')
