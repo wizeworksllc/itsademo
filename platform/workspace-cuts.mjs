@@ -1,15 +1,15 @@
 import { setupAssembly } from './assembly.mjs'
 import { setupMasks } from './masks.mjs'
 import { connectMedia } from './record.mjs'
-import { checkReport,offsets } from './evidence.mjs'
-import { lengthOf,maxClips } from './cut-plan.mjs'
+import { checkReport } from './evidence.mjs'
+import { maxClips } from './cut-plan.mjs'
+import { setMoments,downloadReport } from './review-markers.mjs'
 import { icon } from './ui.mjs'
 import { watchAccess } from './watch-access.mjs'
 
 const $=id=>document.getElementById(id)
 const label=record=>(record.take?'Recording':'Assembly')+' · '+new Date(record.updated).toLocaleString(undefined,
   {month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})+' · '+record.seconds.toFixed(1)+'s · '+(record.shared?'Public · Link only':'Private')
-const clock=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0')
 
 // Only the mask coordinates leave the tab. The worker reads the verified
 // original and returns a transient, flattened video to this review session.
@@ -77,36 +77,6 @@ function privateCopy(post) {
   }
 }
 
-function markers(report) {
-  if (report.kind==='assembly') {
-    let frame=0
-    return report.clips.map(c=>{
-      const at=frame/30
-      frame+=lengthOf(c)
-      return {at,name:c.title}
-    })
-  }
-  if (report.kind==='imported' && report.tabTiming) {
-    const verbs={click:'Click',type:'Enter text',select:'Select',hover:'Hover',assert:'Verify',focus:'Zoom in',highlight:'Highlight',wide:'Zoom out',pause:'Wait'}
-    const seek=ms=>Math.min(ms/1000,(report.frames-1)/report.fps)
-    let index=0
-    return report.tabTiming.flatMap(({name,steps},i)=>[
-      {at:i?seek(steps[0].at):0,name:name||'Scene '+(i+1),scene:true},
-      ...steps.map(({action,at})=>({at:seek(at),name:++index+'. '+verbs[action],step:true}))
-    ])
-  }
-  // Legacy extension recordings and ordinary MP4s have no step timeline.
-  if (report.kind!=='run') return []
-  const starts=report.sceneTiming?.starts
-  const times=offsets(report,report.output.seconds)
-  const scenes=[]
-  report.steps.forEach((step,i)=>{
-    if (step.step!==1) return
-    const frame=starts?.[scenes.length]
-    scenes.push({at:Number.isInteger(frame)?frame/30:times[i]??0,name:step.scene})
-  })
-  return scenes
-}
 
 export async function workspaceCuts({space,project,flush,leave,route,jobId,projectDraft,closed}) {
   const css=document.createElement('link')
@@ -253,37 +223,13 @@ export async function workspaceCuts({space,project,flush,leave,route,jobId,proje
       const report=checkReport(await post('jobs/'+record.id+'/report'))
       if (current!==ticket) return
       if (report.output.sha256!==record.checksum) throw Error('The video and report do not match.')
-      const points=markers(report)
-      const group=panel.querySelector('.moments')
-      group.hidden=!points.length
-      const heading=document.createElement('b')
-      heading.textContent=report.tabTiming?'Scenes and steps':record.take?'Scenes':'Chapters'
-      const buttons=points.map(({at,name,scene,step})=>{
-        const button=document.createElement('button'),time=document.createElement('time')
-        if (scene) button.className='scene-jump'
-        if (step) button.className='step-jump'
-        time.textContent=clock(at)+(step?'.'+Math.floor(at*10)%10:'')
-        button.append(time,name)
-        button.onclick=()=>{video.currentTime=at}
-        return button
-      })
-      group.replaceChildren(heading,...buttons)
-      video.ontimeupdate=()=>{
-        const index=points.findLastIndex(point=>point.at<=video.currentTime+.01)
-        buttons.forEach((button,i)=>button.setAttribute('aria-current',String(i===index)))
-      }
+      setMoments(panel.querySelector('.moments'),video,report)
       video.onerror=()=>{if (current===ticket) notice('Playback unavailable. Reopen the recording to retry.')}
       video.src=media(record.id)
       access.show(record.id)
       $('take-mask').onclick=()=>masks(record,report,video)
       $('take-download').href=media(record.id,'download')
-      $('take-report').onclick=()=>{
-        const a=document.createElement('a')
-        a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
-        a.download='recording-'+record.id.slice(0,8)+'.run.json'
-        a.click()
-        setTimeout(()=>URL.revokeObjectURL(a.href),30000)
-      }
+      $('take-report').onclick=()=>downloadReport(report,record.id)
       $('review-details').textContent=record.take?'Revision '+record.revision.slice(0,12):report.frames+' frames · 30 fps'
       $('take-add').hidden=!record.take
       $('take-add').disabled=entry.assembly.length>=maxClips

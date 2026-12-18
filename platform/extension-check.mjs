@@ -302,15 +302,22 @@ try{
  const details=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',renderedPath]))
  assert.equal(details.streams[0].r_frame_rate,'30/1')
  assert.ok(Math.abs(Number(details.format.duration)-Number(probe.format.duration))<0.1)
+ // The green/blue test page has no red artwork. Only its rendered copy has the logo.
+ function hasLogo(path){
+  const corner=execFileSync('ffmpeg',['-v','error','-i',path,'-frames:v','1','-vf','crop=iw/8:ih/12:iw-ow:ih-oh','-f','rawvideo','-pix_fmt','rgb24','-'])
+  return corner.some((r,i)=>i%3===0&&r>150&&r-corner[i+1]>70&&r-corner[i+2]>70)
+ }
+ assert.equal(hasLogo(moviePath),false)
+ assert.equal(hasLogo(renderedPath),true)
  console.log('Rendered private MP4',renderedPath)
  // A successful download alone doesn't exercise the review player.
  const player=await browser.newPage()
  const reviewUrl=origin+'/studio#'+render.workspace+'/'+render.project_id+'/review/'+render.id
- async function verifyPlayer(legacy=false){
+ async function verifyPlayer(legacy=false,workspace=false){
   const video=player.locator('#review-video')
   await video.waitFor({state:'visible',timeout:10000})
-  assert.equal(player.url(),reviewUrl)
-  assert.equal(await player.inputValue('#review-pick'),render.id)
+  assert.equal(player.url(),workspace?reviewUrl.replace('/studio#','/workspace#'):reviewUrl)
+  if(!workspace)assert.equal(await player.inputValue('#review-pick'),render.id)
   const moments=player.locator('#project-review .moments')
   if(legacy)assert.ok(await moments.isHidden())
   else{
@@ -343,13 +350,30 @@ try{
  await player.click('nav [data-act="nav:Recordings"]')
  await player.waitForSelector('#bar:has-text("Recordings")')
  await player.locator('button[data-act="play:'+render.id+'"]:has-text("Play")').click()
- await verifyPlayer()
+ await verifyPlayer(false,true)
+ await player.waitForSelector('#audience-label:has-text("Private")')
+ await player.goBack()
+ await player.waitForSelector('#project-review',{state:'detached'})
+ await player.fill('#query','No such video')
+ await player.waitForSelector('.films .empty')
+ await player.fill('#query','')
+ await player.selectOption('[data-filter=status]','Public')
+ await player.waitForSelector('.films .empty')
+ await player.selectOption('[data-filter=status]','Private')
+ await player.waitForSelector('.films article')
+ await player.setViewportSize({width:390,height:844})
+ await player.goto(reviewUrl.replace('/studio#','/workspace#'))
+ await verifyPlayer(false,true)
+ assert.ok(await player.locator('#project-review').evaluate(p=>p.scrollWidth<=p.clientWidth+1))
+ await player.keyboard.press('Escape')
+ await player.waitForSelector('#project-review',{state:'detached'})
+ await player.waitForURL(origin+'/workspace')
  await player.route('**/jobs/'+render.id+'/report',async route=>{
   const response=await route.fetch(),report=await response.json()
   delete report.tabTiming
   await route.fulfill({response,json:report})
  })
- await player.reload()
+ await player.goto(reviewUrl)
  await verifyPlayer(true)
  await player.close()
  console.log('Extension render plays and seeks from its review link and the Recordings list.')

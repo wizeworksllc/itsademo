@@ -1,6 +1,7 @@
 import { $,esc,btn,ic,options,when,tag,tabs,mark,flatten,nameOf,notify,ask } from './desk-ui.mjs'
 import { blank,readEditable,readTabDraft,toScenario } from './model.mjs'
 import { scenarioEditor } from './scenario-editor.mjs'
+import { reviewRecording } from './desk-review.mjs'
 
 const preview=false
 let space=sessionStorage.getItem('space'),current=sessionStorage.getItem('project')
@@ -72,11 +73,14 @@ function queue(){
 const thumb=j=>preview?`<img src="${j?.image||'/frame-1.png'}" alt="">`:j?`<video muted playsinline preload="metadata" src="${media(j,'movie')}#t=0.1"></video>`:'<img src="/frame-1.png" alt="Forma">'
 const recent=()=>runs.filter(j=>j.state==='completed'&&find(j.project))
 function recordings(limit){
- return `<div class="films">${recent().slice(0,limit).map(j=>`<article><button class="poster" data-act="play:${j.id}">${thumb(j)}<time>▶ ${duration(j.seconds)}</time></button>
- <div><strong>${esc(j.title||find(j.project).name)}</strong><small>${when(j.time)}</small><small>${j.shared?'Public · Link only':'Private'}</small>
- <div class="row">${btn('play:'+j.id,'Play','play')}${preview?btn('play:'+j.id,'Review','recordings'):`<a class="button" href="${media(j,'download')}" download>${ic('download')} MP4</a>`}</div></div></article>`).join('')||'<p class="empty">Your completed recordings will appear here.</p>'}</div>`
+ const all=recent()
+ const videos=limit?all.slice(0,limit):all.filter(j=>matches({...find(j.project),status:j.shared?'Public':'Private'}))
+ const empty=all.length?'No matching recordings. Try a different filter.':'Your completed recordings will appear here.'
+ return `<div class="films">${videos.map(j=>`<article><button class="poster" data-act="play:${j.id}" aria-label="Play ${esc(j.title||find(j.project).name)}">${thumb(j)}<time>▶ ${duration(j.seconds)}</time></button>
+ <div><strong>${esc(j.title||find(j.project).name)}</strong><small>${when(j.time)}</small><small>${j.shared?'Public · Link only':'Private'}${j.assembled?' · Assembly':''}</small>
+ <div class="row">${btn('play:'+j.id,'Play','play')}${preview?btn('play:'+j.id,'Review','recordings'):`<a class="button" href="${media(j,'download')}" download>${ic('download')} MP4</a>`}</div></div></article>`).join('')||'<p class="empty">'+empty+'</p>'}</div>`
 }
-function search(){return `<label class="search">${ic('search')}<input type="search" placeholder="Search ${page==='Applications'?'applications':'scenarios'}…" aria-label="Search" id="query" value="${esc(filter.query)}"></label>`}
+function search(){return `<label class="search">${ic('search')}<input type="search" placeholder="Search ${page==='Home'?'scenarios':page.toLowerCase()}…" aria-label="Search" id="query" value="${esc(filter.query)}"></label>`}
 function filt(k,name,arr){return `<select aria-label="${name}" data-filter="${k}">${options([['',name],...new Set(arr)],filter[k])}</select>`}
 const statuses=()=>filt('status','All statuses',items.map(x=>x.status))
 function home(){
@@ -101,6 +105,7 @@ const matches=x=>(x.name+' '+(x.app||'')).toLowerCase().includes((filter.query||
 function results(){
  const el=$('#results')
  if(!el)return
+ if(page==='Recordings'){el.innerHTML=recordings();return}
  const scenarios=page==='Scenarios',applications=page==='Applications'
  const rows=(applications?apps:items).filter(matches)
  if(scenarios){
@@ -157,7 +162,8 @@ async function inspect(){
 function render(){
  frame()
  $('#main').innerHTML=page==='Home'?home():['Applications','Scenarios'].includes(page)?library():
- page==='Recordings'?panel('Recordings',recordings(),btn('classic','Storage and assembly','film')):
+ page==='Recordings'?`<div class="filters">${search()}${filt('app','All applications',apps.map(x=>x.name))}${filt('status','All visibility',['Private','Public'])}</div>`+
+  panel('Recordings','<div id="results"></div>',btn('classic','Storage and assembly','film')):
  page==='Queue'?panel('Production queue','<div id="queue">'+queue()+'</div>'):
  page==='Workers'?panel('Recording workers',ws.runners.map(r=>`<div class="queueRow">${ic('server')}<strong>${esc(r.name||r.id)}</strong>${tag(r.online?'Online':'Offline')}</div>`).join(''),btn('classic','Manage devices','server')):
  page==='Submissions'?panel('Submissions','<p class="empty">Submission tracking is planned. Download review videos from Recordings.</p>',btn('nav:Recordings','Recordings','recordings')):
@@ -261,6 +267,31 @@ async function execute(ids){
  }catch(e){throw Error(n+' runs confirmed. Check the queue before retrying. '+e.message)}
  finally{await sync();await go('Queue')}
 }
+const reviewRoute=()=>/^#([a-f0-9-]{36})\/([a-f0-9-]{36})\/review\/([a-f0-9-]{36})$/.exec(location.hash)
+function openReview(){
+ const route=reviewRoute()
+ const job=route&&route[1]===space&&recent().find(j=>j.project===route[2]&&j.id===route[3])
+ if(!job){
+  history.replaceState(null,'',location.pathname)
+  return notify('This recording is unavailable in this workspace.')
+ }
+ const hash=location.hash
+ let updated=false
+ reviewRecording({job,hash,media,title:job.title||find(job.project).name,
+  post:(path,body)=>api(path,body,job.project),
+  changed:(_,shared)=>{job.shared=shared;updated=true},
+  onClose:()=>{
+   if(location.hash===hash){
+    if(history.state?.review)history.back()
+    else history.replaceState(null,'',location.pathname)
+   }
+   if(updated&&!editor){
+    if(page==='Recordings')results()
+    else if(page==='Home')render()
+   }
+  }
+ })
+}
 async function act(action){
  const [a,id]=action.split(':')
  const app=apps.find(x=>x.name===activeApp)
@@ -296,9 +327,8 @@ async function act(action){
    const j=runs.find(j=>j.id===id)
    if(!j)return
    if(preview)return ask(j.title||find(j.project).name,thumb(j)+'<p>This is a sample still. Workspace recordings play the actual MP4.</p>','Close')
-   if(editor?.dirty()&&!confirm('Leave this draft without saving?'))return
-   location.assign('/studio#'+encodeURIComponent(space)+'/'+encodeURIComponent(j.project)+'/review/'+encodeURIComponent(id))
-   return
+   history.pushState({review:true},'','#'+space+'/'+j.project+'/review/'+id)
+   return openReview()
   }
   case 'classic':return classic(activeId)
  }
@@ -327,20 +357,31 @@ document.addEventListener('change',e=>{
  }
 })
 async function boot(){
+ const route=!preview&&reviewRoute()
+ if(route){space=route[1];current=route[2]}
  try{ws=await api('workspace')}catch(e){
   if(e.status!==404)throw e
   space=current=null;ws=await api('workspace')
  }
  space=ws.active.id;current=ws.selected.id
+ if(route&&space===route[1]){
+  sessionStorage.setItem('space',space)
+  sessionStorage.setItem('project',current)
+ }
  await sync()
  activeId=items[0]?.id
- await go('Home')
+ await go(route?'Recordings':'Home')
+ if(route)openReview()
+ if(!preview)window.addEventListener('popstate',()=>{
+  $('#project-review')?.close()
+  if(reviewRoute())openReview()
+ })
  setInterval(async()=>{
-  if(working||editor||document.hidden||$('#prompt').open||!['Home','Queue','Recordings'].includes(page))return
+  if(working||editor||document.hidden||$('dialog[open]')||$('#query:focus')||!['Home','Queue','Recordings'].includes(page))return
   const before=JSON.stringify(runs)
   try{
    await sync()
-   if(!editor&&!working&&before!==JSON.stringify(runs))render()
+   if(!editor&&!working&&!$('dialog[open]')&&before!==JSON.stringify(runs))render()
   }catch(e){showError(e)}
  },5000)
 }

@@ -42,7 +42,7 @@ export async function catalog(db,scope,action,body) {
     delete item.url
   }
   const runs=(await db.query(`SELECT id,project_id AS project,updated::float8 AS time,seconds,scene,state,runner,
-    assembly IS NOT NULL AS assembled,share_id IS NOT NULL AS shared
+    assembly IS NOT NULL AS assembled,share_id IS NOT NULL AS shared,checksum
     FROM jobs WHERE workspace=$1 AND state NOT IN ('trashed','deleted') ORDER BY ordinal DESC LIMIT 500`,[space])).rows
   return {items,sites,runs}
 }

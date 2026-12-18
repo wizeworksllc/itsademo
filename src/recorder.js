@@ -28,12 +28,13 @@ async function popupLayer(parent) {
 
 // Chromium sends frames only when content changes. Repeat the latest frame on a
 // real-time clock so pauses and typing survive FFmpeg's constant-rate input.
-export function recorder(file, { width, height }, nativeWindow = false) {
+export function recorder(file, { width, height }, nativeWindow = false, badge) {
+  const fit = 'scale=' + width + ':' + height + ':force_original_aspect_ratio=decrease:out_range=tv,' +
+    'pad=' + width + ':' + height + ':(ow-iw)/2:(oh-ih)/2,setsar=1';
   const encoder = spawn(process.env.ITSADEMO_FFMPEG || 'ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-n',
     '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', 'pipe:0',
-    '-vf', 'scale=' + width + ':' + height + ':force_original_aspect_ratio=decrease:out_range=tv,' +
-      'pad=' + width + ':' + height + ':(ow-iw)/2:(oh-ih)/2,setsar=1',
+    ...(badge ? [...badge.input, '-filter_complex', '[0:v]' + fit + '[base];[base][1:v]' + badge.filter] : ['-vf', fit]),
     '-an', '-c:v', 'libx264', '-threads', '4', '-preset', 'veryfast', '-crf', '16',
     '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-movflags', '+faststart', file,
   ], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });

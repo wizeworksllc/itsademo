@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createInterface } from 'node:readline/promises';
 import { recorder } from './recorder.js';
+import { watermarkOverlay } from './watermark.js';
 import { glide, highlight, installCursor } from './cursor.js';
 import { prepareNarration, render, timeline } from './narration.js';
 import { profilePath } from './profile.js';
@@ -399,7 +400,8 @@ async function take(spec, output, options, log, outcomes) {
     await context.addInitScript(installCursor, { highlights: spec.highlights, color });
     if (options.preparedStart) await page.evaluate(installCursor, { highlights: spec.highlights, color });
     const helper = options.window && await compileCapture(tmp);
-    video = recorder(draft, spec.viewport, helper);
+    const badge = spec.presentation ? undefined : await watermarkOverlay(spec.viewport, tmp);
+    video = recorder(draft, spec.viewport, helper, badge);
     cast = await openActors(spec, options);
     const state = { pages: [page], video, color, handoff, control, viewport: spec.viewport, timeout: spec.timeout,
       secrets: options.secrets ?? new Map(), actors: cast.actors, preparedStart: options.preparedStart,

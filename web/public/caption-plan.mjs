@@ -167,13 +167,15 @@ export function paintCaption(ctx,track,text,w,h,server=false) {
   if (!text.trim()) return
   ctx.save()
   let font=Math.min(h*.044,w*.06)*track.size/100
+  // Keep the lower-right export mark clear in both the preview and final video.
+  const textWidth=w*(track.position==='top' ? .83 : .70)
   const face=()=>{ctx.font=server?font+'px CaptionInter':'700 '+font+'px Inter'}
   face()
   const lines=[]
   for (const paragraph of text.trim().split('\n')) {
     let line=''
     for (const word of paragraph.trim().split(/\s+/)) {
-      if (line && ctx.measureText(line+' '+word).width>w*.83) {
+      if (line && ctx.measureText(line+' '+word).width>textWidth) {
         lines.push(line)
         line=''
       }
@@ -182,7 +184,7 @@ export function paintCaption(ctx,track,text,w,h,server=false) {
     lines.push(line)
   }
   const widest=()=>Math.max(1,...lines.map(line=>ctx.measureText(line).width))
-  font*=Math.min(1,w*.83/widest(),h*.25/(font*(lines.length*1.26+.56)))
+  font*=Math.min(1,textWidth/widest(),h*.25/(font*(lines.length*1.26+.56)))
   face()
   const width=Math.min(w*.94,widest()+font*1.12),height=font*(lines.length*1.26+.56)
   const top=track.position==='top'?h*.056:h*.944-height

@@ -68,6 +68,10 @@ Cloud rendering accepts H.264 MP4s up to 256 MiB, ten minutes and 1,000 recorded
 
 ## Jump to a step
 
+In **Workspace → Recordings**, search by scenario name or filter by application and visibility. **Play** opens the video beside its timeline. Close the player to return to the same list. **Edit in Studio** opens the advanced editing tools in a separate tab.
+
+New Studio renders include a small ItsaDemo watermark in the lower right, including private videos. This does not change who can watch the recording. The local original downloaded directly from the extension stays clean. Existing videos keep their original appearance.
+
 For new extension videos rendered in Studio, open **Recordings**, choose **Play**, then select a scene or step to jump to it. The downloaded report includes scene names and the start time of each recorded action in milliseconds from the beginning of the video. Private sign-in steps and the time spent signing in are excluded. The timing data omits field values, selectors and highlight coordinates.
 
 Earlier renders and ordinary MP4 imports still play with the video controls. Record the scenario again to get an accurate timeline for a new take.

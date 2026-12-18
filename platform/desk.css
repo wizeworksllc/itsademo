@@ -302,6 +302,33 @@ dialog::backdrop{background:#17172250}
 dialog form{display:grid;gap:14px}
 dialog img{width:100%;max-height:40vh;object-fit:contain}
 dialog p{overflow-wrap:anywhere}
+#project-review{width:min(96vw,1290px);padding:0;max-height:94dvh;overscroll-behavior:contain}
+#project-review header{display:flex;align-items:start;justify-content:space-between;gap:16px;padding:18px 22px;border-bottom:1px solid var(--line)}
+#project-review h2{font-size:22px;margin-bottom:4px}
+#project-review header button{min-width:34px}
+#project-review p,#project-review .review-actions,#project-review #sharing{padding:15px 22px}
+#project-review .review-body{display:flex;min-height:0;background:#111215}
+#project-review video{display:block;flex:1;min-width:0;max-height:58dvh;aspect-ratio:16/9;object-fit:contain}
+#project-review .moments{flex:0 0 clamp(240px,24vw,330px);height:0;min-height:100%;overflow-y:auto;overscroll-behavior:contain;background:var(--paper)}
+#project-review .review-body:has(.moments:not([hidden])){height:min(58dvh,calc((min(96vw,1290px) - clamp(240px,24vw,330px))*9/16))}
+#project-review .moments b{display:block;background:var(--fog);border-bottom:1px solid var(--line);position:sticky;top:0;padding:12px 16px}
+#project-review .moments button{width:100%;text-align:left;justify-content:start;align-items:baseline;padding:9px 14px;white-space:normal;overflow-wrap:anywhere;border:0;border-radius:0;border-left:3px solid transparent}
+#project-review .moments .scene-jump{border-top:1px solid var(--line);font-weight:700}
+#project-review .moments .step-jump{font-size:13px;color:var(--muted)}
+#project-review .moments time{flex:none;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;min-width:64px}
+#project-review .button{text-decoration:none}
+#project-review .moments button[aria-current=true]{background:var(--tint);color:var(--red);border-left-color:var(--red)}
+#project-review #sharing{border-top:1px solid var(--line);background:var(--fog)}
+#project-review #sharing>div{flex:1 1 290px}
+#project-review #watch-url{width:100%}
+#project-review .review-actions a[target]{margin-left:auto}
+@media(max-width:760px){
+ #project-review .review-body,#project-review .review-body:has(.moments:not([hidden])){display:block;height:auto}
+ #project-review video{width:100%}
+ #project-review .moments{height:25dvh;min-height:0}
+ #project-review header,#project-review .review-actions,#project-review #sharing{padding:12px}
+ #project-review .review-actions a[target]{margin-left:0}
+}
 #playbackApproval form>*{margin:0}
 #playbackApproval .reviewSteps{padding:0 4px 0 30px;background:var(--fog);border-block:1px solid var(--line)}
 #playbackApproval li{padding:7px 0;font-size:13px;unicode-bidi:plaintext}
