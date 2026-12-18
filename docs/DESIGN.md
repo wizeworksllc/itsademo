@@ -11,7 +11,7 @@ The four supplied references establish the visual direction. Use the brand mark 
 | Home | Resume work | Inspect the production queue, search scenarios or download a recent MP4 |
 | Applications | Manage site addresses and environments | Choose an application to inspect its scenarios or start another |
 | Scenarios | Find, inspect, edit and run saved demonstrations | Compare versions and review past executions |
-| Scenario editor | Work on one definition using Visual, Script or Record | Validate, inspect, test a step, review runs or choose Brand and export |
+| Scenario editor | Edit steps or capture actions in Editor, edit the same definition in Script and review history in Runs | Validate, inspect, test a step, review runs or choose Brand and export |
 | Recordings | Play or save a completed video | Open the existing review player for visibility, masks and assembly |
 
 ## Visual rules
@@ -20,7 +20,8 @@ The four supplied references establish the visual direction. Use the brand mark 
 - At desktop width use a 228 px collapsible navigation rail, a 62 px toolbar and 16–22 px gutters. Keep workspace selection, worker availability and user identity at the bottom of the rail. Collapse navigation into a labeled menu on phones.
 - Prefer dense, readable lists with actual counts and timestamps. Put details in the adjacent panel. Separate row inspection from checkboxes for batch work. Filter changes must never preserve invisible batch selections.
 - Put the relevant action near the selected object. Show pending, successful and failed states with text as well as color. Reserve status colors for meaning.
-- Keep three resizable editor areas for ordered steps, browser and log, and the selected step. Support keyboard movement and resizing. Stack the panes on narrow screens.
+- Keep three resizable editor areas. In Editor, show the ordered steps, selected step settings and recording choices. During a session, move step settings to the right and put the active session in the center. Support keyboard movement and resizing. Stack the panes on narrow screens.
+- Reserve browser controls and the interactive page for a live cloud session. With the extension, show captured actions, playback progress and a way back to the linked tab. For the CLI, identify the paired computer and direct people to the production queue. Label the Forma simulation as a sample rehearsal.
 - Accept invalid work in progress where safe. Preserve invalid script text for correction. Parsing must succeed before replacing the visual draft. An older version opens as a draft and becomes current only on explicit save.
 
 ## Recording boundaries
@@ -35,7 +36,7 @@ Sign-in opens `/workspace` directly. The root page handles account access only. 
 
 The first edit in a session or after an explicit save preserves the previous version. Subsequent autosaves update the draft without retaining every intermediate edit. History covers a 20-version window. A conflicting edit can be kept as a copy. Script text stays in the editor until applied and restored versions require an explicit save. The catalog covers the latest 500 non-trashed jobs.
 
-Visual editing, script editing, scenario saves, batch requests, queue inspection, review and downloads use workspace data. For a single website scenario, **Run scenario** offers the current browser extension first when available, other available paired browsers, the cloud browser, a local screen recording and computers running the CLI. Cloud runs default to private and signed out. Batch admission is per scenario, subject to the existing capacity limits. Previously admitted jobs can continue if a later request fails.
+Visual editing, script editing, scenario saves, batch requests, queue inspection, review and downloads use workspace data. For a single website scenario, **Record video** offers the current browser extension first when available, other available paired browsers, the cloud browser, a local screen recording and computers running the CLI. Cloud runs default to private and signed out. Batch admission is per scenario, subject to the existing capacity limits. Previously admitted jobs can continue if a later request fails.
 
 ### Workspace controls
 
@@ -48,11 +49,11 @@ Visual editing, script editing, scenario saves, batch requests, queue inspection
 - **Recordings → Assemble** opens the selected scenario's saved edit. **Play → Edit video** opens a specific video for privacy masks or adding a clip. Creating a video takes you back to the Workspace queue. Saved edits protect their source recordings from deletion.
 - The new views share the existing assembly, masks, and brand controls with the standalone editor. Older Studio bookmarks still work. New notification links lead to Workspace and survive sign-in.
 
-The built-in sample uses simplified controls. Eligible public HTTPS applications open an isolated, temporary browser in the editor. Visual, Record and Script share one draft. Picking a target never activates it. In Visual, **Run once** tests an action without editing the draft. In Record, **Run & add** applies an action and inserts a step only after the browser acknowledges success. Pausing returns to Visual on the same page. Both actions can change the site. Private mode sends input through the private sign-in channel without adding steps.
+The built-in sample uses simplified controls. Eligible public HTTPS applications open an isolated, temporary browser in the editor. Editor and Script share one draft. **Capture actions** adds steps to that draft. Picking a target never activates it. In the live browser, **Run once** tests an action without editing the draft. During capture, **Run & add** applies an action and inserts a step only after the browser acknowledges success. **Pause capture** keeps the same page open. Switching away from Editor ends cloud action capture. Both actions can change the site. Private mode sends input through the private sign-in channel without adding steps.
 
 Keep confirmation beside the website so the selected control stays in view. **Esc** dismisses a pending action. The editor draws target outlines locally from control positions in the encrypted preview. Hovering over the preview does not move the remote pointer. Use the Hover action to trigger a site's own hover behavior. When a person picks a native dropdown, the worker can send a bounded list of enabled option labels over that channel. Only the chosen label belongs in a step. No browser controls or target outlines enter the recording.
 
-Single steps and ranges use the current page. Preview all reloads the starting URL in the same browser. Linking the [browser extension](BROWSER-EXTENSION.md) changes the primary action to **Run in tab**. Each rehearsal shows the exact steps for approval, uses the linked session and creates no video. **Record video** uses the linked tab and opens a local download after review. **Sign in privately** stops capture until the author explicitly resumes there. Disconnect to restore cloud recording for compatible projects. A cloud video run opens a fresh browser and repeats the scenario. Avoid rehearsing actions that cannot safely repeat. Submission tracking remains planned.
+Single steps and ranges use the current page. **Run scenario** tests every step from the starting page without producing a video. With the [browser extension](BROWSER-EXTENSION.md), each rehearsal shows the exact steps for approval and uses the linked session. **Record video** uses the linked tab and opens a local download after review. **Sign in privately** stops capture until the author explicitly resumes there. Disconnect to restore cloud recording for compatible projects. A cloud video run opens a fresh browser and repeats the scenario. Avoid rehearsing actions that cannot safely repeat. Submission tracking remains planned.
 
 The extension's review tab offers **Upload and render** for saved scenarios. Authors can instead select **Automatically upload privately** when approving a recording. Paired browsers remember that choice per workspace. The local download remains available. This path never reruns the website.
 

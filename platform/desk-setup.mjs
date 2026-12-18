@@ -100,6 +100,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find}){
   }
   const p=w.plan
   const form=await ask('Record on a computer',`<p><strong>${esc(w.selected.name)}</strong> · ${esc(p?.site||'Forma sample')}</p>
+    <p>The browser runs on the selected computer. Follow progress in the production queue.</p>
     <label>Computer<select name="device">${options(list.map(r=>[r.id,r.name+' · '+r.id.slice(0,8)]))}</select></label>
     ${p?`<label>Browser<select name="session"><option value="fresh">Fresh browser</option>${p.site.startsWith('https://')?'<option value="profile">Dedicated Chrome profile for this site</option>':''}</select></label>
     <label>Save video and report<select name="storage"><option value="local">On the paired computer only</option><option value="workspace" ${w.storageFull?'disabled':''}>Privately in this workspace</option></select></label>

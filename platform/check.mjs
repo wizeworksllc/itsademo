@@ -147,7 +147,7 @@ try {
   assert.notEqual(saved.revision,ws.revision)
   ws.revision=saved.revision
   await phone.screenshot({path:join(folder,'mobile.png'),fullPage:true})
-  await phone.click('[data-ed=run]')
+  await phone.click('[data-ed=video]')
   await submit(phone)
   await phone.waitForSelector('#bar h1:has-text("Production queue")')
   const home=page=>async()=> (await post(page,'workspace',{},ws)).json()

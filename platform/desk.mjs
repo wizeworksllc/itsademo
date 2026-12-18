@@ -84,7 +84,7 @@ function queueNote(j){
  if(j.state==='awaiting')return 'Approve in the terminal'
  if(j.assembled)return j.state==='queued'?'Waiting for renderer':'Rendering video'
  if(j.state==='preparing'&&j.interactive)return 'Private sign-in'
- if(j.sceneCount)return 'Scene '+(j.scene+1)+' of '+j.sceneCount
+ if(j.sceneCount)return (j.target==='device'?'Paired computer · ':'')+'Scene '+(j.scene+1)+' of '+j.sceneCount
  if(j.target==='device')return 'Paired computer'
  return j.state==='queued'?'Waiting for a cloud browser':'Recording scenario'
 }
@@ -128,7 +128,7 @@ function home(){
  return (devices?.strip()||'')+`<div class="homeGrid">${panel('Continue where you left off',`<div class="resume"><div class="poster">${cover}</div>
  <div><h3>${esc(x.name)}</h3><div class="row">${mark(x.app)}${esc(x.app)}</div>${tag(x.status)}
  <div class="row muted">${ic('list')} ${x.steps} steps ${ic('clock')} v${x.version}</div>
- ${btn('edit:'+x.id,'Continue editing','annotate','primary')}${btn('run:'+x.id,'Run scenario','play')}</div></div>`)}
+ ${btn('edit:'+x.id,'Continue editing','annotate','primary')}${btn('run:'+x.id,preview?'Run rehearsal':'Record video',preview?'play':'circle')}</div></div>`)}
  ${panel('Production queue','<div id="queue">'+queue()+'</div>',btn('nav:Queue','View queue','arrow'))}</div>
  ${panel('Your scenarios','<div id="results"></div>','<div class="row">'+search()+statuses()+'</div>')}
  ${panel('Recent recordings',recordings(3),btn('nav:Recordings','View all recordings','arrow'))}`
@@ -149,7 +149,7 @@ function results(){
  const rows=(applications?apps:items).filter(matches)
  if(scenarios){
   for(const id of batch)if(!rows.some(x=>x.id===id))batch.delete(id)
-  $('#batch').innerHTML=btn('batch','Run selected ('+batch.size+')','play','accent')+(batch.size?btn('uncheck','Clear selection','close','plain'):'')
+  $('#batch').innerHTML=btn('batch',(preview?'Rehearse':'Record')+' selected ('+batch.size+')',preview?'play':'circle','accent')+(batch.size?btn('uncheck','Clear selection','close','plain'):'')
   $('#batch button').disabled=!batch.size
  }
  if(applications&&!rows.some(a=>a.name===activeApp))activeApp=rows[0]?.name
@@ -192,7 +192,7 @@ async function loadDetail(seq){
  const info=app?host(x.sites[0].origin):x.app
  side.innerHTML=`<div class="row identity">${mark(x.name)}<div><h3>${esc(x.name)}</h3><small>${esc(info)}</small></div>${app?'':btn('edit:'+x.id,'Open scenario','northeast')}</div>
  ${tabs('tab',app?['Overview','Environments','Settings']:['Overview','Runs','Versions'],detail)}
- <div id="info"></div><footer>${app?btn('create','Create scenario','play','primary'):btn('edit:'+x.id,'Edit scenario','annotate','primary')+btn('run:'+x.id,'Run scenario','play')}</footer>`
+ <div id="info"></div><footer>${app?btn('create','Create scenario','play','primary'):btn('edit:'+x.id,'Edit scenario','annotate','primary')+btn('run:'+x.id,preview?'Run rehearsal':'Record video',preview?'play':'circle')}</footer>`
  const infoEl=$('#info')
  if(app){
   const names=`<h3>Environments</h3>${x.sites.map((s,j)=>`<div class="history">${tag(s.environment)}<span>${esc(host(s.origin))}</span>${s.origin&&s.origin!=='forma'?btn('site:'+j,'','annotate','','Edit environment'):''}</div>`).join('')}`
@@ -261,7 +261,7 @@ async function go(next,id,restore,extra={}){
   const x=find(id)
   editor=scenarioEditor({data,restore,item:x,space,preview,sites:apps.flatMap(x=>x.sites),records:()=>records(x),
    api:(path,body)=>api(path,body,id),
-   tools:()=>tools(id),setup:()=>preview?tools(id):setup.recording(id),run:()=>execute([id]),history:()=>go('Scenarios',id).then(()=>{if(!editor){detail='Versions';results()}}),
+   tools:()=>tools(id),setup:method=>preview?tools(id):setup.recording(id,method),recordVideo:()=>execute([id]),history:()=>go('Scenarios',id).then(()=>{if(!editor){detail='Versions';results()}}),
    save:async(draft,version,checkpoint)=>{
     const result=await api('projects/update',{draft,version,checkpoint},id)
     // A failed catalog refresh must not turn a successful write into a conflict.
@@ -347,9 +347,9 @@ async function execute(ids){
   plans.push({id,w,body:{request:crypto.randomUUID(),revision:w.revision,target:'managed',visibility:'private',...(w.live?{live:w.live.id}:w.siteCopy?{snapshot:w.siteCopy.sha256}:{})}})
  }
  const risk=plans.some(({w})=>w.selected.custom&&!w.siteCopy)
- const ok=await ask('Run '+(ids.length===1?'scenario':ids.length+' scenarios')+'?',`<p>${preview?'Offline rehearsal only. No websites will be contacted.':'Record privately in the cloud, signed out. Each run uses one cloud start. For sign-in or device recording, use Recording options in the scenario editor.'}</p>
+ const ok=await ask(preview?'Run rehearsal?':ids.length===1?'Record video?':'Record '+ids.length+' videos?',`<p>${preview?'Offline rehearsal only. No websites will be contacted.':'Record privately in the cloud, signed out. Each run uses one cloud start. For sign-in or device recording, use Recording options in the scenario editor.'}</p>
  ${plans.map(({w})=>`<p><strong>${esc(w.selected.name)}</strong><br>${esc(w.plan?.site||'Forma sample')} · ${w.plan?.inputs||0} inputs</p>`).join('')}
- ${risk?'<label class="check"><input required type="checkbox">I reviewed these actions and approve changes, including any publishing, submissions or account updates.</label>':''}`,preview?'Run rehearsal':'Confirm and run')
+ ${risk?'<label class="check"><input required type="checkbox">I reviewed these actions and approve changes, including any publishing, submissions or account updates.</label>':''}`,preview?'Run rehearsal':'Confirm and record')
  if(!ok)return
  let n=0
  try{

@@ -231,12 +231,27 @@ footer button{flex:1;min-height:40px;font-size:15px}
 .script{display:flex;flex-direction:column}
 #json{flex:1;font:14px/1.6 var(--mono);resize:none;border:0;background:#fafbfd;white-space:pre;min-height:340px}
 #web{font-size:12px;flex:1;container-type:inline-size}
-.methodList{padding:6px 18px;max-width:760px;width:100%;margin:auto;overflow:auto}
-.methodList>div{display:grid;align-items:center;grid-template-columns:auto 1fr auto;gap:12px;padding:20px 0}
+.methodList{padding:0 18px;max-width:760px;width:100%;margin:0 auto;overflow:auto;container-type:inline-size}
+.methodList>div{display:grid;align-items:start;grid-template-columns:20px minmax(0,1fr);gap:9px;padding:14px 0}
 .methodList>div+div{border-top:1px solid var(--line)}
 .methodList>div>svg,.tabTitle svg{color:var(--red);width:20px;height:20px}
-.methodList small{margin-top:4px}
-.methodList button{min-width:178px;min-height:36px;font-size:13px}
+.methodList small{margin-top:4px;line-height:1.45}
+.methodList select{width:100%;font-size:14px}
+.methodList>div>button{grid-column:2;justify-self:start;min-height:35px;font-size:13px;max-width:100%;white-space:normal}
+.methodList .runBar{grid-column:2;padding:0;border:0}
+.methodList .runBar button{font-size:12px}
+.methodList .runBar button:hover{color:var(--red)}
+.stepDetail .config{padding:19px 20px}
+.stepDetail .config details{padding-top:15px;border-top:1px solid var(--line)}
+.stepDetail .config summary{font-weight:600}
+.stepDetail .config select{width:100%}
+.stepDetail .config .row [data-ed=remove]{margin-left:auto}
+.stepDetail .config .row [data-ed=remove]:hover{color:var(--red);background:var(--tint)}
+.panes[data-surface=extension] #web{display:flex;flex-direction:column}
+.panes[data-surface=extension] .tabAuthor{font-size:14px;gap:14px;padding:18px}
+.tabAuthor [role=status]{background:var(--fog);border-radius:6px;padding:12px;color:var(--ink)}
+.tabProgress{font-size:13px;font-variant-numeric:tabular-nums}
+.tabProgress progress{width:100%;height:10px;accent-color:#167431}
 .tabAuthor{display:flex;flex-direction:column;gap:10px;padding:16px;min-height:0;max-height:100%}
 .tabTitle{display:flex;align-items:center;gap:8px}
 .tabTitle span{margin-left:auto;color:var(--muted)}
@@ -251,13 +266,18 @@ footer button{flex:1;min-height:40px;font-size:15px}
 .tabAuthor li small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tabAuthor li input{width:100%;margin-top:6px}
 .tabAuthor [aria-invalid]{outline:1px solid var(--red)}
-@container(max-width:480px){
- .methodList>div{grid-template-columns:auto 1fr;gap:7px 10px;padding:12px 0}
- .methodList button{grid-column:2;justify-self:start}
+@container(max-width:310px){
+ .methodList>div>button,.methodList .runBar{grid-column:1/-1}
+ .methodList .runBar .icon{display:none}
+}
+@container(min-width:520px){
+ .methodList>div{grid-template-columns:20px minmax(0,1fr) auto}
+ .methodList>div>button{grid-column:3;align-self:center}
+ .methodList .runBar{grid-column:2/-1}
 }
 .liveTools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:7px 12px}
 .liveTools button,.address button{font-size:12px;min-height:26px;padding:4px 7px}
-.liveTools .capturing{color:var(--red);border-color:#e9969d;background:var(--tint)}
+.editor .capturing{color:var(--red);border-color:#e9969d;background:var(--tint)}
 .capturing .icon{fill:currentColor}
 .liveControls[hidden],#liveAction[hidden],#liveAction [hidden]{display:none}
 #liveAction{background:#fff8f8;border-top:2px solid var(--red);margin-top:-2px}
@@ -420,6 +440,9 @@ dialog p{overflow-wrap:anywhere}
  .panes [role=separator],.noLeft .left,.noRight .right{display:none}
  .outline{max-height:235px}
  .center .view{min-height:375px}
+ .panes[data-surface=extension] .view{min-height:0;flex:auto}
+ .panes[data-surface=extension] #web{flex:auto;max-height:65dvh}
+ .panes[data-surface=edit] .methodList{overflow:visible}
  .center{gap:12px}
  .log{height:200px}
  .target{display:flex}
@@ -481,7 +504,11 @@ dialog p{overflow-wrap:anywhere}
  .panel #results td:first-child{width:100%}
  .panel #results td:last-child{margin-left:auto}
  .filters select{max-width:100%}
- .editTop button .icon{display:none}
+ .editTop :is([data-ed=validate],[data-ed=save]) .icon{display:none}
+ .editTop button[aria-label]{padding:5px;min-width:32px}
+ .editTop>.row:not(#sync-warning){width:100%}
+ .editTop :is([data-ed=validate],[data-ed=save]){flex:1}
+ .editTop :is([data-ed=run],[data-ed=video]){flex:1 0 46%}
  .runBar{gap:4px}
  .runBar button{font-size:11px;padding:5px}
  #saved{font-size:12px}

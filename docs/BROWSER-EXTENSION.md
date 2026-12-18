@@ -15,7 +15,7 @@ This development build recognizes the workspace at `http://127.0.0.1:4175/worksp
 ## Pair a browser and request a recording
 
 1. In the workspace where you want to save videos, open **Devices → Pair this browser**. Give this profile a recognizable name, such as Office laptop. Pair each browser profile separately. The browser can receive requests while Workspace is closed.
-2. Open the same workspace on any device. Home shows available browsers. Choose **Run scenario** on a saved website scenario. The extension in the current browser is selected first when available. Choose another online browser to request a recording there.
+2. Open the same workspace on any device. Home shows available browsers. Choose **Record video** on a saved website scenario. The extension in the current browser is selected first when available. Choose another online browser to request a recording there.
 3. On that computer, click the numbered extension icon, open the request in Workspace and choose **Review request**. Sign in to the same workspace if prompted. The request expires in ten minutes. A changed scenario needs a new request.
 4. Choose **Open website** or switch to its existing tab. Click the extension on the application tab, choose **Link for playback or video**, then choose **Record video** in Workspace. Review the address and every action before confirming. Sending the request never authorizes clicks, form submissions or sign-in.
 
@@ -45,7 +45,7 @@ MP4 and MOV files can contain H.264 or HEVC video up to 4K, ten minutes and 256 
 
 ## Capture and review
 
-1. Open a scenario, choose its starting page and select the step where you want to insert new actions. Choose **Use browser extension**.
+1. Open a scenario, choose its starting page and select the step where you want to insert new actions. In **Build and test**, select **Browser extension** and choose **Capture actions**.
 2. Choose **Open website** or switch to an existing tab on the same site. Begin at the scenario's actual starting page so playback starts in the right place. Sign in first.
 3. Click the pinned extension on that tab, check the scenario and website, and choose **Capture actions**. The REC badge indicates step capture. Actions you take on the website happen immediately. Discarding steps cannot undo changes to the website.
 4. Click controls, choose options and edit text fields. Leave a field to register its change. The extension records the field target without reading its text. **Pause recording** before sign-in, payment or other private activity. **Resume recording** continues on the same tab. **Pick an element to verify** adds a visibility check and pauses.
@@ -62,7 +62,7 @@ For an existing scenario, choose **Use browser extension**, switch to your appli
 | --- | --- |
 | **Run step** | Runs the selected step once on the current page. |
 | **Run from here** | Starts with the selected step on the current page and continues through the remaining scenes. |
-| **Run in tab** or **Preview all** | Opens the scenario's starting URL in the linked tab, then runs every step. This keeps the browser session and any existing account changes. |
+| **Run scenario** | Opens the scenario's starting URL in the linked tab, then runs every step. This keeps the browser session and any existing account changes. |
 | **Record video** | Runs the full scenario from its starting URL and opens a local video for review. |
 
 Size the application window before recording. Keep its proportions steady through sign-in and playback so zoom and highlights stay aligned. If the window changes shape, the extension stops the take. Check which actions already ran before starting again.
