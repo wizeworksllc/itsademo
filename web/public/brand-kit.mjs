@@ -127,7 +127,7 @@ export function profile(kit, projectName) {
 }
 
 // Small, uncompressed ZIP with fixed ASCII entry names. PNGs are already compressed.
-function zip(files) {
+export function zip(files) {
   const parts = [], index = []
   let offset = 0, indexSize = 0
   function header(...fields) {

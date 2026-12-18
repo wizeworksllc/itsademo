@@ -1,0 +1,17 @@
+{
+  "name": "Create a project in Forma",
+  "url": "https://itsademo.app/forma.html",
+  "embedded": false, "zoom": true, "voice": false, "captions": false, "highlights": true,
+  "scenes": [{
+    "name": "Create a project",
+    "line": "Choose New project, give it a name and add it to your gallery.",
+    "steps": [
+      {"action":"pause","duration":1400},
+      {"action":"click","by":"button","value":"New project"},
+      {"action":"type","by":"label","value":"Project name","input":"Spring collection"},
+      {"action":"pause","duration":1200},
+      {"action":"click","by":"button","value":"Create project"},
+      {"action":"pause","duration":1800}
+    ]
+  }]
+}

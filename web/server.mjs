@@ -7,6 +7,7 @@ import { localTakes } from './local-takes.mjs'
 import { sharedVideo } from './local-shares.mjs'
 
 const types = {
+  '.json': 'application/json; charset=utf-8',
   '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.mjs': 'text/javascript',
   '.png': 'image/png', '.woff2': 'font/woff2', '.mp4': 'video/mp4'
 }
@@ -15,6 +16,8 @@ const assets = new Map([
   ['/', 'public/index.html'], ['/workspace', 'public/local-workspace.html'], ['/your-ai', 'public/your-ai.html'],
   ['/site-connections','public/site-connections.html'],
   ['/recording-storage','public/recording-storage.html'],
+  ['/recorder','public/recorder.html'], ['/recorder-privacy','public/recorder-privacy.html'],
+  ['/forma.itsademo.json','public/forma.itsademo.json'],
   ['/logo.png', '../images/logo-full.png'], ['/favicon.png', '../images/favicon-128.png'],
   ['/mark.png', '../images/logo-mark.png']
 ])

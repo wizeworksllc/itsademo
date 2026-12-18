@@ -3,6 +3,7 @@
 !package-lock.json
 !deploy/site/nginx.conf
 !web/public/*.html
+!web/public/forma.itsademo.json
 !web/public/*.css
 !web/public/*.mjs
 !web/public/*.png

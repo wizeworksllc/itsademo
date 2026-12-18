@@ -64,7 +64,7 @@ details[open] summary::after{content:'−'}
 summary::-webkit-details-marker{display:none}
 details p{margin-bottom:20px}
 footer{border-top:1px solid var(--line)}
-footer .wrap{gap:24px;padding:40px 0}
+footer .wrap{flex-wrap:wrap;gap:24px;padding:40px 0}
 footer .logo{width:135px}
 footer span{color:var(--muted);font-size:14px}
 footer .inline{margin:auto 0 auto auto}
