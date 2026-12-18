@@ -6,7 +6,7 @@ Workspace runs in a browser. The managed service is designed for recording from 
 
 ## Try the local preview
 
-Sign-in opens [Workspace](../docs/DESIGN.md) directly. Start from Home, Applications, Scenarios, Recordings or Devices in the sidebar. **Settings** contains your account, storage and workspace controls. Existing Studio bookmarks redirect into Workspace.
+Sign-in opens [Workspace](../docs/DESIGN.md) directly. Start from Home, Applications, Scenarios, Recordings or Devices in the sidebar. **Settings** contains your account, storage and workspace controls. The same navigation stays available while you review, mask or edit a video, manage brands or export scenario files. On a phone, use the menu in the top bar. Existing Studio and tools bookmarks redirect into Workspace.
 
 ### Review and download
 

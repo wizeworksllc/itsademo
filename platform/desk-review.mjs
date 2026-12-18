@@ -4,7 +4,7 @@ import { watchAccess } from './watch-access.mjs'
 import { setMoments,downloadReport } from './review-markers.mjs'
 
 // Leave the originating list or unsaved editor mounted while a take is open.
-export function reviewRecording({job,title,post,media,edit,mask,changed,onClose}) {
+export function reviewRecording({job,title,post,media,edit,mask,changed,onClose,present}) {
  const panel=document.createElement('dialog')
  panel.id='project-review'
  panel.setAttribute('aria-labelledby','review-title')
@@ -37,8 +37,7 @@ export function reviewRecording({job,title,post,media,edit,mask,changed,onClose}
   panel.remove()
   onClose()
  }
- document.body.append(panel)
- panel.showModal()
+ present(panel)
  post('jobs/'+job.id+'/report').then(data=>{
   if(!panel.open)return
   const report=checkReport(data)

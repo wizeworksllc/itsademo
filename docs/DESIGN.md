@@ -32,7 +32,9 @@ External clicks, selections and text can change real accounts. Require an explic
 
 ## Current implementation
 
-Sign-in opens `/workspace` directly. The root page handles account access only. `/studio` redirects to Workspace and preserves old scenario, assembly and review bookmarks. Workspace loads the timeline, player and mask editor directly. Brand management and scenario file downloads remain on `/workspace/tools`. The separate loopback website also uses `/workspace`, with its own local library. Existing project JSON, API contracts, browser storage keys and the hosted origin are unchanged.
+Sign-in opens `/workspace` directly. The root page handles account access only. `/studio` and `/workspace/tools` redirect to Workspace and preserve old scenario, assembly, review and brand bookmarks. The separate loopback website also uses `/workspace`, with its own local library. Existing project JSON, API contracts, browser storage keys and the hosted origin are unchanged.
+
+The Workspace layout owns the sidebar, workspace switcher and mobile menu. Use `frame()` in `platform/desk.mjs` for regular pages and `present(panel)` for tools that temporarily replace the content while preserving the page underneath. Route navigation through `leaveTools()` so pending saves finish before switching views and failures keep the editor open. Reserve modal dialogs for focused forms, confirmations and private sessions.
 
 The first edit in a session or after an explicit save preserves the previous version. Subsequent autosaves update the draft without retaining every intermediate edit. History covers a 20-version window. A conflicting edit can be kept as a copy. Script text stays in the editor until applied and restored versions require an explicit save. The catalog covers the latest 500 non-trashed jobs.
 

@@ -3,39 +3,30 @@ import {bundle,loadKit,useWorkspaceBrands} from './brand-kit.mjs'
 import {readEditable,toScenario} from './model.mjs'
 import {download} from './download.mjs'
 
-const $=id=>document.getElementById(id)
-const status=message=>{$('status').textContent=message}
-const link=/^#([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/(tools|assemble|review)(?:\/([a-f0-9-]{36}))?)?$/.exec(location.hash)
-let closed=false
-function leave(){
- closed=true
- document.body.hidden=true
- location.replace('/')
-}
-new BroadcastChannel('itsademo-platform').onmessage=leave
-window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+import {ic} from './desk-ui.mjs'
 
-async function mount(){
- if(!link)throw Error('Open a scenario from Workspace to choose its videos and brand.')
- const [,space,project,route]=link
- if(route==='review'||route==='assemble')return location.replace('/workspace'+location.hash)
- const base='/workspace#'+space+'/'+project
- async function post(path,body={}){
-  const res=await fetch('/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json',
-   'X-Itsademo':'preview','X-Workspace':space,'X-Project':project},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)})
-  if(res.status===401)return leave()
-  const data=await res.json()
-  if(!res.ok)throw Error(data.error||'Unable to load the scenario.')
-  return data
- }
- const data=await post('projects/open')
- if(closed)return
- sessionStorage.setItem('space',space)
- sessionStorage.setItem('project',project)
+export function mountTools({data,post,project,present}){
+ const main=document.getElementById('main')
+ main.innerHTML=`<div class="tools-main">
+  <p role="status" id="status"></p>
+  <div id="tools">
+    <div><h2 id="tools-name"></h2><button class="btn secondary" id="record">${ic("back")} Back to scenario</button></div>
+    <section><h3>Brand</h3><p id="brand-name"></p>
+      <div><button id="brand-library" class="btn secondary">${ic("frame")}Manage brands</button>
+      <button id="detach" class="btn secondary">Remove from scenario</button></div>
+    </section>
+    <section><h3>Export scenario</h3><p id="export-note">Download an editable project or a script for the CLI. Files include the website address and text entered in your steps.</p>
+      <div><button id="project-file" class="btn secondary">${ic("download")}Save project file</button>
+      <button id="script-file" class="btn secondary">${ic("download")}Download CLI script</button>
+      <button id="copy-script" class="btn secondary">${ic("copy")}Copy script</button></div>
+    </section>
+  </div>
+</div>`
+ const $=id=>main.querySelector('#'+id)
+ const status=message=>{$('status').textContent=message}
  const encode=value=>JSON.stringify(value,null,2)+'\n'
- $('workspace-name').textContent=data.workspace
- $('record').href=base+'/edit'
- document.querySelector('h1').textContent=data.draft.name
+ $('record').dataset.act='edit:'+project
+ $('tools-name').textContent=data.draft.name
  const library={}
  useWorkspaceBrands(id=>post('brands/open',{id}))
  function showBrand(){
@@ -60,18 +51,20 @@ async function mount(){
    status('Saved version '+saved.version+' in '+data.workspace+'.')
   }finally{saving=false}
  }
- const brands=setupBrands({library,active:()=>data.draft,download,
+ const brands=setupBrands({present,library,active:()=>data.draft,download,
   async publish(selected,kit){
    const previous=library.brands.some(b=>b.id===selected)?selected:null
    Object.assign(library,await post(kit?'brands/save':'brands/remove',{version:library.version,previous,kit}))
   },
   apply:(brand,defaults)=>changeBrand({...data.draft,...defaults,brand})
  })
+ let pending=0
  function action(id,handler){
   $(id).onclick=async()=>{
+   pending++
    $(id).disabled=true
    status('')
-   try{await handler()}catch(e){status(e.message)}finally{$(id).disabled=false}
+   try{await handler()}catch(e){status(e.message)}finally{pending--;$(id).disabled=false}
   }
  }
  action('brand-library',async()=>{
@@ -96,7 +89,5 @@ async function mount(){
   status('CLI script copied.')
  })
  showBrand()
- status('')
- $('tools').hidden=false
+ return {busy:()=>saving||pending>0}
 }
-mount().catch(e=>status(e.message))

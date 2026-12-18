@@ -16,7 +16,7 @@ const usage=w=>{
   (!u.available&&u.availableAt?' · Next start '+when(u.availableAt):'')
 }
 
-export function workspaceSetup({api,workspace,changes,refresh,go,find}){
+export function workspaceSetup({api,workspace,changes,refresh,go,find,present}){
  const settings=()=>{
   const w=workspace()
   const waiting=w.cloudUsage?.waiting
@@ -84,7 +84,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find}){
   location.replace('/')
  }
  function storage(){
-  storagePanel(workspace().active,api,refresh,()=>workspace().active.id)
+  storagePanel(workspace().active,api,refresh,()=>workspace().active.id,present)
  }
  async function load(id){
   const w=await api('workspace',{},id)

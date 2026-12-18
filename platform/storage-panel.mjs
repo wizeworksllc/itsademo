@@ -9,7 +9,7 @@ function element(tag,text) {
   return node
 }
 
-export function storagePanel(workspace,post,refresh,current) {
+export function storagePanel(workspace,post,refresh,current,present) {
   const panel=$('storage-panel'),confirm=$('storage-confirm'),items=$('storage-items')
   const notice=$('storage-notice'),yes=$('storage-yes'),cancel=$('storage-cancel')
   const pages=[null]
@@ -155,6 +155,6 @@ export function storagePanel(workspace,post,refresh,current) {
   $('storage-workspace').textContent=workspace.name
   $('storage-content').hidden=true
   $('storage-policy').open=false
-  panel.showModal()
+  present(panel)
   load()
 }

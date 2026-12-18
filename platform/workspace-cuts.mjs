@@ -10,7 +10,7 @@ const label=record=>(record.take?'Recording':'Assembly')+' · '+new Date(record.
 
 // Only the mask coordinates leave the tab. The worker reads the verified
 // original and returns a transient, flattened video to this review session.
-function privateCopy(post) {
+function privateCopy(post,present) {
   const plans=new Map(),result=document.createElement('dialog')
   result.id='masked-result'
   result.setAttribute('aria-labelledby','masked-title')
@@ -33,7 +33,7 @@ function privateCopy(post) {
     if (url) URL.revokeObjectURL(url)
     url=null
   }
-  const edit=setupMasks({canLeave:()=>true,copy:{
+  const edit=setupMasks({present,canLeave:()=>true,copy:{
     inspect:(id,checksum,signal)=>post('assembly/mask-info',{id,checksum},signal),
     async render(id,plan) {
       const task=controller=new AbortController()
@@ -75,7 +75,7 @@ function privateCopy(post) {
 }
 
 
-export function workspaceCuts({space,leave,closed,afterExport}) {
+export function workspaceCuts({space,leave,closed,afterExport,present}) {
   let cutId='',draft,project
   const status=$('cut-save')
   const items=new Map(),entry={}
@@ -115,7 +115,7 @@ export function workspaceCuts({space,leave,closed,afterExport}) {
     group.before(add)
     group.after(help)
   }
-  const masks=privateCopy(post)
+  const masks=privateCopy(post,present)
   let version,records,desired,stored,pending,timer,busy=false
   const dirty=()=>desired!==stored
   const snapshot=()=>JSON.stringify({clips:entry.assembly,mix:entry.mix,captions:entry.subtitles,follow:entry.follow})
@@ -197,7 +197,7 @@ export function workspaceCuts({space,leave,closed,afterExport}) {
       $('assembly').inert=false
     }
   }}
-  const tools=setupAssembly({entry:()=>entry,projectDraft:()=>structuredClone(draft),save,recorder,listTakes:()=>[...items.values()]})
+  const tools=setupAssembly({present,entry:()=>entry,projectDraft:()=>structuredClone(draft),save,recorder,listTakes:()=>[...items.values()]})
   const dialog=$('assembly'),back=dialog.querySelector('.close')
   back.lastChild.textContent=' Back'
   $('cut-render').firstChild.textContent='Export video '
@@ -207,14 +207,22 @@ export function workspaceCuts({space,leave,closed,afterExport}) {
     e.preventDefault()
     back.click()
   })
-  back.onclick=async()=>{if(!busy&&await sync())dialog.close()}
+  async function close(){
+    if(busy)return false
+    if(!dialog.open)return true
+    if(!await sync()||dirty()||busy)return false
+    dialog.close()
+    return true
+  }
+  back.onclick=close
   return {
+    close,
     mask(job,report,video){
       if(busy||dirty()||pending)throw Error('Finish saving the video before masking.')
       project=job.project
       return masks(job,report,video)
     },
-    async edit(job,scenario){
+    async edit(job,scenario,active){
       if(busy||dialog.open||dirty()||pending)throw Error('Finish saving the current video first.')
       busy=true
       try{
@@ -223,6 +231,7 @@ export function workspaceCuts({space,leave,closed,afterExport}) {
         cutId=job.assembled?job.editSource:job.id||''
         draft=scenario
         await load()
+        if(!active())return
         const source=records.find(r=>r.id===cutId)
         if(cutId&&!source?.take)throw Error('This recording is no longer available.')
         $('assembly-heading').textContent='Edit video · '+draft.name

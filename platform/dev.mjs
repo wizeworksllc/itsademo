@@ -35,7 +35,7 @@ import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
-  ['/workspace/tools','desk-tools.html'],['/desk-tools.mjs','desk-tools.mjs'],['/desk-tools.css','desk-tools.css'],
+  ['/workspace/tools','desk.html'],['/desk-tools.mjs','desk-tools.mjs'],['/desk-tools.css','desk-tools.css'],
   ['/workspace','desk.html'],...['desk.css','desk.mjs','desk-devices.mjs','desk-setup.mjs','desk-handoff.mjs','desk-screen.mjs','desk-review.mjs','scenario-videos.mjs','scenario-videos.css','review-markers.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
   ['/watch','watch.html'],['/watch.mjs','watch.mjs'],
   ['/watch-access.mjs','watch-access.mjs'],
@@ -235,7 +235,11 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
           return res.end()
         }
         const file=assets.get(path)
-        if(path==='/workspace/tools'||path==='/workspace'){
+        if(path==='/workspace/tools'){
+          res.writeHead(302,{Location:'/workspace','Cache-Control':'no-store'})
+          return res.end()
+        }
+        if(path==='/workspace'){
           // Reuse just the editing dialogs shared with standalone projects.
           const dialogs=await readFile(new URL('../web/public/production-dialogs.html',import.meta.url),'utf8')
           const shell=await readFile(new URL(file,import.meta.url),'utf8')

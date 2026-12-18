@@ -13,7 +13,7 @@ const fps = 30
 const fields = ['x','y','width','height','color']
 const empty = ()=>({x:0,y:0,width:1,height:1,color:'#191a1f'})
 
-export function setupMasks({save,download,mask,canLeave,copy}) {
+export function setupMasks({save,download,mask,canLeave,copy,present=panel=>panel.showModal()}) {
   let active,plan,selected,frame,drag,animation
   if (copy) {
     exportPlan.hidden=true
@@ -243,7 +243,7 @@ export function setupMasks({save,download,mask,canLeave,copy}) {
     dialog.querySelector('.mask-work').hidden = true
     submit.disabled = exportPlan.disabled = true
     $('save').textContent = 'Checking frames…'
-    dialog.showModal()
+    present(dialog)
     try {
       const meta = copy?await copy.inspect(take,report.output.sha256,item.stop.signal):
         await request(take,'mask-info',{sha256:report.output.sha256})
