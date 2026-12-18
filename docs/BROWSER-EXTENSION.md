@@ -1,6 +1,6 @@
 # Author a scenario in your browser
 
-ItsaDemo! Scenario Recorder 0.4.2 is an unpacked desktop extension for Chrome and Edge. Build steps, rehearse, or make a silent walkthrough in the application tab you choose. You can keep the watermarked video on your device or explicitly upload it for a private Studio render. Neither path launches another browser or repeats your actions.
+ItsaDemo! Scenario Recorder 0.5.0 is an unpacked desktop extension for Chrome and Edge. Build steps, rehearse, or record a silent walkthrough in the application tab you choose. Keep the watermarked video on your device, review it before uploading, or approve automatic private upload.
 
 ## Set up once
 
@@ -8,9 +8,26 @@ ItsaDemo! Scenario Recorder 0.4.2 is an unpacked desktop extension for Chrome an
 2. Choose **Load unpacked**. Select the [extension folder](../extension) containing `manifest.json`. If you received a ZIP file, extract it first. Keep the folder in place.
 3. Pin **ItsaDemo! Scenario Recorder** in the extensions menu. Refresh [local Studio](http://127.0.0.1:4175/workspace) in the same browser profile after saving any changes. The in-app browser is a separate profile.
 
-After an update, finish any active recording, click **Reload** on the extension card and refresh the Workspace tab. Check that the card shows version 0.4.2.
+To update, finish any active recording, extract the [latest ZIP](https://studio.itsademo.app/recorder.zip) into the same folder, click **Reload** on the extension card and refresh the Workspace tab. Check that the card shows version 0.5.0. The extension uses a browser alarm to check for requests while the browser is running.
 
 This development build recognizes the workspace at `http://127.0.0.1:4175/workspace` and the matching Studio release at `https://studio.itsademo.app/workspace`. Other local ports and `localhost` for Studio will not connect. The application you demonstrate may use HTTPS or a loopback development server.
+
+## Pair a browser and request a recording
+
+1. In the workspace where you want to save videos, open **Devices → Pair this browser**. Give this profile a recognizable name, such as Office laptop. Pair each browser profile separately. The browser can receive requests while Workspace is closed.
+2. Open the same workspace on any device. Home shows available browsers. Choose **Run scenario** on a saved website scenario. The extension in the current browser is selected first when available. Choose another online browser to request a recording there.
+3. On that computer, click the numbered extension icon, open the request in Workspace and choose **Review request**. Sign in to the same workspace if prompted. The request expires in ten minutes. A changed scenario needs a new request.
+4. Choose **Open website** or switch to its existing tab. Click the extension on the application tab, choose **Link for playback or video**, then choose **Record video** in Workspace. Review the address and every action before confirming. Sending the request never authorizes clicks, form submissions or sign-in.
+
+**Automatically upload privately** is off to start. Select it before confirming to upload a successful recording with the saved presentation settings. This sends the full video, including details under the watermark, without waiting for a second review. Leave it off for sensitive workflows. A paired browser remembers the choice for this workspace. Uncheck it on the next recording or choose **Devices → Turn off automatic upload**. Keep the linked Workspace and review tabs open until submission completes.
+
+Use **Unpair** from any device to stop new requests. If an active recording needs to stop, choose **Stop and discard video** in the recording browser.
+
+## Record directly on a phone or tablet
+
+Use the system screen recorder to capture the app. Review and trim the file, including any personal notifications and audio. In Workspace, open **Recordings → Upload screen recording**, select a scenario and choose your file. Check the preview, then approve the private upload. Keep the page open until the production queue appears.
+
+MP4 and MOV files can contain H.264 or HEVC video up to 4K, ten minutes and 256 MiB. Studio receives the original file, including any sound. The finished video is silent, keeps the screen orientation and includes a watermark. A screen recording has no automatic step times. This upload works independently of desktop pairing.
 
 ## Capture and review
 
@@ -58,7 +75,7 @@ After a successful run, check the video in the separate ItsaDemo review tab. Cho
 
 Local MP4 and WebM downloads include a small ItsaDemo watermark in the lower right. They show the tab without audio, a branded frame or automatic camera moves. A local-only video creates no Studio library item, link or email. Choose **Disconnect** to return to cloud and paired recording options for compatible scenarios.
 
-## Render the recording in Studio
+## Review before uploading to Studio
 
 1. **Save** the scenario before recording. Keep that Studio tab open and linked until the transfer finishes. A take recorded with unsaved edits is download-only.
 2. Choose **Record video** and complete any private sign-in steps. Watch the video in the review tab. Expand **Check the area under the watermark** to inspect the corner that Studio will receive. Check the workspace, scenario and saved version under **Render in Studio**. Review the footage for anything private.

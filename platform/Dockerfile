@@ -13,6 +13,12 @@ RUN node --input-type=commonjs -e "const pkg=require('./package.json'); for (con
 COPY platform/package.json platform/package-lock.json platform/
 RUN npm ci --prefix platform --omit=dev --ignore-scripts --no-audit --no-fund
 
+FROM base AS recorder_extension
+RUN apt-get update && apt-get install -y --no-install-recommends zip
+WORKDIR /extension
+COPY extension/ ./
+RUN zip -X -q /recorder.zip manifest.json *.js *.html *.css *.png
+
 FROM base
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
@@ -26,6 +32,7 @@ COPY images/ images/
 COPY src/ src/
 COPY web/ web/
 COPY platform/ platform/
+COPY --from=recorder_extension /recorder.zip platform/.local/recorder.zip
 ENV NODE_ENV=production HOME=/tmp PORT=4175
 USER node
 RUN node --input-type=module -e "await import('./platform/dev.mjs'); await import('./platform/render-worker.mjs'); await import('./platform/aks-orchestrator.mjs'); await import('@napi-rs/canvas')" \

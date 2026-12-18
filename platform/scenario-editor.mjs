@@ -598,13 +598,8 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
    case 'save':await persist();return notify('Scenario saved · v'+version)
    case 'run':
     apply()
-    if(tabs&&flatten(d).some(r=>r.item.action==='signIn')){
-     if(browser)throw Error('Close the cloud browser before connecting your tab.')
-     mode='Visual'
-     paint()
-     return tabs.action('start')
-    }
-    validate();await persist();await disconnect();paint();return run()
+    if(!tabs||!flatten(d).some(r=>r.item.action==='signIn'))validate()
+    await persist();await disconnect();paint();return run()
    case 'advanced':await persist();return classic()
    case 'setup':await persist();return setup()
    case 'apply':apply();mode='Visual';break
@@ -812,5 +807,5 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
  })
  paint()
  on(window,'pagehide',()=>void disconnect())
- return {dirty:()=>dirty()||!!tabs?.dirty,dispose(){controller.abort();void disconnect();root.className='';root.inert=false}}
+ return {connect(){mode='Visual';paint();tabs.connect()},dirty:()=>dirty()||!!tabs?.dirty,dispose(){controller.abort();void disconnect();root.className='';root.inert=false}}
 }

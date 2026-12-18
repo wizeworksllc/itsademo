@@ -29,7 +29,7 @@ function previewCorner(movie){
   }
 }
 
-// Only an explicit review-tab action can start a transfer. Use the pinned
+// Approval comes from the trusted record dialog or the review form. Use the pinned
 // Studio document rather than a host permission, access token or cookie API.
 function offerUpload(cloud,movie){
   previewCorner(movie)
@@ -44,9 +44,8 @@ function offerUpload(cloud,movie){
   }
   let request=crypto.randomUUID(),digest,signature
   const progress=t=>{$('progress').textContent=t}
-  form.onsubmit=async event=>{
-    event.preventDefault()
-    if(!event.isTrusted||!$('consent').checked||$('send').disabled)return
+  async function transfer(automatic){
+    if($('send').disabled)return
     const settings=Object.fromEntries([...form.querySelectorAll('[name]')].map(f=>[f.name,f.checked]))
     if(signature&&signature!==JSON.stringify(settings))request=crypto.randomUUID()
     signature=JSON.stringify(settings)
@@ -66,7 +65,8 @@ function offerUpload(cloud,movie){
       progress('Checking the video…')
       digest??=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await movie.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('')
       if(stopped)return progress('Upload cancelled.')
-      const result=await send('begin',{request,bytes:movie.size,checksum:digest,version:cloud.version,marks:cloud.marks,settings})
+      const result=await send('begin',{request,bytes:movie.size,checksum:digest,version:cloud.version,marks:cloud.marks,settings,
+        ...(automatic&&cloud.device?{device:cloud.device}:{})})
       job=result.id
       if(!result.queued){
         const size=result.blockSize
@@ -96,4 +96,9 @@ function offerUpload(cloud,movie){
       $('send').disabled=$('discard').disabled=form.querySelector('fieldset').disabled=false
     }
   }
+  form.onsubmit=event=>{
+    event.preventDefault()
+    if(event.isTrusted&&$('consent').checked)void transfer(false)
+  }
+  if(cloud.automatic===true)void transfer(true)
 }

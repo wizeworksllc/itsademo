@@ -6,7 +6,7 @@ import {step} from './model.mjs'
 // workspace recording token. Local video bytes stay in the extension.
 export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
   let available=false,playback=false,id,state='',address,reason='',pending=[]
-  let video=false,filming=false,privateStep=false
+  let video=false,filming=false,privateStep=false,requested=false
   const reviewing=()=>state==='review'||state==='ended'
   const post=(op,data)=>window.postMessage({source:'itsademo-studio',op,id,...data,
     ...(op==='pair'?{origin:new URL(address).origin,name:getDraft().name}:{})},location.origin)
@@ -24,6 +24,7 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
       available=true
       playback=m.playback===true
       video=m.video===true
+      if(requested){requested=false;void action('start').catch(e=>report(e.message,false))}
       const button=document.querySelector('[data-ed="ext:start"]')
       if(button){
         button.className='primary'
@@ -46,7 +47,7 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
     }else if(m.op==='result'&&state==='running'){
       privateStep=false
       reason=m.problem?'Step '+m.index+' · '+m.problem+(m.video?' Video discarded.':''):
-        m.video?'Video ready. Review and download it in the ItsaDemo recording tab.':'Playback complete through step '+m.index+'.'
+        m.video?'Video ready. Check upload progress or download it in the ItsaDemo recording tab.':'Playback complete through step '+m.index+'.'
       report(reason,!m.problem)
     }else if(m.op==='declined'){
       reason=m.reason
@@ -76,7 +77,7 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
         <div class="tabTitle">${ic('screen')}<strong>${running?(privateStep?'Capture off · Private sign-in':filming?'Recording video':'Playing in your tab'):'Tab linked'}</strong></div>
         <p>${esc(new URL(address).origin)}</p>
         <p role="status">${esc(reason||(running?'Starting playback…':'Use Run step or Run from here on the current page. Run in tab starts at the scenario URL.'))}</p>
-        <p>${running?'Stopping skips remaining steps. Completed actions stay in effect.':video?'Record the full scenario as a silent video. Review and download it locally.':'Update the extension for video recording and private sign-in.'}</p>
+        <p>${running?'Stopping skips remaining steps. Completed actions stay in effect.':video?'Record a silent video. Save the scenario first to enable private upload.':'Update the extension for video recording and private sign-in.'}</p>
         <div class="row">${running?control('ext:cancel',filming?'Stop and discard video':'Stop playback','','primary'):
           (video?control('video','Record video','circle','primary'):'')+control('ext:focus','Go to tab','northeast')+control('ext:disconnect','Disconnect')}</div>
       </section>`
@@ -147,6 +148,12 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
     refresh()
   }
   return {intro,render,action,get active(){return !!id},get state(){return state},
+    connect(){
+      if(available)return void action('start').catch(e=>report(e.message,false))
+      requested=true
+      post('hello')
+      setTimeout(()=>{if(requested&&!signal.aborted){requested=false;report('Refresh Workspace to reconnect your extension.',false)}},3000)
+    },
     play(plan){
       if(state!=='ready'||URL.parse(plan.url)?.origin!==new URL(address).origin)
         throw Error('Connect a tab for this website before running.')

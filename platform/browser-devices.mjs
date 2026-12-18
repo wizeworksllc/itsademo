@@ -1,0 +1,69 @@
+import {randomUUID} from 'node:crypto'
+import {row,transaction} from './database.mjs'
+import {requireThat,sha} from './jobs.mjs'
+
+const valid=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)
+const onlineMs=95000
+const clear='request_id=NULL,project=NULL,version=NULL,expires=NULL'
+
+// This key proves presence only. Reading a request, viewing a scenario and
+// uploading still require a signed-in workspace member.
+export async function browserPulse(db,key,now=Date.now()){
+  requireThat(valid(key),403)
+  const seen=await row(db,`UPDATE browser_devices SET last_seen=$1 WHERE token_hash=$2
+    RETURNING coalesce(expires>$1,false) AS pending`,now,sha(key))
+  requireThat(seen,404)
+  return seen
+}
+
+export async function browserDevices(db,user,action,body,now=Date.now()){
+  const {workspace,id:owner,project,version}=user
+  const scope=[workspace,owner]
+  const unavailable='This browser is offline, busy or no longer paired. Refresh recording devices.'
+  if(action==='list'){
+    return (await db.query(`SELECT id,name,last_seen::float8 AS seen,last_seen>$3 AS online,
+      CASE WHEN expires>$4 THEN json_build_object('id',request_id,'project',project,'version',version,'expires',expires) END AS request
+      FROM browser_devices WHERE workspace=$1 AND owner_id=$2 ORDER BY name,id`,[...scope,now-onlineMs,now])).rows
+  }
+  if(action==='pair'){
+    const {name,hash}=body
+    requireThat(valid(hash)&&typeof name==='string'&&/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/u.test(name)&&name===name.trim(),
+      400,'Name this browser using up to 40 letters, numbers, spaces, periods or dashes.')
+    return transaction(db,async client=>{
+      await client.query('SELECT pg_advisory_xact_lock(7,hashtext($1))',[workspace])
+      const existing=await row(client,'SELECT id FROM browser_devices WHERE workspace=$1 AND owner_id=$2 AND token_hash=$3',...scope,hash)
+      if(existing)return existing
+      requireThat(!await row(client,'SELECT 1 FROM browser_devices WHERE workspace=$1 AND owner_id=$2 OFFSET 19',...scope),409,'Remove an old browser before pairing another.')
+      const created=await row(client,`INSERT INTO browser_devices(workspace,owner_id,id,name,token_hash,last_seen)
+        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id`,...scope,randomUUID(),name,hash,now)
+      requireThat(created,409)
+      return created
+    })
+  }
+  const {id,request}=body
+  requireThat(typeof id==='string'&&id.length===36)
+  if(action==='send'){
+    requireThat(body.version===version,409,'The scenario changed. Reopen it before sending.')
+    const sent=await row(db,`UPDATE browser_devices SET request_id=$4,project=$5,version=$6,expires=$7
+      WHERE workspace=$1 AND owner_id=$2 AND id=$3 AND last_seen>$8 AND (expires IS NULL OR expires<=$9)
+      AND EXISTS (SELECT 1 FROM projects WHERE workspace=$1 AND projects.id=$5 AND projects.version=$6 AND draft IS NOT NULL)
+      RETURNING request_id AS request`,...scope,id,randomUUID(),project,version,now+600000,now-onlineMs,now)
+    requireThat(sent,409,unavailable)
+    return sent
+  }
+  if(action==='revoke'){
+    requireThat(await row(db,'DELETE FROM browser_devices WHERE workspace=$1 AND owner_id=$2 AND id=$3 RETURNING id',...scope,id),404)
+    return {revoked:true}
+  }
+  if(action==='cancel'||action==='open'){
+    requireThat(typeof request==='string'&&request.length===36)
+    const proof=action==='open'
+    if(proof)requireThat(valid(body.key),403)
+    const result=await row(db,`UPDATE browser_devices SET ${clear} WHERE workspace=$1 AND owner_id=$2 AND id=$3
+      AND request_id=$4 AND expires>$5`+(proof?' AND token_hash=$6 AND project=$7 AND version=$8':'')+' RETURNING id',
+      ...scope,id,request,now,...(proof?[sha(body.key),project,version]:[]))
+    requireThat(result,409,'Request expired, changed or opened elsewhere. Send it again if needed.')
+    return result
+  }
+  requireThat(false,404)
+}

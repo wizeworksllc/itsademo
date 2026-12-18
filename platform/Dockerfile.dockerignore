@@ -3,6 +3,11 @@
 !package-lock.json
 !brands/**
 !profiles/**
+!extension/*.js
+!extension/*.html
+!extension/*.css
+!extension/*.png
+!extension/manifest.json
 !images/logo-*.png
 !images/favicon-*.png
 !images/wordmark.png

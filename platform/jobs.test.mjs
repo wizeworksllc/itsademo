@@ -27,6 +27,7 @@ import { controlRelay } from './control-relay.mjs'
 import { workspaces } from './workspaces.mjs'
 import { resourcePolicy } from './live-sites.mjs'
 import { browserUploads } from './browser-upload.mjs'
+import { browserDevices,browserPulse } from './browser-devices.mjs'
 import { tabTiming } from '../web/public/evidence.mjs'
 
 test('extension timing preserves action starts across scenes without private data',()=>{
@@ -66,6 +67,44 @@ async function setup(t,media,clock=Date.now) {
   await jobs.publish('a',revision)
   return jobs
 }
+
+test('browser requests are owner scoped, expire, pin the saved version and open once',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  await db.query("UPDATE projects SET draft='{}' WHERE id='p'")
+  let now=1000000
+  const key='a'.repeat(64),hash=sha(key)
+  const call=(action,body={},scope=user)=>browserDevices(db,scope,action,body,now)
+  const {id}=await call('pair',{name:'Office',hash})
+  assert.equal((await call('pair',{name:'Office',hash})).id,id)
+  assert.equal(JSON.stringify(await call('list')).includes(hash),false)
+  const other={...user,workspace:'b',project:'q'}
+  assert.deepEqual(await call('list',{},other),[])
+  await assert.rejects(call('revoke',{id},other))
+  await assert.rejects(call('send',{id,version:1},other))
+  await assert.rejects(call('send',{id,version:2}))
+  now+=96000
+  assert.equal((await call('list'))[0].online,false)
+  await assert.rejects(call('send',{id,version:1}))
+  assert.deepEqual(await browserPulse(db,key,now),{pending:false})
+  const {request}=await call('send',{id,version:1})
+  assert.deepEqual(await browserPulse(db,key,now),{pending:true})
+  await assert.rejects(call('send',{id,version:1}))
+  await assert.rejects(call('open',{id,request,key:hash}))
+  await assert.rejects(call('open',{id,request,key},{...user,version:2}))
+  const opened=await Promise.allSettled([call('open',{id,request,key}),call('open',{id,request,key})])
+  assert.equal(opened.filter(r=>r.status==='fulfilled').length,1)
+  const second=await call('send',{id,version:1})
+  now+=600001
+  await assert.rejects(call('open',{...second,id,key}))
+  assert.deepEqual(await browserPulse(db,key,now),{pending:false})
+  const third=await call('send',{id,version:1})
+  await call('cancel',{id,...third})
+  await assert.rejects(call('open',{id,key,...third}))
+  await call('revoke',{id})
+  await assert.rejects(browserPulse(db,key,now))
+  assert.deepEqual(await call('list'),[])
+})
 
 test('a browser upload is scoped, resumable, and readable only by its render claim',async t=>{
   const {db}=await fixture(t)

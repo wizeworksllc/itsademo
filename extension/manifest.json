@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ItsaDemo! Scenario Recorder",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "minimum_chrome_version": "126",
   "description": "Build scenarios and record local walkthrough videos in the browser tab you choose.",
   "icons": {"16":"16.png","32":"32.png","48":"48.png","128":"128.png"},
@@ -10,7 +10,7 @@
     "default_popup": "popup.html",
     "default_icon": {"16":"16.png","32":"32.png","48":"48.png"}
   },
-  "permissions": ["activeTab","scripting","storage","tabCapture"],
+  "permissions": ["activeTab","scripting","storage","tabCapture","alarms"],
   "background": {"service_worker":"worker.js"},
   "content_scripts": [{
     "matches": ["https://studio.itsademo.app/workspace","http://127.0.0.1/workspace"],

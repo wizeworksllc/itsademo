@@ -18,6 +18,10 @@ Extension 0.4.2 stamps local MP4 and WebM downloads with the 1920 × 1080 render
 
 ### Try a website in the scenario editor
 
+Extension 0.5.0 adds **Devices** and opt-in private upload. Apply migration 020 before serving Workspace. The unpacked build is packaged at `/recorder.zip` in the hosted API image. Its background check uses `/v1/browser-pulse` without login cookies. A hashed, per-workspace key can report presence and check for pending requests. Only a signed-in owner can issue, read or remove requests. Opening a request also requires the paired browser key. Presence expires after 95 seconds. A request pins one project version for ten minutes and can open once. No command runs remotely without local approval.
+
+Use `npm run test:devices --prefix platform` for a phone-sized request, a paired desktop capture, automatic upload, a portrait MOV import and revocation. Native screen uploads reuse the private transfer and render service, with no invented browser timing data.
+
 Choose **Use browser extension** to [capture steps, rehearse or record a local video](../docs/BROWSER-EXTENSION.md). The **Sign in privately** step releases tab capture until the author resumes. **Scenarios → Import** accepts Studio project JSON from MCP or your own assistant. **Disconnect** restores the cloud controls. **Open live browser** is the cloud option described below.
 
 Extension 0.4.0 can send a reviewed MP4 to the render worker. The Studio document uses the signed-in workspace session for `/v1/tab-video/begin`, `part`, `finish` and `cancel`. The API checks ownership and project version, reserves private storage and accepts ordered 512 KiB blocks. A render claim verifies the source checksum before processing. Only the rendered video becomes a library recording. The temporary input is removed by normal cleanup after a terminal state. The user can retain their original locally. Roll out matching API and render workers before distributing the updated extension.
