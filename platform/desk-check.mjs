@@ -151,6 +151,27 @@ try{
  assert.equal((await page.request.get(origin+href)).status(),200)
  const anon=await browser.newPage()
  assert.equal((await anon.request.get(origin+href)).status(),401)
+ // Runs shows catalog rows immediately. Opening the editor must not depend
+ // on the slower per-scenario run details arriving first.
+ const recorded=href.split('/').at(-3)
+ await act('nav:Scenarios')
+ await act('select:'+recorded)
+ await page.waitForSelector('#detail [data-act="edit:'+recorded+'"]')
+ const held=Promise.withResolvers()
+ const pending=page.waitForRequest(origin+'/v1/workspace')
+ await page.route('**/v1/workspace',async route=>{
+  await held.promise
+  await route.continue()
+ },{times:1})
+ await act('tab:Runs')
+ await pending
+ try{
+  await page.waitForSelector('#info [data-act^="play:"]')
+  await act('edit:'+recorded)
+  await page.waitForSelector('.step')
+ }finally{held.resolve()}
+ await act('nav:Recordings')
+ console.log('Scenario editor opened while run details were still pending.')
  await act('storage')
  await page.click('#storage-panel [data-action=trash]')
  await page.click('#storage-yes')
