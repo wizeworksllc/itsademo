@@ -5,6 +5,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { describeOutput, evidencePath, hashFile, version, writeEvidence } from './evidence.js';
 import { builtInProfiles, loadProfile } from './review.js';
+import { watermarkOverlay } from './watermark.js';
 
 const exec = promisify(execFile);
 const ffmpeg = () => process.env.ITSADEMO_FFMPEG || 'ffmpeg';
@@ -108,8 +109,10 @@ export async function joinMovies(inputs, output, { onPart } = {}) {
     const meta = join(tmp, 'chapters.txt');
     await writeFile(meta, chapters(parts));
     const draft = join(tmp, 'joined.mp4');
+    const badge = await watermarkOverlay({ width, height }, tmp);
     await exec(ffmpeg(), ['-v', 'error', '-xerror', '-n', ...files.flatMap(file => ['-i', file]), '-i', meta,
-      '-filter_complex', filter, '-map', '[v]', ...(audio ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '192k'] : ['-an']),
+      ...badge.input, '-filter_complex', filter + `;[v][${files.length + 1}:v]${badge.filter}[stamped]`,
+      '-map', '[stamped]', ...(audio ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '192k'] : ['-an']),
       '-map_metadata', String(files.length), '-map_chapters', String(files.length),
       '-c:v', 'libx264', '-threads', '4', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p',
       '-movflags', '+faststart', draft], { windowsHide: true, maxBuffer: 1 << 20 })

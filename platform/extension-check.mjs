@@ -275,6 +275,15 @@ try{
  console.log('Local MP4 duration',probe.format.duration,'frames by color',channels)
  assert.ok(channels[1]>0&&channels[2]>0&&channels[0]===0)
  assert.equal(await capturing(),false)
+ // A saved scenario must keep a clean source for composition. Let authors
+ // inspect the covered corner before opting into an upload.
+ await review.click('#corner summary')
+ await review.waitForFunction(()=>{
+  const c=document.querySelector('#corner canvas')
+  const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data
+  return pixels[3]===255&&!pixels.some((value,i)=>i%4===0&&value>150)
+ },null,{timeout:5000})
+ await review.click('#corner summary')
  assert.equal((await db.db.query('select count(*)::int as n from jobs')).rows[0].n,0)
  await review.check('#consent')
  for(const name of ['embedded','zoom','highlights','captions'])await review.check('[name='+name+']')
@@ -302,13 +311,18 @@ try{
  const details=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',renderedPath]))
  assert.equal(details.streams[0].r_frame_rate,'30/1')
  assert.ok(Math.abs(Number(details.format.duration)-Number(probe.format.duration))<0.1)
- // The green/blue test page has no red artwork. Only its rendered copy has the logo.
- function hasLogo(path){
-  const corner=execFileSync('ffmpeg',['-v','error','-i',path,'-frames:v','1','-vf','crop=iw/8:ih/12:iw-ow:ih-oh','-f','rawvideo','-pix_fmt','rgb24','-'])
-  return corner.some((r,i)=>i%3===0&&r>150&&r-corner[i+1]>70&&r-corner[i+2]>70)
+ // The green/blue test page has no red artwork. Check both downloadable copies.
+ function checkLogo(path){
+  const size=224*72*3
+  const pixels=execFileSync('ffmpeg',['-v','error','-i',path,'-vf','crop=224:72:iw-ow:ih-oh','-fps_mode','passthrough','-f','rawvideo','-pix_fmt','rgb24','-'],{maxBuffer:32*1024*1024})
+  assert.ok(pixels.length>=size)
+  for(let n=0;n<pixels.length;n+=size){
+   const corner=pixels.subarray(n,n+size)
+   assert.ok(corner.some((r,i)=>i%3===0&&r>150&&r-corner[i+1]>70&&r-corner[i+2]>70),'Logo missing at frame '+n/size)
+  }
  }
- assert.equal(hasLogo(moviePath),false)
- assert.equal(hasLogo(renderedPath),true)
+ checkLogo(moviePath)
+ checkLogo(renderedPath)
  console.log('Rendered private MP4',renderedPath)
  // A successful download alone doesn't exercise the review player.
  const player=await browser.newPage()
@@ -385,6 +399,35 @@ try{
  await result('Video discarded')
  assert.equal(await capturing(),false)
  assert.ok(!reviewTab())
+ await page.bringToFront()
+ await edit('mode:Script')
+ // Exercise the local-only fallback on browsers without H.264 recording.
+ const webmOnly=await browser.addInitScript(()=>{
+  if(location.protocol==='chrome-extension:'){
+   const test=MediaRecorder.isTypeSupported.bind(MediaRecorder)
+   MediaRecorder.isTypeSupported=mime=>mime.startsWith('video/webm')&&test(mime)
+  }
+ })
+ const offline=JSON.parse(json)
+ offline.scenes[0].steps=[{action:'pause',duration:600}]
+ await page.fill('#json',JSON.stringify(offline))
+ await edit('mode:Visual')
+ await play('video',1)
+ await result('Video ready')
+ const only=reviewTab()
+ await only.waitForSelector('video:visible')
+ assert.ok(await only.locator('#cloud').isHidden())
+ const localFile=only.waitForEvent('download')
+ await only.click('#download')
+ const saved=await localFile
+ assert.match(saved.suggestedFilename(),/\.webm$/)
+ const savedPath=await saved.path()
+ checkLogo(savedPath)
+ const vp=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',savedPath]))
+ assert.equal(vp.streams[0].codec_name,'vp9')
+ console.log('Verified VP9 WebM watermark across all frames.')
+ await only.close()
+ await webmOnly.dispose()
  await page.bringToFront()
  await edit('mode:Script')
  await page.fill('#json',json)

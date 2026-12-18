@@ -1,6 +1,38 @@
+// Show the pixels hidden by the local badge without offering a second download.
+function previewCorner(movie){
+  const details=document.querySelector('#corner'),canvas=details.querySelector('canvas')
+  const player=document.querySelector('video'),clip=document.createElement('video')
+  const ctx=canvas.getContext('2d')
+  function update(){
+    if(details.open&&clip.readyState>=1&&!clip.seeking)clip.currentTime=player.currentTime
+  }
+  clip.onloadedmetadata=()=>{
+    canvas.width=Math.ceil(clip.videoWidth/6)
+    canvas.height=Math.ceil(clip.videoHeight/8)
+    update()
+  }
+  clip.onseeked=()=>{
+    const {width,height}=canvas
+    ctx.drawImage(clip,clip.videoWidth-width,clip.videoHeight-height,width,height,0,0,width,height)
+  }
+  details.ontoggle=()=>{
+    if(details.open){
+      clip.src=URL.createObjectURL(movie)
+      player.addEventListener('timeupdate',update)
+    }else{
+      player.removeEventListener('timeupdate',update)
+      URL.revokeObjectURL(clip.src)
+      clip.removeAttribute('src')
+      clip.load()
+      ctx.clearRect(0,0,canvas.width,canvas.height)
+    }
+  }
+}
+
 // Only an explicit review-tab action can start a transfer. Use the pinned
 // Studio document rather than a host permission, access token or cookie API.
 function offerUpload(cloud,movie){
+  previewCorner(movie)
   const $=id=>document.getElementById(id)
   const form=$('cloud').querySelector('form')
   $('cloud').hidden=false
@@ -55,7 +87,7 @@ function offerUpload(cloud,movie){
         await send('finish',{})
       }
       form.hidden=true
-      document.querySelector('main > p').textContent='Your original is still available to download here.'
+      document.querySelector('main > p').textContent='Your watermarked video is still available to download here.'
       progress('Submitted. Check the production queue in Studio, then open Recordings to watch the private result.')
     }catch(e){
       progress(e.message+' You can still download your local video.')

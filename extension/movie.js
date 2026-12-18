@@ -1,6 +1,6 @@
 // The recording page is a private extension document, never Studio or the
 // website being recorded. Bind its port to one nonce and one browser tab.
-function createMovie(tab){
+function createMovie(tab,cloud){
   const key=crypto.randomUUID(),url=chrome.runtime.getURL('review.html#'+key)
   let port,pending,closed=false,heartbeat,reviewId
   const fail=()=>Error('The recorder disconnected. No video was saved. Check tab access and try again.')
@@ -45,7 +45,7 @@ function createMovie(tab){
     async start(viewport){
       if(!port)await open()
       const id=await chrome.tabCapture.getMediaStreamId({targetTabId:tab,consumerTabId:reviewId})
-      await wait('start',()=>port.postMessage({op:'start',id,viewport}))
+      await wait('start',()=>port.postMessage({op:'start',id,viewport,cloud}))
     },
     async pause(){
       if(port)await wait('private',()=>port.postMessage({op:'private'}))

@@ -1,12 +1,14 @@
 # Author a scenario in your browser
 
-ItsaDemo! Scenario Recorder 0.4.1 is an unpacked desktop extension for Chrome and Edge. Build steps, rehearse, or make a silent walkthrough in the application tab you choose. You can keep the original on your device or explicitly upload it for a private Studio render. Neither path launches another browser or repeats your actions.
+ItsaDemo! Scenario Recorder 0.4.2 is an unpacked desktop extension for Chrome and Edge. Build steps, rehearse, or make a silent walkthrough in the application tab you choose. You can keep the watermarked video on your device or explicitly upload it for a private Studio render. Neither path launches another browser or repeats your actions.
 
 ## Set up once
 
 1. Open `chrome://extensions` or `edge://extensions` and turn on **Developer mode**.
 2. Choose **Load unpacked**. Select the [extension folder](../extension) containing `manifest.json`. If you received a ZIP file, extract it first. Keep the folder in place.
 3. Pin **ItsaDemo! Scenario Recorder** in the extensions menu. Refresh [local Studio](http://127.0.0.1:4175/workspace) in the same browser profile after saving any changes. The in-app browser is a separate profile.
+
+After an update, finish any active recording, click **Reload** on the extension card and refresh the Workspace tab. Check that the card shows version 0.4.2.
 
 This development build recognizes the workspace at `http://127.0.0.1:4175/workspace` and the matching Studio release at `https://studio.itsademo.app/workspace`. Other local ports and `localhost` for Studio will not connect. The application you demonstrate may use HTTPS or a loopback development server.
 
@@ -54,12 +56,12 @@ Choose **Record video**, review every step and click **Confirm and record**. The
 
 After a successful run, check the video in the separate ItsaDemo review tab. Choose **Download MP4** to keep a copy, or **Discard**. Browsers without H.264 recording support may offer WebM. Closing the review tab loses any unsaved video. There is a 256 MiB limit per take. A failed step or interrupted recording discards the video.
 
-The original records the visible tab without audio, a branded frame or automatic camera moves. A local-only video creates no Studio library item, link or email. Choose **Disconnect** to return to cloud and paired recording options for compatible scenarios.
+Local MP4 and WebM downloads include a small ItsaDemo watermark in the lower right. They show the tab without audio, a branded frame or automatic camera moves. A local-only video creates no Studio library item, link or email. Choose **Disconnect** to return to cloud and paired recording options for compatible scenarios.
 
 ## Render the recording in Studio
 
 1. **Save** the scenario before recording. Keep that Studio tab open and linked until the transfer finishes. A take recorded with unsaved edits is download-only.
-2. Choose **Record video** and complete any private sign-in steps. Watch the original in the review tab. Check the workspace, scenario and saved version under **Render in Studio**. Review the footage for anything private.
+2. Choose **Record video** and complete any private sign-in steps. Watch the video in the review tab. Expand **Check the area under the watermark** to inspect the corner that Studio will receive. Check the workspace, scenario and saved version under **Render in Studio**. Review the footage for anything private.
 3. Choose **Branded frame**, **Camera zoom**, **Highlights** and **Scene captions**. Camera moves follow Focus and Wide steps. Captions use each scene's narration text. The hosted renderer produces silent video. Use CLI recording for synthesized voice.
 4. Check the approval box and select **Upload and render**. Studio receives the original MP4, step times and target positions. It reads scene names and captions from the saved version. Cookies, sign-in data and your browser session stay in your browser. Anything visible in the recording itself goes with the video.
 5. Check the production queue, then **Recordings**. The result is private by default and supports normal review, download, assembly and sharing. A recording-ready email can include a still. The original upload is temporary. Download your local copy if you want to keep it.
@@ -70,7 +72,7 @@ Cloud rendering accepts H.264 MP4s up to 256 MiB, ten minutes and 1,000 recorded
 
 In **Workspace → Recordings**, search by scenario name or filter by application and visibility. **Play** opens the video beside its timeline. Close the player to return to the same list. **Edit in Studio** opens the advanced editing tools in a separate tab.
 
-New Studio renders include a small ItsaDemo watermark in the lower right, including private videos. This does not change who can watch the recording. The local original downloaded directly from the extension stays clean. Existing videos keep their original appearance.
+Studio uses a separate temporary source and adds the watermark after framing and zooming. This keeps the mark fixed in the corner. If your browser cannot record both copies, download the local video. Watermarking does not change who can watch the recording. Existing videos keep their original appearance.
 
 For new extension videos rendered in Studio, open **Recordings**, choose **Play**, then select a scene or step to jump to it. The downloaded report includes scene names and the start time of each recorded action in milliseconds from the beginning of the video. Private sign-in steps and the time spent signing in are excluded. The timing data omits field values, selectors and highlight coordinates.
 

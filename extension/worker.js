@@ -272,7 +272,7 @@ async function route(m,s,l){
     await detach(l)
     l.state='running'
     await status(l)
-    playing={id:l.id,cancelled:false,movie:m.plan.video?createMovie(l.tab):null}
+    playing={id:l.id,cancelled:false,movie:m.plan.video?createMovie(l.tab,!!m.plan.cloud):null}
     void replay(l,m.plan,playing)
   }else if(m.op==='link'&&fromPopup&&l.state==='waiting'){
     const tab=await active()

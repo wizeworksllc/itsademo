@@ -52,7 +52,7 @@ if (window===top && location.pathname==='/workspace' &&
     }
     add(form,'p','This uses your signed-in session. Actions may submit forms, publish content or change data.')
     if(plan.steps.some(s=>s.action==='signIn'))add(form,'p','Wait for Capture off before signing in. Return to this site in the same tab and use the extension to continue.')
-    add(form,'p',plan.video?'Only the linked tab is recorded, without audio. All visible details may appear. '+(plan.cloud?'You can download the original or choose cloud rendering after review.':'This take is local only. Save your scenario before recording to enable cloud rendering.'):'No video will be made.')
+    add(form,'p',plan.video?'Only the linked tab is recorded, without audio. All visible details may appear. Downloads include an ItsaDemo watermark. '+(plan.cloud?'You can choose cloud rendering after review.':'This take is local only. Save your scenario before recording to enable cloud rendering.'):'No video will be made.')
     const footer=add(form,'footer','')
     const cancel=add(footer,'button','Cancel')
     const confirm=add(footer,'button',plan.video?'Confirm and record':'Confirm and run')
