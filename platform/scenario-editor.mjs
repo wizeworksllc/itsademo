@@ -1,10 +1,12 @@
 import { $,esc,ic,btn,options,tag,mark,notify,ask,flatten,nameOf,verbs } from './desk-ui.mjs'
 import { step,readEditable,readTabDraft,toScenario,tabActions,locators,effects } from './model.mjs'
 import { tabAuthoring } from './tab-authoring.mjs'
+import { download } from './download.mjs'
+import { loadKit,useWorkspaceBrands } from './brand-kit.mjs'
 
 // This surface only handles authoring. A worker receives the validated
 // scenario definition, never the inspector, preview DOM or overlays.
-export function scenarioEditor({data,restore,item,space,sites,preview,records,classic,setup,run,history,save,api}){
+export function scenarioEditor({data,restore,item,space,sites,preview,records,tools,setup,run,history,save,api}){
  const root=$('#main'),controller=new AbortController(),sa=controller.signal
  const on=(node,event,handler)=>node.addEventListener(event,handler,{signal:sa})
  const clone=structuredClone
@@ -16,6 +18,26 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
  let delayedHint
  const past=[],future=[]
  const dirty=()=>code!==null||JSON.stringify(d)!==saved
+ let timer,pending,warning='',conflict=false,checkpoint=true
+ function schedule(){
+  clearTimeout(timer)
+  if(preview||conflict||restore||code!==null||sa.aborted)return
+  timer=setTimeout(()=>{
+   if(sa.aborted||pending||!dirty()||code!==null||tabs?.dirty||privateMode)return
+   write().catch(()=>{}) // The inline warning offers recovery without interrupting typing.
+  },1800)
+ }
+ async function checkVersion(){
+  if(preview||document.hidden||pending||conflict||sa.aborted)return
+  const before=version
+  const latest=await api('projects/version').catch(()=>null)
+  if(latest&&!sa.aborted&&!pending&&version===before&&latest.version!==version){
+   conflict=true
+   updateBar()
+  }
+ }
+ on(document,'visibilitychange',checkVersion)
+ on(window,'online',schedule)
  const usable=()=>preview||d.url===location.origin+'/forma.html'
  const rocket=()=>preview&&d.url!==location.origin+'/forma.html'&&!d.url.includes('forma.')
  const lookup=()=>flatten(d)[selected]
@@ -38,6 +60,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
  function change(fn,redraw=true){
   remember()
   fn()
+  schedule()
   if(redraw)paint()
   else updateBar()
  }
@@ -45,11 +68,18 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
   if(!from.length)return
   to.push(snap())
   ;({d,selected}=from.pop())
-  code=null;paint()
+  code=null;schedule();paint()
  }
  function updateBar(){
-  $('#saved').textContent=tabs?.dirty?'Review captured steps':dirty()?'Unsaved changes':'Saved · v'+version
-  $('#saved').classList.toggle('pending',dirty()||!!tabs?.dirty)
+  if(sa.aborted)return
+  $('#saved').textContent=tabs?.dirty?'Review captured steps':conflict?'Newer version available':pending?'Saving…':dirty()?'Unsaved changes':'Saved · v'+version
+  $('#saved').classList.toggle('pending',dirty()||!!tabs?.dirty||conflict||!!pending)
+  $('#sync-warning').hidden=!conflict&&!(warning&&dirty())
+  $('#sync-warning span').textContent=conflict?'Someone saved a newer version. Reload it or keep your changes in a separate scenario.':warning
+  $('[data-ed=reload]').hidden=!conflict
+  $('[data-ed=copy]').hidden=!conflict||!dirty()
+  $('[data-ed=backup]').hidden=!dirty()
+  $('[data-ed=save]').disabled=conflict
   for(const [key,stack] of [['undo',past],['redo',future]])$('[data-ed="'+key+'"]').disabled=!stack.length||code!==null
   const linked=tabs?.state==='ready'||tabs?.state==='running'
   const runButton=$('[data-ed=run]')
@@ -102,10 +132,11 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
   ${sel('by','Find element by',locators.map(x=>[x,x==='css'?'CSS selector':x==='testId'?'Test ID':x[0].toUpperCase()+x.slice(1)]),s.by)}`:''}
   ${['type','select'].includes(s.action)?field('input',s.action==='type'?'Text to enter':'Option label',s.input,2048):''}
   ${s.action==='pause'?field('duration','Duration (ms)',s.duration,6,'number'):control('wait','Add wait after step','clock','plain redText')}
+  <div class="row">${control('up','','up','','Move step up')}${control('down','','down','','Move step down')}${control('remove','Delete step','delete')}</div>
   <hr>${field('scene','Scene name',scene.name,90)}
   <label>Scene narration<textarea data-field="line" maxlength="180" rows="3">${esc(scene.line)}</textarea></label>
   <small>Applies to every step in this scene.</small>
-  <div class="row">${control('up','','up','','Move up')}${control('down','','down','','Move down')}${control('remove','Delete step','delete')}</div>
+  <div class="row">${control('scene','Add scene','plus')}${d.scenes.length>1?control('earlier','','up','','Move scene up')+control('later','','down','','Move scene down')+control('deleteScene','','delete','','Delete scene'):''}</div>
   <details><summary>Scenario settings</summary>${field('name','Scenario name',d.name,90)}${field('url','Starting URL',d.url,2048)}
   ${effects.map(k=>`<label class="check"><input type="checkbox" data-field="${k}" ${d[k]?'checked':''}>${k[0].toUpperCase()+k.slice(1)}</label>`).join('')}
   </details></div>`
@@ -124,7 +155,8 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
   const scroll=$('.outline')?.scrollTop||0
   const screen=$('.screenScroll'),sx=screen?.scrollLeft,sy=screen?.scrollTop
   root.innerHTML=`<div class="editTop"><div><h2>${esc(d.name||'Untitled scenario')}</h2><small>${esc(app)}</small></div>
-  <span id="saved"></span><div class="row">${control('undo','','undo','','Undo')}${control('redo','','redo','','Redo')}${control('versions','','clock','','Version history')}${control('validate','Validate','check')}${control('save','Save','save')}${control('run','Run scenario','play','primary')}</div></div>
+  <span id="saved" role="status"></span><div class="row">${control('undo','','undo','','Undo')}${control('redo','','redo','','Redo')}${control('versions','','clock','','Version history')}${control('validate','Validate','check')}${control('save','Save','save')}${control('run','Run scenario','play','primary')}</div>
+  <div id="sync-warning" class="row" role="alert" hidden><span></span>${control('backup','Download draft','download')}${control('copy','Keep a copy','plus')}${control('reload','Reload saved version','repeat')}</div></div>
   <div class="selectors">
   ${sel('app','Application',names.includes(app)?names:[app,...names],app)}
   ${sel('env','Environment',site?sites.filter(x=>x.name===app).map(x=>[x.origin,x.environment+' · '+(URL.parse(x.origin)?.host||x.origin)]):[['','Unassigned']],site?.origin)}
@@ -146,7 +178,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
   <div class="row runBar">${control('one','Run step','play')}${control('from','Run from here','play')}${control('all','Preview all','repeat')}</div><div id="logArea" role="log"></div></section></div>
   <div role="separator" tabindex="0" aria-label="Resize inspector" aria-orientation="vertical" data-resize="right"></div>
   <section class="panel right">${inspector()}</section></div>`}
-  <div class="bottomBar"><span></span><div class="row">${control('setup','Recording options','settings','plain')}${control('advanced','Open Studio tools','northeast','plain')}</div></div>`
+  <div class="bottomBar"><span></span><div class="row">${control('setup','Recording options','settings','plain')}${control('advanced','Brand and export','northeast','plain')}</div></div>`
   if(mode==='Script'){
    const {brand,...fields}=d
    $('#json').value=code??JSON.stringify(fields,null,2)
@@ -454,7 +486,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
   }else if(by!=='label')surface()
  }
  function add(s){
-  if(lookup().scene.steps.length>=100)throw Error('This scene has 100 steps. Start another scene in Script.')
+  if(lookup().scene.steps.length>=100)throw Error('This scene has 100 steps. Choose Add scene to continue.')
   change(()=>{const {scene,j}=lookup();scene.steps.splice(j+1,0,s);selected++})
  }
  function move(a,b){
@@ -484,16 +516,42 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
   const {brand,...fields}=d
   toScenario({...readEditable(fields),brand})
  }
- async function persist(){
-  apply()
-  const {brand,...fields}=d
+ function snapshot(){
+  const {brand,...fields}=clone(d)
   readEditable(fields)
   if(URL.parse(d.url)?.username||URL.parse(d.url)?.password)throw Error('Remove credentials from the website address.')
-  if(dirty()){
-   root.inert=true
-   try{version=await save(clone(d),version);saved=JSON.stringify(d)}finally{root.inert=false}
-  }
-  paint()
+  return brand?{...fields,brand}:fields
+ }
+ async function write(){
+  if(conflict)throw Error('Reload the saved version or keep a copy first.')
+  try{
+   const draft=snapshot(),json=JSON.stringify(d)
+   pending=save(draft,version,checkpoint)
+   updateBar()
+   version=await pending
+   saved=json
+   checkpoint=false
+   warning=''
+   if(dirty())schedule()
+  }catch(e){
+   conflict=e.status===409
+   warning=e instanceof TypeError||e.name==='TimeoutError'?'Unable to save. Check your connection and choose Save, or download a draft.':e.message
+   throw e
+  }finally{pending=null;updateBar()}
+ }
+ async function persist(){
+  apply()
+  clearTimeout(timer)
+  root.inert=true
+  try{
+   if(pending)await pending
+   if(sa.aborted)throw Error('The editor closed.')
+   if(conflict)throw Error('Reload the saved version or keep a copy first.')
+   if(dirty())await write()
+   restore=null
+   checkpoint=true
+   if(!sa.aborted)paint()
+  }finally{if(!sa.aborted)root.inert=false}
  }
  async function rehearse(range){
   if(flatten(d).slice(range==='all'?0:selected,range==='one'?selected+1:undefined).some(r=>r.item.action==='signIn'))
@@ -547,6 +605,57 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
   if(tabs?.active&&['run','advanced','setup','pick','refresh','all','one','from','save'].includes(a))
    throw Error('Finish and review your tab capture first.')
   switch(a){
+   case 'backup':{
+    apply()
+    const {brand,...project}=snapshot()
+    useWorkspaceBrands(id=>api('brands/open',{id}))
+    const backup=brand?{format:'itsademo.project.v2',project,brand:await loadKit(brand)}:project
+    return download('draft.itsademo.json',JSON.stringify(backup,null,2))
+   }
+   case 'copy':{
+    if(!conflict||tabs?.dirty)throw Error('Review your captured steps first.')
+    apply()
+    const draft=snapshot()
+    draft.name=(draft.name.trim()||'Untitled scenario').slice(0,83)+' (copy)'
+    root.inert=true
+    try{
+     const {project}=await api('projects/create',{draft})
+     if(!sa.aborted){
+      saved=JSON.stringify(d)
+      window.history.replaceState(null,'','#'+space+'/'+project+'/edit')
+      location.reload()
+     }
+    }finally{if(!sa.aborted)root.inert=false}
+    return
+   }
+   case 'reload':return location.reload()
+   case 'earlier':case 'later':case 'deleteScene':{
+    const {scene,item,i}=lookup()
+    const target=i+(a==='earlier'?-1:1)
+    if(a==='deleteScene'){
+     if(d.scenes.length===1)throw Error('Keep at least one scene.')
+     if(!await ask('Delete this scene?',`<p>This removes ${esc(scene.name)} and all ${scene.steps.length} steps in it.</p>`,'Delete scene'))return
+     change(()=>{
+      d.scenes.splice(i,1)
+      selected=flatten(d).findIndex(row=>row.i===Math.min(i,d.scenes.length-1))
+     })
+    }else if(d.scenes[target])change(()=>{
+     d.scenes.splice(i,1)
+     d.scenes.splice(target,0,scene)
+     selected=flatten(d).findIndex(row=>row.item===item)
+    })
+    return
+   }
+   case 'scene':{
+    if(d.scenes.length>=60)throw Error('A scenario can contain up to 60 scenes.')
+    const v=await ask('Add scene',`<label>Scene name<input required name="name" maxlength="90"></label><label>First action<select name="kind">${options(tabActions.map(a=>[a,verbs[a]]),'pause')}</select></label>`,'Add scene')
+    if(v)change(()=>{
+     const {i}=lookup(),scene={name:v.name.trim(),line:'',steps:[step(v.kind)]}
+     d.scenes.splice(i+1,0,scene)
+     selected=flatten(d).findIndex(row=>row.scene===scene)
+    })
+    return
+   }
    case 'ext':
     await tabs.action(t,index)
     if(['insert','start','discard','disconnect','stop'].includes(t)&&!sa.aborted)paint()
@@ -600,7 +709,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
     apply()
     if(!tabs||!flatten(d).some(r=>r.item.action==='signIn'))validate()
     await persist();await disconnect();paint();return run()
-   case 'advanced':await persist();return classic()
+   case 'advanced':await persist();return tools()
    case 'setup':await persist();return setup()
    case 'apply':apply();mode='Visual';break
    case 'validate':{
@@ -807,5 +916,5 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,cl
  })
  paint()
  on(window,'pagehide',()=>void disconnect())
- return {connect(){mode='Visual';paint();tabs.connect()},dirty:()=>dirty()||!!tabs?.dirty,dispose(){controller.abort();void disconnect();root.className='';root.inert=false}}
+ return {connect(){mode='Visual';paint();tabs.connect()},saving:()=>!!pending,dirty:()=>dirty()||!!tabs?.dirty||!!pending,dispose(){clearTimeout(timer);controller.abort();void disconnect();root.className='';root.inert=false}}
 }

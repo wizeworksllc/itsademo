@@ -30,7 +30,7 @@ function previewCorner(movie){
 }
 
 // Approval comes from the trusted record dialog or the review form. Use the pinned
-// Studio document rather than a host permission, access token or cookie API.
+// Workspace document rather than a host permission, access token or cookie API.
 function offerUpload(cloud,movie){
   previewCorner(movie)
   const $=id=>document.getElementById(id)
@@ -52,7 +52,7 @@ function offerUpload(cloud,movie){
     $('send').disabled=$('discard').disabled=form.querySelector('fieldset').disabled=true
     $('cancel').hidden=false
     let job,stopped=false
-    const lost=()=>Error('Keep the original Studio tab open and linked. Check the queue before retrying.')
+    const lost=()=>Error('Keep the original Workspace tab open and linked. Check the queue before retrying.')
     const send=async(action,data)=>{
       const response=await chrome.runtime.sendMessage({channel:'tab-upload',id:cloud.link,action,job,data,
         workspace:cloud.workspace,project:cloud.project}).catch(()=>null)
@@ -83,12 +83,12 @@ function offerUpload(cloud,movie){
           request=crypto.randomUUID()
           return progress('Upload cancelled. Your local video is still available.')
         }
-        progress('Submitting to Studio…')
+        progress('Submitting to Workspace…')
         await send('finish',{})
       }
       form.hidden=true
       document.querySelector('main > p').textContent='Your watermarked video is still available to download here.'
-      progress('Submitted. Check the production queue in Studio, then open Recordings to watch the private result.')
+      progress('Submitted. Check the production queue in Workspace, then open Recordings to watch the private result.')
     }catch(e){
       progress(e.message+' You can still download your local video.')
     }finally{

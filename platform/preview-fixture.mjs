@@ -1,4 +1,4 @@
-// Disposable test controller for the real Studio panel. Only the standalone
+// Disposable test controller for the real Workspace panel. Only the standalone
 // public SauceDemo fixture below visits a live site.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -7,8 +7,8 @@ import { readFile } from 'node:fs/promises'
 export async function previewFixture(browser,{id,revision,site,provider,relay,clean,timeout=15000}) {
   const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true})
   phone.setDefaultTimeout(timeout)
-  const html=await readFile(new URL('./index.html',import.meta.url),'utf8')
-  const css=(await Promise.all(['../web/public/base.css','./style.css'].map(path=>readFile(new URL(path,import.meta.url),'utf8')))).join('\n')
+  const html=await readFile(new URL('./desk.html',import.meta.url),'utf8')
+  const css=(await Promise.all(['../web/public/base.css','./desk.css'].map(path=>readFile(new URL(path,import.meta.url),'utf8')))).join('\n')
   await phone.route('**/*',async route=>{
     const path=new URL(route.request().url()).pathname
     if (path==='/') return route.fulfill({contentType:'text/html',body:

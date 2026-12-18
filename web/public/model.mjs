@@ -49,12 +49,12 @@ export function readDraft(input) {
   return draft
 }
 
-// An in-progress Studio project can have unfinished actions and an empty URL.
+// An in-progress Workspace project can have unfinished actions and an empty URL.
 export function readEditable(input) {
   function shape(obj, keys) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj) ||
         Object.keys(obj).some(key => !keys.includes(key)))
-      throw Error('Expected a Studio project. Full CLI scripts must be edited in the CLI.')
+      throw Error('Expected a Workspace project. Full CLI scripts must be edited in the CLI.')
   }
   function string(value, limit) {
     if (typeof value !== 'string' || value.length > limit) throw Error('Invalid or oversized text field.')

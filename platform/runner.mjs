@@ -181,7 +181,7 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
         signal.throwIfAborted()
         heartbeat=setInterval(renew,650)
       }
-      log(custom?'Recording the approved Studio project.':'Recording the Forma walkthrough in a fresh browser.')
+      log(custom?'Recording the approved Workspace project.':'Recording the Forma walkthrough in a fresh browser.')
       const complete=async(report,file)=>{
         clearInterval(heartbeat)
         await pending

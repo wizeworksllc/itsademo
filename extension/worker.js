@@ -89,7 +89,7 @@ async function replay(l,plan,run){
     check()
     run.index=index
     if(!await send(l,'progress',{phase,index,total:plan.steps.length}).catch(()=>false))
-      throw Error('Studio disconnected.')
+      throw Error('Workspace disconnected.')
     check()
   }
   async function hold(first){
@@ -197,7 +197,7 @@ async function replay(l,plan,run){
   }catch(e){
     movie?.close()
     problem=run.cancelled?'Playback stopped.':e.message
-    if(!/^(Playback|The |Target |This |Sensitive |Sign-in |More than |Links |Invalid |Action outcome |Studio )/.test(problem))
+    if(!/^(Playback|The |Target |This |Sensitive |Sign-in |More than |Links |Invalid |Action outcome |Workspace )/.test(problem))
       problem='Playback interrupted. Check the tab before retrying.'
   }finally{
     await handle(async link=>{
@@ -217,12 +217,12 @@ async function route(m,s,l){
   const u=URL.parse(s.url)
   const fromStudio=s.tab&&s.frameId===0&&trusted.has(u?.origin)&&u.pathname==='/workspace'
   if(fromStudio&&m.op==='pair'){
-    if(l&&!owns(l,s))return error('Finish the capture in the other Studio tab first.')
+    if(l&&!owns(l,s))return error('Finish the capture in the other Workspace tab first.')
     const site=URL.parse(m.origin)
     if(!site||site.origin!==m.origin||trusted.has(site.origin)||!['https:','http:'].includes(site.protocol)||
         (site.protocol==='http:'&&!['localhost','127.0.0.1','[::1]'].includes(site.hostname))||
         typeof m.name!=='string'||typeof m.id!=='string'||m.id.length!==36)
-      return error('Use an HTTPS website or local development address outside Studio.')
+      return error('Use an HTTPS website or local development address outside Workspace.')
     if(l)await end(l,'Connected to a new scenario.')
     await status({id:m.id,studio:s.tab.id,document:s.documentId,origin:site.origin,
       name:m.name.slice(0,90),state:'waiting',count:0})
@@ -235,7 +235,7 @@ async function route(m,s,l){
       private:!!playing?.private,video:!!playing?.movie,
       here:tab?.id===l.tab,match:target(tab?.url)===l.origin,studio:tab?.id===l.studio}}
   }
-  if(!l||m.id!==l.id)return error('Open the scenario again in Studio.')
+  if(!l||m.id!==l.id)return error('Open the scenario again in Workspace.')
   if(m.op==='step'){
     if(s.tab?.id!==l.tab||s.frameId!==0||s.documentId!==l.page||target(s.url)!==l.origin||
         !['recording','picking'].includes(l.state))return
@@ -319,7 +319,7 @@ function handle(fn){
     const {link}=await session.get('link')
     try{return await fn(link)}catch{
       if(link)await end(link,'The tab changed or access ended.').catch(()=>{})
-      return error('Could not connect. Reload Studio and choose the site again.')
+      return error('Could not connect. Reload Workspace and choose the site again.')
     }
   }).catch(()=>error('The extension is unavailable.'))
 }
@@ -350,7 +350,7 @@ chrome.tabs.onUpdated.addListener((id,change,tab)=>{
   if(!change.status&&!change.url)return
   handle(async l=>{
     if(!l)return
-    if(l.studio===id&&change.status==='loading')return end(l,'Studio reloaded.')
+    if(l.studio===id&&change.status==='loading')return end(l,'Workspace reloaded.')
     if(l.tab!==id)return
     if(playing?.id===l.id&&playing.private)return
     if(change.url&&target(change.url)!==l.origin)return end(l,'You left the selected website.')

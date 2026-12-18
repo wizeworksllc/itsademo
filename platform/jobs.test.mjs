@@ -27,7 +27,7 @@ import { controlRelay } from './control-relay.mjs'
 import { workspaces } from './workspaces.mjs'
 import { resourcePolicy } from './live-sites.mjs'
 import { browserUploads } from './browser-upload.mjs'
-import { browserDevices,browserPulse } from './browser-devices.mjs'
+import { browserDevices,browserPulse,cliBrowsers } from './browser-devices.mjs'
 import { tabTiming } from '../web/public/evidence.mjs'
 
 test('extension timing preserves action starts across scenes without private data',()=>{
@@ -67,6 +67,42 @@ async function setup(t,media,clock=Date.now) {
   await jobs.publish('a',revision)
   return jobs
 }
+
+test('CLI requests need a separate grant, current version and a browser in the same workspace',async t=>{
+  const {db}=await fixture(t)
+  await seed(db)
+  const links=devices(db)
+  const pair=async dispatch=>{
+    const {code,poll}=await links.start('Laptop')
+    const {id}=await links.review(user,code)
+    await links.decide(user,id,true,dispatch)
+    const token=sha(randomUUID())
+    await links.activate(poll,user.workspace,sha(token))
+    return {token,id}
+  }
+  const plain=await pair(),sender=await pair(true)
+  const key=sha(randomUUID())
+  const {id}=await browserDevices(db,user,'pair',{name:'Office',hash:sha(key)})
+  const post=(action,data={},token=sender.token)=>cliBrowsers(db,token,action,{workspace:user.workspace,...data})
+  await assert.rejects(post('browsers',{},plain.token),{status:403})
+  await assert.rejects(post('browsers',{},key),{status:403})
+  await assert.rejects(post('browsers',{workspace:'b'}),{status:403})
+  const send={id,project:user.project,version:1}
+  await assert.rejects(post('request',send),{status:409}) // Forma sample
+  await db.query(`UPDATE projects SET draft='{"input":"private"}'`)
+  assert.deepEqual(await post('browsers'),{browsers:[{id,name:'Office',online:true,busy:false}],
+    scenarios:[{id:'p',name:'One',version:1}]})
+  await assert.rejects(post('request',{...send,project:'q'}),{status:409})
+  await assert.rejects(post('request',{...send,version:2}),{status:409})
+  const {request}=await post('request',send)
+  assert.equal((await post('browsers')).browsers[0].busy,true)
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM jobs')).rows[0].n,0)
+  await assert.rejects(post('request',send),{status:409})
+  await browserDevices(db,user,'open',{id,key,request})
+  await links.revoke('a',sender.id)
+  await assert.rejects(post('request',send),{status:403})
+  await assert.rejects(post('browsers'),{status:403})
+})
 
 test('browser requests are owner scoped, expire, pin the saved version and open once',async t=>{
   const {db}=await fixture(t)

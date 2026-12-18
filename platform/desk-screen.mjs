@@ -14,7 +14,7 @@ export function uploadScreen({space,items,item}){
   <small>MP4 or MOV · H.264 or HEVC · up to 4K, 10 minutes and 256 MiB</small>
   <video controls playsinline hidden aria-label="Review selected recording"></video>
   <label class="check"><input name="approve" type="checkbox" required>I reviewed the entire file, including audio, and approve a private upload.</label>
-  <small>Studio receives the original and saves a silent, watermarked video. There are no automatic steps. Keep this tab open during upload.</small>
+  <small>Workspace receives the original and saves a silent, watermarked video. There are no automatic steps. Keep this tab open during upload.</small>
   <div role="status"></div>
   <footer><button type="button">Cancel</button><button class="primary">Upload privately</button></footer>
  </form>`

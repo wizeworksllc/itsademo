@@ -202,7 +202,7 @@ function renderNotes() {
   const count = notes.filter(n=>!n.sent).length
   $('handoff').hidden = !count || stopped
   $('handoff').inert = $('note-form').inert = sending
-  $('send-notes').textContent = sending ? 'Sending…' : 'Send to Studio'+(count>50?' (first 50)':'')
+  $('send-notes').textContent = sending ? 'Sending…' : 'Send to Workspace'+(count>50?' (first 50)':'')
   $('list').replaceChildren(...notes.map((note,i)=>{
     const row = document.createElement('div')
     const jump = document.createElement('button')
@@ -256,7 +256,7 @@ $('send-notes').onclick = async ()=>{
     if (!response.ok || !result.accepted) throw Error(result.error || 'Delivery could not be confirmed.')
     for (const note of batch) note.sent = true
     $('submission').dataset.error = 'no'
-    $('submission').textContent = batch.length+(batch.length===1?' note sent to Studio.':' notes sent to Studio.')
+    $('submission').textContent = batch.length+(batch.length===1?' note sent to Workspace.':' notes sent to Workspace.')
   } catch (error) {
     $('submission').dataset.error = 'yes'
     $('submission').textContent = error.message+' Your notes are still available to export.'

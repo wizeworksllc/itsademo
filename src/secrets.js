@@ -43,7 +43,7 @@ async function windowsHelper() {
   await mkdir(dir, { recursive: true });
   const tmp = exe + '.' + process.pid + '.tmp.exe';
   const csc = join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
-  const built = await new Promise(resolve => execFile(csc, ['/nologo', '/out:' + tmp, source], { windowsHide: true },
+  const built = await new Promise(resolve => execFile(csc, ['/nologo', '/reference:System.Security.dll', '/out:' + tmp, source], { windowsHide: true },
     (err, stdout) => resolve({ ok: !err, out: String(stdout).trim() })));
   if (!built.ok) throw new Error('Could not build the Windows password helper: ' + built.out);
   await rename(tmp, exe).catch(err => { if (!['EEXIST', 'EPERM'].includes(err.code)) throw err; });

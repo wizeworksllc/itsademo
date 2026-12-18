@@ -1,4 +1,5 @@
 // End-to-end test with a synthetic approved HTTPS page. No external traffic.
+import {choose,action,destination,confirmRun,state,play,closePlayer} from './workspace-qa.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdir,mkdtemp } from 'node:fs/promises'
@@ -52,21 +53,19 @@ try {
   const open=async()=>{
     const page=await context.newPage()
     page.on('pageerror',e=>errors.push(e.message))
-    await page.goto(origin)
-    await page.selectOption('#projects',project)
+    await page.goto(origin+'/workspace')
     return page
   }
   const phone=await open()
-  await phone.waitForSelector('#record:enabled')
-  assert.ok((await phone.textContent('#cloud-detail')).includes('Offline copy'))
-  assert.ok(!await phone.isVisible('#session-mode') && !await phone.isVisible('#storage'))
+  await destination(phone,project)
+  assert.match(await phone.textContent('#prompt'),/Offline copy/)
+  assert.ok(!await phone.isVisible('[name=session]')&&!await phone.isVisible('[name=storage]'))
   assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await phone.screenshot({path:folder+'/mobile.png',fullPage:true})
-  await phone.click('#record')
-  await phone.waitForSelector('article')
+  await confirmRun(phone)
   await phone.close()
   const review=await open()
-  await review.waitForSelector('article[data-state=completed],article[data-state=failed]',{timeout:60000})
+  await state(home,'completed',60000)
   const job=(await home()).jobs[0]
   assert.equal(job.state,'completed')
   assert.equal(job.runner,'managed-docker-1')
@@ -76,9 +75,8 @@ try {
   assert.equal(report.scenario.sha256,revision)
   assert.equal(report.settings.profile,false)
   assert.ok(report.steps.every(s=>s.status==='done'))
-  await review.locator('article').first().getByText('Review').click()
-  await review.waitForFunction(()=>document.querySelector('video').readyState>=2)
-  await review.click('#review .close')
+  await play(review,job.id)
+  await closePlayer(review)
   await review.close()
   await server.close()
   server=null
@@ -88,20 +86,27 @@ try {
   server=await start({...config,port:Number(new URL(origin).port),site:{workspace,copy:missing},dockerRecord:true})
   assert.equal((await submit()).status(),400)
   const blocked=await open()
-  await blocked.waitForSelector('#record:enabled')
-  await blocked.click('#record')
-  await blocked.waitForSelector('article[data-state=failed]',{timeout:30000})
-  assert.match(await blocked.locator('article').first().textContent(),/outside the approved copy/)
+  await destination(blocked,project)
+  await confirmRun(blocked)
+  await state(home,'failed',30000)
+  await choose(blocked,project)
+  await action(blocked,'tab:Runs')
+  await blocked.getByText(/browser blocked part/).waitFor()
   const stopped=(await home()).jobs[0]
   assert.ok(stopped.blocked && !stopped.checksum)
   assert.equal((await post('/v1/jobs/'+stopped.id+'/report',{},headers)).status(),404)
   assert.ok((await post('/v1/projects/update',{draft:{...draft,name:'Updated tour'},version:1},headers)).ok())
-  await blocked.waitForSelector('#pair-custom:visible')
-  assert.ok(!await blocked.isVisible('#cloud'))
+  await choose(blocked,project)
+  await action(blocked,'run:'+project)
+  await blocked.selectOption('#prompt [name=destination]','cloud')
+  await blocked.click('#prompt button.primary')
+  await blocked.waitForSelector('#prompt [name=method]')
+  assert.equal(await blocked.inputValue('#prompt [name=method]'),'cli')
+  assert.equal(await blocked.locator('[name=method] option[value=cloud]').count(),0)
   assert.equal((await home()).siteCopy,null)
   assert.equal((await submit()).status(),400)
   assert.deepEqual(errors,[])
-  console.log('Approved offline Studio copy recorded, closed tab recovered, playback verified, changed revision rejected.')
+  console.log('Approved offline copy recorded in Workspace, closed tab recovered, playback verified, changed revision rejected.')
 } finally {
   await browser?.close()
   await server?.close()

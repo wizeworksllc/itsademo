@@ -14,12 +14,14 @@ const help = `ItsaDemo!  ·  Your app. On cue.
   itsademo login <https://site> [--as name]  Open a dedicated Chrome profile for sign-in, or one for an actor
   itsademo supervise <https://site>        Open standard Chrome with manual capture controls (Windows)
   itsademo validate <file.yaml>            Check a script or batch without opening a browser
-  itsademo validate <demo.itsademo.json>   Check a Studio project for the browser extension
+  itsademo validate <demo.itsademo.json>   Check a Workspace project for the browser extension
   itsademo record <scenario.yaml>          Record a browser walkthrough
   itsademo batch <batch.yaml> [--live]     Record every scenario in a batch, one after another
   itsademo secret list|set|forget [name]   See, change or remove saved passwords
   itsademo device pair "My computer"       Pair with your workspace at studio.itsademo.app
   itsademo device run|status|unpair        Listen for recordings, check or remove the pairing
+  itsademo browser list                    List your browsers and saved website scenarios
+  itsademo browser request <browser-id> <scenario-id>@<version>  Ask for a recording in a paired browser
   itsademo redact <movie.mp4> --masks <file.yaml>  Export a silent masked copy
   itsademo join <a.mp4> <b.mp4> [...] -o <out.mp4>  Join clips in order, one chapter per clip
 
@@ -55,6 +57,18 @@ async function main() {
     },
   });
   if (values.help || !command || command === 'help') return console.log(help);
+  if (command === 'browser') {
+    const { deviceCommand } = await import('../src/device.js');
+    if (!Object.keys(values).length) {
+      if (file === 'list' && !extra.length) return deviceCommand('browsers');
+      const [id, revision] = extra;
+      const match = /^([a-f0-9-]{36})@([1-9]\d{0,9})$/.exec(revision);
+      if (file === 'request' && extra.length === 2 && /^[a-f0-9-]{36}$/.test(id) && match) {
+        return deviceCommand('request', { id, project: match[1], version: Number(match[2]) });
+      }
+    }
+    throw new Error('Use itsademo browser list or itsademo browser request <browser-id> <scenario-id>@<version>.');
+  }
   if (command === 'device') {
     if (Object.keys(values).length || extra.length !== (file === 'pair' ? 1 : 0) ||
         !['pair', 'run', 'status', 'unpair'].includes(file)) {
@@ -154,14 +168,14 @@ async function main() {
   if (!file) throw new Error('Supply a scenario file. See --help.');
   if (command === 'validate') {
     if (file.endsWith('.itsademo.json')) {
-      if (Object.keys(values).length) throw new Error('Set presentation options in the Studio project.');
+      if (Object.keys(values).length) throw new Error('Set presentation options in the Workspace project.');
       const { readFile } = await import('node:fs/promises');
       const { readTabDraft } = await import('../web/public/model.mjs');
       const draft = readTabDraft(JSON.parse(await readFile(file,'utf8')));
       const steps = draft.scenes.flatMap(scene => scene.steps);
       const count = steps.filter(s => s.action === 'signIn').length;
-      console.log('Studio project · ' + steps.length + (steps.length===1?' step':' steps') + ' · ' + count +
-        (count===1?' private sign-in':' private sign-ins') + '. Open the project in Studio and choose Use browser extension. Never put credentials in the project.');
+      console.log('Workspace project · ' + steps.length + (steps.length===1?' step':' steps') + ' · ' + count +
+        (count===1?' private sign-in':' private sign-ins') + '. Open the project in Workspace and choose Use browser extension. Never put credentials in the project.');
       return;
     }
     const { describeBatch, isBatchFile, loadBatch } = await import('../src/batch.js');

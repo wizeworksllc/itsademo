@@ -1,4 +1,4 @@
-// This bridge runs only in Studio. Target websites have no page bridge.
+// This bridge runs only in Workspace. Target websites have no page bridge.
 if (window===top && location.pathname==='/workspace' &&
     ['https://studio.itsademo.app','http://127.0.0.1:4175'].includes(location.origin)) {
   let current,origin,approval
@@ -45,8 +45,8 @@ if (window===top && location.pathname==='/workspace' &&
         const response=await fetch('/v1/tab-video/'+action,{method:'POST',credentials:'same-origin',redirect:'error',
           headers,signal:AbortSignal.timeout(60000),body:binary?Uint8Array.from(atob(data.chunk),c=>c.charCodeAt(0)):JSON.stringify(data)})
         const result=await response.json()
-        return response.ok?result:{error:result.error||'Upload declined. Check Studio.'}
-      }catch{return {error:'Transfer interrupted. Check Studio and retry.'}}
+        return response.ok?result:{error:result.error||'Upload declined. Check Workspace.'}
+      }catch{return {error:'Transfer interrupted. Check Workspace and retry.'}}
     }
     transfer().then(respond)
     return true
@@ -149,7 +149,7 @@ if (window===top && location.pathname==='/workspace' &&
       }
       const result=await chrome.runtime.sendMessage({op:m.op,id:m.id,origin:m.origin,name:m.name,plan:m.op==='play'?m.plan:undefined})
       if(result?.error)deliver({id:m.id,op:'error',error:result.error})
-    }catch{deliver({id:m.id,op:'error',error:'Reload Studio to reconnect the extension.'})}
+    }catch{deliver({id:m.id,op:'error',error:'Reload Workspace to reconnect the extension.'})}
   })
   chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     if(sender.id!==chrome.runtime.id||message.id!==current||message.channel!=='studio')return

@@ -25,15 +25,15 @@ const annotations = {readOnlyHint:true, destructiveHint:false, idempotentHint:tr
 const result = data => ({ structuredContent:data, content:[{ type:'text', text:JSON.stringify(data) }] })
 
 function tools() {
-  const server = new McpServer({ name:'itsademo', version:'0.1.0' })
+  const server = new McpServer({ name:'itsademo', version:'0.2.0' })
   server.registerTool('demo_guide', {
     title:'Get the ItsaDemo authoring guide',
-    description:'Return supported Studio actions, a working example and local CLI steps. No input or account required.',
+    description:'Return supported Workspace actions, a working example and local CLI steps. No input or account required.',
     inputSchema:{}, annotations
   }, () => result(guide))
   server.registerTool('compile_demo', {
     title:'Check and compile an ItsaDemo project',
-    description:'Check a Studio project. Use signIn without input or target for private login in the browser extension. These projects return no CLI script. Use only public test data. Never executes actions or fetches the URL.',
+    description:'Check a Workspace project. Use signIn without input or target for private login in the browser extension. These projects return no CLI script. Use only public test data. Never executes actions or fetches the URL.',
     inputSchema:z.strictObject({project:draft}), annotations
   }, ({project}) => {
     try {
@@ -49,11 +49,31 @@ function tools() {
           scenes:scenes.length, steps:steps.length,
           checks:steps.filter(s => s.action === 'assert').length,
           interactions:steps.filter(s => ['click','type','select'].includes(s.action)).map(s => s.action),
-          status:linked?'Open the project in Studio and choose Use browser extension. The author signs in privately and resumes in that tab.':'Compiled only. Validate and review before running locally.'
+          status:linked?'Open the project in Workspace and choose Use browser extension. The author signs in privately and resumes in that tab.':'Compiled only. Validate and review before running locally.'
         }
       })
     } catch (error) {
       return { isError:true, content:[{type:'text', text:error.message}] }
+    }
+  })
+  server.registerTool('prepare_browser_recording', {
+    title:'Prepare a scenario for review in Workspace',
+    description:'Return a link containing a public test project for the author to review, save and send to a paired browser. Anyone with this link can read the project. Never include private URLs, tokens, passwords or customer data. Does not access an account, save a scenario or start recording.',
+    inputSchema:z.strictObject({project:draft}), annotations
+  }, ({project})=>{
+    try {
+      const checked=readTabDraft(project)
+      const address=new URL(checked.url)
+      if(address.search||address.hash)throw Error('Use a public starting URL without query parameters or a fragment. Edit the address privately in Workspace.')
+      const payload=Buffer.from(JSON.stringify(project)).toString('base64url')
+      if(payload.length>8000)throw Error('This scenario is too long for a link. Save the compile_demo project as a .itsademo.json file and use Scenarios → Import in Workspace.')
+      return result({
+        reviewUrl:'https://studio.itsademo.app/workspace#prepare/'+payload,
+        destination:address.origin,steps:checked.scenes.flatMap(s=>s.steps).length,
+        status:'Anyone with this link can read the draft. Open it to review the steps and choose a workspace. No request has been sent. Approve each take on the recording device.'
+      })
+    } catch(error) {
+      return {isError:true,content:[{type:'text',text:error.message}]}
     }
   })
   return server

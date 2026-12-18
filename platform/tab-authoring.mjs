@@ -2,7 +2,7 @@ import {esc,ic,verbs,ask} from './desk-ui.mjs'
 import {step} from './model.mjs'
 
 // Captures stay in this editor tab until the author reviews and inserts them.
-// The extension receives reviewed actions, never Studio credentials or a
+// The extension receives reviewed actions, never Workspace credentials or a
 // workspace recording token. Local video bytes stay in the extension.
 export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
   let available=false,playback=false,id,state='',address,reason='',pending=[]
@@ -109,7 +109,7 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
     if(op==='start'){
       if(!available){
         await ask('Connect the browser extension',
-          '<p>In Chrome or Edge, open Extensions and enable Developer mode. Choose Load unpacked and select the ItsaDemo extension folder.</p><p>Save any edits, then refresh this Studio tab. You can also open the cloud browser without installing anything.</p>','Got it')
+          '<p>In Chrome or Edge, open Extensions and enable Developer mode. Choose Load unpacked and select the ItsaDemo extension folder.</p><p>Save any edits, then refresh this Workspace tab. You can also open the cloud browser without installing anything.</p>','Got it')
         return
       }
       const url=URL.parse(getDraft().url)
@@ -157,7 +157,7 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
     play(plan){
       if(state!=='ready'||URL.parse(plan.url)?.origin!==new URL(address).origin)
         throw Error('Connect a tab for this website before running.')
-      if(!video&&(plan.video||plan.steps.some(s=>s.action==='signIn')))throw Error('Update the browser extension and refresh Studio first.')
+      if(!video&&(plan.video||plan.steps.some(s=>s.action==='signIn')))throw Error('Update the browser extension and refresh Workspace first.')
       filming=!!plan.video
       privateStep=false
       post('play',{plan})

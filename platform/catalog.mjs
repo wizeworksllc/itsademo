@@ -42,7 +42,15 @@ export async function catalog(db,scope,action,body) {
     delete item.url
   }
   const runs=(await db.query(`SELECT id,project_id AS project,updated::float8 AS time,seconds,scene,state,runner,
-    assembly IS NOT NULL AS assembled,share_id IS NOT NULL AS shared,checksum
-    FROM jobs WHERE workspace=$1 AND state NOT IN ('trashed','deleted') ORDER BY ordinal DESC LIMIT 500`,[space])).rows
+    assembly IS NOT NULL AS assembled,share_id IS NOT NULL AS shared,checksum,target,storage,
+    (site_blocked OR live_blocked) AS blocked,media_full AS "mediaFull",controller IS NOT NULL AS interactive,
+    CASE WHEN state='uploading' THEN
+      (SELECT (least(movie_bytes,cardinality(block_hashes)*block_size)::bigint*100/movie_bytes)::int
+       FROM recording_files WHERE job=j.id AND block_size IS NOT NULL)
+    END AS progress,
+    CASE WHEN state='recording' AND scene IS NOT NULL THEN
+      (SELECT json_array_length(r.draft->'scenes') FROM revisions r WHERE r.workspace=j.workspace AND r.id=j.revision)
+    END AS "sceneCount"
+    FROM jobs j WHERE workspace=$1 AND state NOT IN ('trashed','deleted') ORDER BY ordinal DESC LIMIT 500`,[space])).rows
   return {items,sites,runs}
 }

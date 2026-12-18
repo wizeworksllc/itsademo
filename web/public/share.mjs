@@ -66,7 +66,7 @@ export function setupSharing({entry,save,takes}) {
   $('share-source').onchange=()=>textOptions(candidates[$('share-source').selectedIndex].run)
   const status = message=>{ $('share-status').textContent = message }
   function ensureSaved() {
-    if (!save()) throw Error('Browser storage changed or is full. Reload Studio before managing links.')
+    if (!save()) throw Error('Browser storage changed or is full. Reload Workspace before managing links.')
   }
   async function revoke(target,type) {
     const owner = target.links?.[type]

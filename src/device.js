@@ -50,7 +50,7 @@ export async function approveRecording(job, signal) {
   for (const [index, scene] of script.scenes.entries()) {
     console.log('Scene ' + (index + 1) + '  ' + scene.steps.map(step => step.action).join(' → '));
   }
-  console.log('Check the steps in Studio before approving. Clicks and inputs can change live data.');
+  console.log('Check the steps in Workspace before approving. Clicks and inputs can change live data.');
   console.log('Site  ' + site);
   console.log('Browser  ' + (job.profile ? 'Dedicated ItsaDemo Chrome profile with saved sign-in' : 'Fresh session'));
   console.log('Files  ' + (job.storage === 'local' ? 'Only on this computer. Share job status with the workspace.' :
@@ -78,18 +78,19 @@ export async function deviceCommand(action, name, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(6000),
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
       body: JSON.stringify(body),
-    }).catch(() => { throw new Error('Could not reach Studio at ' + origin + '. Check your connection.'); });
+    }).catch(() => { throw new Error('Could not reach Workspace at ' + origin + '. Check your connection.'); });
     if (response.status === 403) return false;
-    if (!response.ok) throw new Error(response.status === 429 ? 'Wait a minute before trying again.' :
+    if (!response.ok) throw new Error(response.status === 409 ? 'The browser is busy or offline, or the scenario changed. Run itsademo browser list again.' :
+      response.status === 429 ? 'Wait a minute before trying again.' :
       response.status === 400 ? 'Use a short computer name with letters, numbers, spaces, dots, underscores or dashes.' :
-      'Device request failed. Check Studio and try again.');
+      'Device request failed. Check Workspace and try again.');
     return response.json();
   }
   if (action === 'pair') {
     if (saved) throw new Error('Already paired at ' + origin + '. Check itsademo device status or run itsademo device unpair first.');
     const { code, poll, expiresIn } = await call('start', { name });
     const deadline = Date.now() + expiresIn;
-    log('Open ' + origin + ' and choose Devices in your workspace.');
+    log('Open ' + origin + '/workspace and choose Devices. To send recording requests, allow browser requests when pairing.');
     log('Enter ' + code + ' within five minutes. Only enter this code at ' + origin + '.');
     let link;
     while (Date.now() < deadline) {
@@ -99,6 +100,7 @@ export async function deviceCommand(action, name, {
     }
     if (!link || Date.now() >= deadline) throw new Error('Pairing declined or expired. Start again to get a new code.');
     log('Pair ' + name + ' with “' + clean(link.name) + '” (' + link.workspace.slice(0, 8) + ')?');
+    if (link.dispatch) log('This CLI can list your browser and scenario names and request recordings. You approve each recording in the browser.');
     log('This workspace can record Forma automatically. Custom recordings require approval in this terminal for every take.');
     if (!await approve('Type yes to pair this computer. ', Math.max(1, deadline - Date.now()))) {
       return log('Pairing cancelled.');
@@ -120,6 +122,20 @@ export async function deviceCommand(action, name, {
     throw new Error('Pair this computer first with itsademo device pair "My computer".');
   }
   const { token, id, workspace } = JSON.parse(saved);
+  if (action === 'browsers' || action === 'request') {
+    const result = await call(action, { ...name, workspace }, token);
+    if (!result) throw new Error('Browser requests are unavailable. Pair again with permission to request browser recordings in Workspace → Devices.');
+    if (action === 'request') {
+      return log('Request sent. Review it in the selected browser within ten minutes. Recording starts only after approval.');
+    }
+    log('Paired browsers');
+    for (const b of result.browsers) log('  ' + b.id + '  ' + clean(b.name) + '  (' + (!b.online ? 'offline' : b.busy ? 'busy' : 'available') + ')');
+    if (!result.browsers.length) log('  Open Workspace → Devices → Pair this browser in Chrome or Edge.');
+    log('Saved website scenarios');
+    for (const s of result.scenarios) log('  ' + s.id + '@' + s.version + '  ' + clean(s.name));
+    if (!result.scenarios.length) log('  Save or import a website scenario in Workspace first.');
+    return log('itsademo browser request <browser-id> <scenario-id>@<version>');
+  }
   if (action === 'unpair') {
     await call('unpair', {}, token);
     if (!await store.delete(key)) throw new Error('Could not remove the saved pairing from the credential store.');

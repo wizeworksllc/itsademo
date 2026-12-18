@@ -1,20 +1,24 @@
 # ItsaDemo! recording platform
 
-Studio runs in a browser. The managed service is designed for recording from a phone without a desktop. Hosted Studio and the local preview can send Forma and approved Studio projects to a paired CLI. Independent CLI use stays available.
+Workspace runs in a browser. The managed service is designed for recording from a phone without a desktop. Hosted Workspace and the local preview can send Forma and approved Workspace projects to a paired CLI. Independent CLI use stays available.
 
-**Cloud recording is still in development.** The local Cloud runner can [record live public sites](#live-public-recording) in a fresh browser, with private same-site sign-in and an optional [Microsoft preview](#microsoft-work-or-school-preview). Use the paired CLI for internal sites or flows that need a trusted desktop. Hosted launch requires [live signed-in and signed-out recording](../docs/PLATFORM.md#cloud-recording-launch-requirements) directly from Studio.
+**Cloud recording is still in development.** The local Cloud runner can [record live public sites](#live-public-recording) in a fresh browser, with private same-site sign-in and an optional [Microsoft preview](#microsoft-work-or-school-preview). Use the paired CLI for internal sites or flows that need a trusted desktop. Hosted launch requires [live signed-in and signed-out recording](../docs/PLATFORM.md#cloud-recording-launch-requirements) directly from Workspace.
 
 ## Try the local preview
 
-After signing in, choose **Workspace** for the [new Studio workspace](../docs/DESIGN.md). Home, Applications, Scenarios and Recordings use your existing workspace data. **Recording options** brings you back to device and sign-in setup.
+Sign-in opens [Workspace](../docs/DESIGN.md) directly. Start from Home, Applications, Scenarios, Recordings or Devices in the sidebar. **Settings** contains your account, storage and workspace controls. Existing Studio bookmarks redirect into Workspace.
 
 ### Review and download
 
-Choose **Play** in Workspace to watch, jump between recorded moments, download an MP4 or report, and manage link access. The player keeps the originating list or scenario open behind it. **Edit in Studio** opens advanced editing in another tab. Existing Studio review links still work.
+Choose **Play** in Workspace to watch, jump between recorded moments, download an MP4 or report, and manage link access. The player keeps the originating list or scenario open behind it. **Edit video** opens the selected recording in Workspace tools in another tab. Existing Studio review links still work.
+
+Migration 021 adds an optional permission for a paired CLI to list browser and saved scenario names and request a recording. Older pairings keep their previous permissions. See [requesting a recording](../docs/BROWSER-EXTENSION.md#send-a-request-from-the-cli). On Windows, if Credential Manager returns error 8 when saving a device token, the CLI uses Windows data protection scoped to the current user under `%LOCALAPPDATA%\ItsaDemo\devices`. Unpairing removes that file. The fallback only applies to device tokens.
+
+Install the dependencies for the platform, root and MCP packages, then run `npm run test:dispatch --prefix platform` to exercise the review link, workspace pairing and request approval flow against disposable local services. `node platform/device-check.mjs` also tests the operating system credential store and removes its temporary pairing.
 
 New video renders, including private videos, carry the ItsaDemo mark in the lower-right corner. The shared artwork is in [watermark.js](../src/watermark.js). Rendering applies it after camera moves and composition. Paired devices and independently deployed recording workers need the updated recorder to stamp their output.
 
-Extension 0.4.2 stamps local MP4 and WebM downloads with the 1920 × 1080 renderer's badge packaged as `extension/watermark.png`. For a saved scenario, the extension also prepares a separate temporary MP4 for Studio when the browser supports both encoders. The author can inspect the covered corner before approving the upload. Both encoders pause for private sign-in. Older files stay unchanged.
+Extension 0.4.2 stamps local MP4 and WebM downloads with the 1920 × 1080 renderer's badge packaged as `extension/watermark.png`. For a saved scenario, the extension also prepares a separate temporary MP4 for Workspace when the browser supports both encoders. The author can inspect the covered corner before approving the upload. Both encoders pause for private sign-in. Older files stay unchanged.
 
 ### Try a website in the scenario editor
 
@@ -22,9 +26,9 @@ Extension 0.5.0 adds **Devices** and opt-in private upload. Apply migration 020 
 
 Use `npm run test:devices --prefix platform` for a phone-sized request, a paired desktop capture, automatic upload, a portrait MOV import and revocation. Native screen uploads reuse the private transfer and render service, with no invented browser timing data.
 
-Choose **Use browser extension** to [capture steps, rehearse or record a local video](../docs/BROWSER-EXTENSION.md). The **Sign in privately** step releases tab capture until the author resumes. **Scenarios → Import** accepts Studio project JSON from MCP or your own assistant. **Disconnect** restores the cloud controls. **Open live browser** is the cloud option described below.
+Choose **Use browser extension** to [capture steps, rehearse or record a local video](../docs/BROWSER-EXTENSION.md). The **Sign in privately** step releases tab capture until the author resumes. **Scenarios → Import** accepts Workspace project JSON from MCP or your own assistant. **Disconnect** restores the cloud controls. **Open live browser** is the cloud option described below.
 
-Extension 0.4.0 can send a reviewed MP4 to the render worker. The Studio document uses the signed-in workspace session for `/v1/tab-video/begin`, `part`, `finish` and `cancel`. The API checks ownership and project version, reserves private storage and accepts ordered 512 KiB blocks. A render claim verifies the source checksum before processing. Only the rendered video becomes a library recording. The temporary input is removed by normal cleanup after a terminal state. The user can retain their original locally. Roll out matching API and render workers before distributing the updated extension.
+Extension 0.4.0 can send a reviewed MP4 to the render worker. The Workspace document uses the signed-in workspace session for `/v1/tab-video/begin`, `part`, `finish` and `cancel`. The API checks ownership and project version, reserves private storage and accepts ordered 512 KiB blocks. A render claim verifies the source checksum before processing. Only the rendered video becomes a library recording. The temporary input is removed by normal cleanup after a terminal state. The user can retain their original locally. Roll out matching API and render workers before distributing the updated extension.
 
 For local development, start the database and storage services and run the migrations below. Run `npm run build:record --prefix platform` and start the server with `npm run dev:live --prefix platform`.
 
@@ -52,26 +56,26 @@ npm run migrate --prefix platform
 npm run dev --prefix platform
 ```
 
-Open [the platform preview](http://127.0.0.1:4175/). The [existing Studio](http://127.0.0.1:4174/studio) runs separately and keeps its own browser library.
+Open [the platform preview](http://127.0.0.1:4175/). The [local Workspace](http://127.0.0.1:4174/workspace) runs separately and keeps its own browser library.
 
-1. Select **Create account**. Use a test email and a unique password of at least 12 characters. By default, open the latest `verify-*.txt` for your address in `platform/.local/mail/`. Paste its link into your browser, choose **Verify email**, then sign in. In your personal workspace, choose **Edit project** to change the walkthrough title and the name entered in Forma. Choose **Cloud runner** and start the recording.
+1. Select **Create account**. Use a test email and a unique password of at least 12 characters. By default, open the latest `verify-*.txt` for your address in `platform/.local/mail/`. Paste its link into your browser, choose **Verify email**, then sign in. Choose **Continue editing** to inspect the Forma sample, then **Run scenario → Confirm and run**.
 2. Close the tab once the job appears. Leave the server running. Sign in with the same account in another browser on this computer. Select the same workspace and project if needed.
-3. Choose **Review** when the job is ready. Play the MP4, then download the video and report.
+3. Choose **Recordings → Play** when the job is ready. Play the MP4, then download the video and report.
 4. [Pair a computer](#pair-a-computer) to record the same sample with a CLI you start separately. Try cancelling during recording. A new attempt requires a new **Start recording** action.
 
-The plus beside **Workspace** creates another workspace with its own starter project. The selectors remember your choices in the current tab. Opening a new browser starts with your first workspace. Existing recordings retain the revision used when submitted.
+**Settings → New workspace** creates a separate workspace with a starter scenario. Switch workspaces in the sidebar. Recordings retain the version used when they started.
 
 ### Pair a computer
 
-Use the CLI on the computer that can reach your site. Sign in to [Studio](https://studio.itsademo.app) on any device. Keep the computer awake during a paired take. The CLI connects out to Studio. You don't need to open an inbound port.
+Use the CLI on the computer that can reach your site. Sign in to [Workspace](https://studio.itsademo.app) on any device. Keep the computer awake during a paired take. The CLI connects out to Workspace. You don't need to open an inbound port.
 
-1. From the repository root, run `node bin/itsademo.js device pair "Studio laptop"`. On Windows you can also use `.\itsademo.cmd device pair "Studio laptop"`.
-2. In Studio select the intended workspace, open **Devices** and enter the code from your own terminal within five minutes. Choose **Review**. Check the computer name, workspace and capabilities before choosing **Approve pairing**. Use **Decline** to invalidate an unexpected request.
+1. From the repository root, run `node bin/itsademo.js device pair "Workspace laptop"`. On Windows you can also use `.\itsademo.cmd device pair "Workspace laptop"`.
+2. In Workspace select the intended workspace, open **Devices** and enter the code from your own terminal within five minutes. Choose **Review**. Check the computer name, workspace and capabilities before choosing **Approve pairing**. Use **Decline** to invalidate an unexpected request.
 3. Compare the workspace name and short ID in the terminal with the Devices panel. Type `yes` only if both match. The grant allows automatic Forma recordings in a fresh browser. Custom requests require a separate decision in the terminal for every take.
 4. Run `node bin/itsademo.js device run`. Select the computer when it appears online, then start a recording. Keep the CLI running. Ctrl+C stops the listener and may interrupt active work.
 5. Check the saved pairing with `node bin/itsademo.js device status`. Use **Devices** → **Revoke** to stop a device from the browser. Active jobs become interrupted and queued jobs are cancelled. Completed videos stay available. Run `node bin/itsademo.js device unpair` to revoke and clear the local credential, including after browser revocation.
 
-Each OS user can pair one workspace per Studio address. Hosted pairing defaults to `https://studio.itsademo.app`. For local development set `ITSADEMO_PREVIEW_ORIGIN` to the exact `http://127.0.0.1:PORT` before each device command. Existing local pairings keep their original keys. The CLI uses an ItsaDemoDevice entry in the operating system credential store. PostgreSQL holds digests of the pairing code, polling secret and device token. Pairing attempts are limited across API instances.
+Each OS user can pair one workspace per Workspace address. Hosted pairing defaults to `https://studio.itsademo.app`. For local development set `ITSADEMO_PREVIEW_ORIGIN` to the exact `http://127.0.0.1:PORT` before each device command. Existing local pairings keep their original keys. The CLI uses an ItsaDemoDevice entry in the operating system credential store. PostgreSQL holds digests of the pairing code, polling secret and device token. Pairing attempts are limited across API instances.
 
 ### Who can watch a recording?
 
@@ -79,49 +83,49 @@ Each OS user can pair one workspace per Studio address. Hosted pairing defaults 
 
 **Public** means anyone with the link can watch without signing in. Videos are unlisted. The watch link grants access to the finished video only. Your script, report and workspace stay private. Anyone who can watch can also save a copy.
 
-Choose the audience before starting a cloud recording, or open **Recent recordings → Review** afterward. **Create public link** makes the video available and **Copy link** copies its address. **Make private** revokes that link. Moving a recording to Trash also revokes it. Restoring the video keeps it private. Publishing again creates a different link. Already downloaded copies remain with viewers.
+Choose the audience before starting a cloud recording, or open **Recordings → Play** afterward. **Create public link** makes the video available and **Copy link** copies its address. **Make private** revokes that link. Moving a recording to Trash also revokes it. Restoring the video keeps it private. Publishing again creates a different link. Already downloaded copies remain with viewers.
 
-Paired recordings uploaded to Studio and new exports start private. Share them from Review. A recording kept only on the computer has no workspace watch link.
+Paired recordings uploaded to Workspace and new exports start private. Share them from Review. A recording kept only on the computer has no workspace watch link.
 
 ### Edit a workspace project
 
-Choose **Open Studio** for the selected project, or **New project** → **Blank Studio project** to start from scratch. The scene timeline, actions, narration, presentation switches and script export use the [same editor](../web/public/editor.mjs) as local Studio. The workspace editor saves drafts, including unfinished scenes, to the signed-in workspace. Wait for **Saved in workspace** before closing the tab. **Done** returns to the dashboard. A bookmark to an open project works in another signed-in browser with access to that workspace.
+Choose **Scenarios → New scenario** or select a scenario and choose **Edit scenario**. Use **Add step** to extend the current scene, **Add scene** to create another, and **Scenario settings** for the URL and video options. Applied edits save automatically. Wait for **Saved** before closing the tab. Restoring a version opens a draft for review. Choose **Save** to keep it. Bookmark the open scenario to resume it on another signed-in device.
 
-Each save checks the version you opened. If another tab saved first, choose **Save as new project** to keep both drafts or **Reload saved version** to discard your changes. If a save fails, leave the tab open, reconnect and select **Save now**. **Save project file** downloads an independent copy. Unsaved edits live in memory and can be lost on close or sign-out. Keep secrets out of scene text, action inputs and URLs. These fields are project content.
+Each save checks the version you opened. If someone else saved first, choose **Keep a copy** or **Reload saved version**. If the connection drops, keep the tab open and reconnect, then choose **Save**. You can also **Download draft**. A branded backup needs access to its artwork. Unsaved edits live in this tab and can be lost on close or sign-out. Keep passwords and private links out of all fields.
 
-To bring in an existing project, choose **Save project file** in local Studio. In the platform choose **New project** → **Import a Studio project file** and select that JSON. This creates a new copy including the attached brand. The draft limit is 2 MB and the import limit including artwork is 11 MB. Recordings and timelines stay in the original library.
+To bring in an existing project, choose **Save project file** in local Workspace. In the platform choose **Scenarios → Import** and select that JSON. This creates a new copy including the attached brand. The draft limit is 2 MB and the import limit including artwork is 11 MB. Recordings and timelines stay in the original library.
 
 ### Use workspace brands
 
-1. In **Open Studio** choose **Brands** or **Choose brand**. Start from the template, select **New brand** or import a Studio brand JSON. Choose a PNG logo and optional mark, up to 3 MiB and 16 megapixels each. Preview the opening, frame and closing layouts.
-2. **Save brand** adds or updates the workspace library entry. **Apply to project** also attaches this version to the draft and sets the embedded frame, zoom, highlight and caption switches. Voice stays as set. Wait for **Saved in workspace** before leaving Studio.
-3. A project keeps its chosen version until you apply another or select **Remove from project**. Removing a library entry leaves saved snapshots available to existing projects and exports. To use an updated kit on existing cards and transitions, apply it to the project and choose **Use current project brand** in Assemble. Footage already rendered keeps its original branding.
-4. **Export script** downloads a ZIP for a branded project. Extract it with the brand folder beside `demo.json`. **Save project file** includes the artwork for Studio import. Both files can contain private project details and logos.
+1. In the scenario editor choose **Brand and export → Manage brands**. Start from the template, select **New brand** or import a Workspace brand JSON. Choose a PNG logo and optional mark, up to 3 MiB and 16 megapixels each. Preview the opening, frame and closing layouts.
+2. **Save brand** adds or updates the workspace library entry. **Apply to project** also attaches this version to the draft and sets the embedded frame, zoom, highlight and caption switches. Voice stays as set. Wait for **Saved in workspace** before leaving Workspace.
+3. A project keeps its chosen version until you apply another or select **Remove from scenario**. Removing a library entry leaves saved snapshots available to existing projects and exports. To use an updated kit on existing cards and transitions, apply it to the project and choose **Use current project brand** in Assemble. Footage already rendered keeps its original branding.
+4. **Download CLI bundle** downloads a ZIP for a branded project. Extract it with the brand folder beside `demo.json`. **Save project file** includes the artwork for Workspace import. Both files can contain private project details and logos.
 
-The library belongs to one workspace. Each change checks a version to prevent competing edits from overwriting each other. If another browser saved first, export your unsaved brand, reopen Brands and import your copy. PostgreSQL holds the library, snapshot hashes and metadata. The verified kit JSON including PNGs lives in the private media store. Workspace Studio keeps artwork in memory while editing. An imported project keeps its own snapshot until you explicitly save the brand to the library.
+The library belongs to one workspace. Each change checks a version to prevent competing edits from overwriting each other. If another browser saved first, export your unsaved brand, reopen Brands and import your copy. PostgreSQL holds the library, snapshot hashes and metadata. The verified kit JSON including PNGs lives in the private media store. Workspace keeps artwork in memory while editing. An imported project keeps its own snapshot until you explicitly save the brand to the library.
 
 ### Review and assemble workspace recordings
 
-1. Choose **Review** on a completed workspace recording, then **Review in Studio**. Select a scene to seek to it. Use the video selector to compare recordings from different revisions of the project.
-2. Choose **Add to assembly** to append the recording. To reopen the current timeline without adding a clip, choose **Assemble** on the dashboard or in Studio. Use **Add clip** to include another recording. Set first and last frames, name the chapters and choose **Play all** to preview.
+1. In **Recordings**, select **Play** to watch a video or jump to a recorded step. Choose **Edit video** to trim, mask or compare takes. The video selector lists recordings of the same scenario.
+2. Choose **Add to assembly** to append the recording. To reopen the current timeline without adding a clip, choose **Assemble** in Recordings. Use **Add clip** to include another recording. Set first and last frames, name the chapters and choose **Play all** to preview.
 3. Wait for **Saved in workspace** before closing the tab. Each project has one autosaved assembly with its own version. Editing it leaves the script and recordings unchanged. If a save fails, choose **Retry**. If another tab saved first, **Reload saved assembly** discards the unsaved timeline edits after confirmation.
-4. Choose **Create video**. Once the job appears you can close the tab. Keep the preview server running. You can cancel an active export on the dashboard. Completed assemblies have chapter navigation, an MP4 and a report. Review them with the other project videos. Only original workspace recordings can be used as sources.
+4. Choose **Create video**. Once the job appears you can close the tab. Keep the preview server running. You can cancel an active export in the production queue. Completed assemblies have chapter navigation, an MP4 and a report. Review them with the other project videos. Only original workspace recordings can be used as sources.
 
-The preview supports up to 24 clips including cards, one hour of video and a 1 GiB output file. It uses the selected project brand or the built-in template and the recordings' audio. Device-only takes stay on the paired computer. Use standalone Studio for local media imports, additional audio tracks, named cuts, backups and sharing.
+The preview supports up to 24 clips including cards, one hour of video and a 1 GiB output file. It uses the selected project brand or the built-in template and the recordings' audio. Device-only takes stay on the paired computer. Use standalone Workspace for local media imports, additional audio tracks, named cuts, backups and sharing.
 
 ### Download a masked copy
 
-In **Review in Studio**, open **Privacy masks** on a recording or an assembled export. Drag over a private detail, then adjust its first and last frames. Both endpoints are included. The editor keeps these settings in the current tab only. Choose **Create masked copy**, watch the result, then **Save masked MP4**. The new file has opaque masks and no audio. Watch for details that move during zooms or appear in burned-in captions.
+In **Edit video**, open **Privacy masks** on a recording or an assembled export. Drag over a private detail, then adjust its first and last frames. Both endpoints are included. The editor keeps these settings in the current tab only. Choose **Create masked copy**, watch the result, then **Save masked MP4**. The new file has opaque masks and no audio. Watch for details that move during zooms or appear in burned-in captions.
 
 The original video, report and assembly stay unchanged. **Save original** still downloads the unmasked file. A mask does not follow a source into an assembly. Apply masks to the final export before sharing it. The platform never saves a second workspace video for this operation.
 
 The workspace owner sends a video ID and checksum to `/v1/assembly/mask-info`, then includes the validated plan in `/v1/assembly/mask`. Both require the active workspace and project. The worker checks the original hash, frame count, dimensions and orientation. It processes the first video stream with the CLI redactor, drops audio and chapters, checks the output and streams the result through the authenticated API. Keep this tab open until review and download are complete. Large files may exceed mobile memory or the five-minute worker deadline.
 
-Rebuild the Docker render image with `npm run build:render --prefix platform`. Run `node platform/check.mjs --azurite --docker-render` to check the silent output frame by frame and verify the original and workspace boundaries. Run `node web/qa/masks.mjs` for standalone Studio.
+Rebuild the Docker render image with `npm run build:render --prefix platform`. Run `node platform/check.mjs --azurite --docker-render` to check the silent output frame by frame and verify the original and workspace boundaries. Run `node web/qa/masks.mjs` for standalone Workspace.
 
 ### Render workers
 
-By default the preview starts two separate render workers and replaces a worker that exits. Each handles one export, preview or metadata inspection at a time. Studio shows **Waiting for renderer** until a worker picks up an export. A queued export survives an API restart and uses the timeline and brand saved at submission. If a worker stops during an export, the lease expires after 15 seconds. The job becomes **Interrupted**. Reopen **Assemble** and choose **Create video** for a new attempt. The saved timeline and original recordings remain available.
+By default the preview starts two separate render workers and replaces a worker that exits. Each handles one export, preview or metadata inspection at a time. Workspace shows **Waiting for renderer** until a worker picks up an export. A queued export survives an API restart and uses the timeline and brand saved at submission. If a worker stops during an export, the lease expires after 15 seconds. The job becomes **Interrupted**. Reopen **Assemble** and choose **Create video** for a new attempt. The saved timeline and original recordings remain available.
 
 The [assembly service](assembly-service.mjs) verifies the project and pins the plan. The [broker](render-broker.mjs) streams only the selected sources over authenticated HTTP. The [worker](render-worker.mjs) checks each file's hash, stages it in its own temporary directory and runs the shared renderer in a child process. Allow temporary disk space for the source files and output. Previews and metadata requests expire with the browser request. They wait up to 30 seconds for a worker. Exports publish through the same verified block upload path as recordings.
 
@@ -161,9 +165,9 @@ npm run build:docker --prefix platform
 node platform/dev.mjs --docker-render --docker-record --live-public
 ```
 
-1. Open **New project** and create a Studio walkthrough using the final public HTTPS URL. To try a read-only example, choose **Import a Studio project file** and select [live-uuid.json](examples/live-uuid.json). It opens HTTPBin's interactive API docs and requests a fresh UUID.
-2. Review the actions in Studio, then choose **Done**. Keep credentials and private links out of drafts. Live clicks and form submissions can change real data.
-3. Select **Cloud runner** and check the site, revision and any extra destinations. For a signed-out take, choose **Record live site**. Once recording starts, close the tab and reopen the project to review or download the private video. The report includes the destination policy hash, successful document and API response counts and the number of subresource requests blocked by the page guard.
+1. Open **New scenario** and create a Workspace walkthrough using the final public HTTPS URL. To try a read-only example, choose **Scenarios → Import** and select [live-uuid.json](examples/live-uuid.json). It opens HTTPBin's interactive API docs and requests a fresh UUID.
+2. Review the actions in Workspace, then choose **Save**. Keep credentials and private links out of drafts. Live clicks and form submissions can change real data.
+3. Choose **Run scenario → Cloud browser**. Review the site and additional destinations. Choose **Record signed out** and check the audience before selecting **Confirm and run**. Once the recording starts you can close the tab. Return to **Recordings** to play the finished video and download its report.
 
 The pilot supports up to 10 scenes and 100 compiled steps with voice off. Each job starts with a clean browser and has two minutes for recording and rendering. During capture, popups, downloads and leaving the starting origin stop the job. Background requests to other origins are denied unless configured below. A page may render incompletely when a dependency is blocked.
 
@@ -195,7 +199,7 @@ Run `npm run test:connections --prefix platform` with the local infrastructure r
 1. Set the project URL to the exact protected page where the video should begin. Start the first scene with an `assert` step for something unique to that screen, such as the catalog heading. Use a trusted site and a disposable demo account. Review the script and the allowed destinations before starting.
 2. Select **Sign in before recording** and **Open private browser**. Keep this tab active and sign in within three minutes. If the protected address returns an error or has no login link, choose **Open site home**. This opens the same site's home page and keeps the project URL unchanged.
    - Tap a field in the preview or choose **Next field**. Check the purple outline and field label before typing. **Previous field** moves back. These controls follow the site's tab order, which may include buttons or links. **Zoom in** centers the selected field.
-   - Type in the masked box below the preview and choose **Send text**. Send or clear your entry before moving to another field. If the website changes your selection, select the field again. Studio does not forward pending text to a different field.
+   - Type in the masked box below the preview and choose **Send text**. Send or clear your entry before moving to another field. If the website changes your selection, select the field again. Workspace does not forward pending text to a different field.
    - After sending the last field, tap the website's sign-in button or use the on-screen **Enter** button. Pressing Enter while typing in the masked box sends only that field's text.
 3. Choose **Check start page**. If the URL already matches and the first step is `assert`, the recorder checks that target in place. Otherwise it loads the starting URL in the same browser. An error response, a different URL, a missing assertion target or a detected sign-in field keeps capture off. Inspect the preview for sensitive data. Choose **Back** to keep working or **Cancel** to discard the session.
 4. Choose **Start recording** only when the page is safe to share. The recorder rechecks the document before capture. Once recording starts you may close the tab. The workspace receives the video and report. The `live.privateStart` flag records an approved handoff. It does not prove authentication or redact anything displayed during recording.
@@ -232,7 +236,7 @@ Only the preview and site lists are shared. The managed supervisor still calls i
 
 #### Live sign-in example
 
-Import [Find a product by price](examples/live-store.json) as a Studio project. Choose **Cloud runner**, **Sign in before recording**, then **Open private browser**. Use the standard sample account displayed on the [Sauce Labs training store](https://www.saucedemo.com/) in the private preview. Once Products appears, check the start page and approve the first screen. The walkthrough sorts by price, opens the bike light and returns to the catalog. It leaves the cart alone.
+Import [Find a product by price](examples/live-store.json) as a Workspace project. Choose **Cloud runner**, **Sign in before recording**, then **Open private browser**. Use the standard sample account displayed on the [Sauce Labs training store](https://www.saucedemo.com/) in the private preview. Once Products appears, check the start page and approve the first screen. The walkthrough sorts by price, opens the bike light and returns to the catalog. It leaves the cart alone.
 
 `npm run test:live:store --prefix platform` exercises this project using a phone-sized touch viewport, local Docker and the public store. It reads the sample values from the training page at runtime. The test closes the author tab after capture starts, checks playback and the downloaded checksum, compares each frame against the empty login form and abandons a second private session. The visual comparison catches a matching login screen. It cannot detect arbitrary personal data. Review the video before sharing it.
 
@@ -248,7 +252,7 @@ The [policy](live-sites.mjs) pins the app and temporary Microsoft hosts to a sep
 
 `npm run test:microsoft --prefix platform` fetches [public discovery metadata](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc) and verifies the cutoff. It never signs in. The interactive tests use a synthetic provider and check that sign-in pages stay out of the video.
 
-For Google, use a [paired computer and dedicated Chrome profile](#record-a-custom-studio-project). [Google’s OAuth policy](https://developers.google.com/identity/protocols/oauth2/policies) restricts authorization in developer-controlled embedded browsers. This limitation concerns sign-in to a recorded app. ItsaDemo account authentication is separate.
+For Google, use a [paired computer and dedicated Chrome profile](#record-a-custom-workspace-project). [Google’s OAuth policy](https://developers.google.com/identity/protocols/oauth2/policies) restricts authorization in developer-controlled embedded browsers. This limitation concerns sign-in to a recorded app. ItsaDemo account authentication is separate.
 
 #### Runner configuration for deployment
 
@@ -275,9 +279,9 @@ Chromium starts with its sandbox enabled. The first build downloads the [Moby de
 
 ### Approved public page copies
 
-The opt-in pilot records a single offline page from a custom Studio project. Use it for public pages whose interactions work entirely in the browser. Each recording uses a fresh profile and saves its MP4 and report to the workspace. The report includes the copy checksum and capture date. A paired device remains available for live sessions.
+The opt-in pilot records a single offline page from a custom Workspace project. Use it for public pages whose interactions work entirely in the browser. Each recording uses a fresh profile and saves its MP4 and report to the workspace. The report includes the copy checksum and capture date. A paired device remains available for live sessions.
 
-1. In Studio, save a project with a public HTTPS starting URL, up to 10 scenes and 100 compiled steps. Turn voice off. Use clicks, assertions, highlights, hovers, pauses and camera moves. Typing and selection require the paired CLI.
+1. In Workspace, save a project with a public HTTPS starting URL, up to 10 scenes and 100 compiled steps. Turn voice off. Use clicks, assertions, highlights, hovers, pauses and camera moves. Typing and selection require the paired CLI.
 2. On the development host, run `node platform/snapshot.mjs --list` from the repository root. Match the workspace and full revision to the project you reviewed. Confirm the site and each file are public and approved for copying. Only the operator runs this command. No web API can trigger acquisition.
 3. Run the following PowerShell example with your own identifiers and exact canonical URLs. Put the HTML page first. List every required same-origin stylesheet, script, image and WOFF font individually. The operator command makes one HTTPS GET per URL. Omit credentials, query strings and fragments. The importer checks all resolved IPv4 addresses, rejects special ranges, pins one address, verifies TLS and rejects redirects, cookies and compressed responses. The limit is 40 files and 6 MiB combined.
 
@@ -298,15 +302,15 @@ The approval is bound to the workspace, script revision and exact copy. Changing
 
 Run `node platform/site-check.mjs` after building the recorder to check mobile submission, playback, stale approvals and missing assets with a synthetic page and disposable PostgreSQL database.
 
-### Record a custom Studio project
+### Record a custom Workspace project
 
-1. [Pair a computer](#pair-a-computer) and start `itsademo device run` in an interactive terminal. In Studio enter a complete HTTPS URL or an HTTP loopback URL. Use the final page address after redirects. Save the draft and choose **Done**.
+1. [Pair a computer](#pair-a-computer) and start `itsademo device run` in an interactive terminal. In Workspace enter a complete HTTPS URL or an HTTP loopback URL. Use the final page address after redirects. Choose **Recording options → Paired CLI computer**.
 2. Select the paired computer. Review the site and steps, then choose a fresh browser or a dedicated Chrome profile for that exact HTTPS origin. For a dedicated profile, sign in separately on the device using `itsademo login https://your-app.example` and close the dedicated window first. A missing profile declines the request. The workspace cannot specify a profile directory.
 3. Choose where to save the take. **On the paired computer only** is the default. The CLI saves `movie.mp4` and `movie.run.json` under `~/.itsademo/recordings/` in a folder beginning with the job ID prefix and prints the path locally. Job status goes to the workspace. The draft already lives there. **In this workspace** uploads the video and report for authorized playback and download.
-4. Choose **Request recording**. Compare the job prefix, workspace ID, revision, site, action sequence, profile and destination with the terminal. Check all input values in Studio before approval. When the revision differs or you do not recognize the request, decline. Enter the displayed `record` phrase within two minutes to proceed. Press Enter to decline or cancel from the dashboard. Approval is valid for one take.
+4. Choose **Request recording**. Compare the job prefix, workspace ID, revision, site, action sequence, profile and destination with the terminal. Check all input values in Workspace before approval. When the revision differs or you do not recognize the request, decline. Enter the displayed `record` phrase within two minutes to proceed. Press Enter to decline or cancel from the production queue. Approval is valid for one take.
 5. Watch the dashboard for **Saved on device** or **Ready**. If the recording stops after interacting with a site, check for side effects before starting another take.
 
-Only approve trusted projects and websites. Typed values, selectors and full links stay out of terminal output. Anything visible in the browser may appear in the video. Keep passwords and private links out of drafts. This flow uses the portable Studio action set. Use the independent CLI for multi-site workflows, manual sign-in checkpoints and advanced scripts.
+Only approve trusted projects and websites. Typed values, selectors and full links stay out of terminal output. Anything visible in the browser may appear in the video. Keep passwords and private links out of drafts. This flow uses the portable Workspace action set. Use the independent CLI for multi-site workflows, manual sign-in checkpoints and advanced scripts.
 
 Document navigation is limited to the approved origin. Redirects, popups and cross-origin frames can stop a take. Device capture blocks service workers following the [Playwright routing guidance](https://playwright.dev/docs/api/class-browsercontext#browser-context-route). Sites can still load external assets and make API calls. This restriction does not isolate network traffic.
 
@@ -343,7 +347,7 @@ Configure these optional pairs in the server process environment and restart `no
 
 The Google flow requests sign-in only. The server chooses the callback and discards provider tokens when storing the account. Email links carry their token in the fragment. The browser clears it from the address bar and submits it on confirmation. Clients receive only the two availability flags at `/auth-settings`. Runner processes do not inherit these provider settings or the signing secret.
 
-[Workspaces](workspaces.mjs) stores membership and versioned projects in PostgreSQL alongside the queue. The first authenticated visit provisions a personal workspace. Only owners exist in this version. Studio backups on port 4174 do not include platform accounts or jobs.
+[Workspaces](workspaces.mjs) stores membership and versioned projects in PostgreSQL alongside the queue. The first authenticated visit provisions a personal workspace. Only owners exist in this version. Workspace backups on port 4174 do not include platform accounts or jobs.
 
 ## Private recording storage
 
@@ -359,7 +363,7 @@ The [storage adapter](media.mjs) saves each completed MP4 and JSON report as a p
 
 For the future hosted API, create a dedicated storage account for the environment, [disable anonymous access](https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-prevent) at the account level, require HTTPS and provision a private container. Assign the API's managed identity [Storage Blob Data Contributor](https://learn.microsoft.com/en-us/azure/storage/blobs/assign-azure-role-data-access) at the container scope. Keep runner compute separate from the API identity. The local forked runners only simulate that separation.
 
-Set `ITSADEMO_MEDIA_BACKEND=azure` and `AZURE_STORAGE_ACCOUNT` to the account name. `ITSADEMO_MEDIA_CONTAINER` defaults to `itsademo-private`. For a user-assigned managed identity, set `AZURE_CLIENT_ID` to its client ID. Otherwise the API uses its system-assigned identity. Azure mode uses the public Azure service endpoint over HTTPS and accepts no account keys or connection strings. The preview server still binds to loopback. This setting alone does not deploy Studio.
+Set `ITSADEMO_MEDIA_BACKEND=azure` and `AZURE_STORAGE_ACCOUNT` to the account name. `ITSADEMO_MEDIA_CONTAINER` defaults to `itsademo-private`. For a user-assigned managed identity, set `AZURE_CLIENT_ID` to its client ID. Otherwise the API uses its system-assigned identity. Azure mode uses the public Azure service endpoint over HTTPS and accepts no account keys or connection strings. The preview server still binds to loopback. This setting alone does not deploy Workspace.
 
 ### Integrity and retention
 
@@ -397,13 +401,13 @@ With the Compose services running, use `npm run test:azurite --prefix platform`.
 | [Browser](app.mjs) | Load workspace state, select a destination, submit or cancel work, watch progress and retrieve completed results |
 | [Loopback API](dev.mjs) | Verify sessions and workspace membership, validate revisions with the CLI, separate author and runner requests, start the managed simulation and authenticate CLI connections |
 | [Queue](jobs.mjs) | Store immutable revisions, deduplicate submissions, grant exclusive leases and atomically accept verified results |
-| [Workspace Studio](workspace-cuts.mjs) | Review project videos, open the shared timeline and save edits independently of the script |
+| [Workspace](workspace-cuts.mjs) | Review project videos, open the shared timeline and save edits independently of the script |
 | [Brand library](brands.mjs) | Check artwork, store immutable private kits and manage versioned workspace library entries |
 | [Assembly service](assembly-service.mjs) | Resolve private sources, check plan versions and queue immutable exports |
 | [Render broker](render-broker.mjs) and [worker](render-worker.mjs) | Lease exports separately from browser recordings, inspect video, stream previews and submit verified results |
 | [Runner](runner.mjs) | Poll outbound over HTTP, check the exact permitted draft and hash, report progress, stop on cancellation and submit the result |
 | [Offline recorder](record.mjs) | Verify the sample and run Chromium in a temporary container with bundled assets |
-| [Recording adapter](../web/local-takes.mjs) | Run local and paired takes in temporary storage. Keep preview jobs out of the Studio library |
+| [Recording adapter](../web/local-takes.mjs) | Run local and paired takes in temporary storage. Keep preview jobs out of the Workspace library |
 
 The API owns the job lifecycle. The browser can disappear at any time after submission. The API and agents must stay available to finish an active job. Preview state lives in PostgreSQL. The last 40 jobs are displayed.
 
@@ -416,7 +420,7 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/workspace` | Account, workspaces, projects, current revision, runner availability and recent project jobs |
 | `/v1/workspaces/create` | Create an owner workspace and starter project |
 | `/v1/projects/open` or `version` | Read the editable draft and version or check its version alone |
-| `/v1/projects/create` or `update` | Save a Studio `draft` or the Forma fields `name` and `example`. Updates require the current `version`. Stale writes return 409 |
+| `/v1/projects/create` or `update` | Save a Workspace `draft` or the Forma fields `name` and `example`. Updates require the current `version`. Stale writes return 409 |
 | `/v1/brands/library` or `open` | Read listed brands and the library version or load a specific snapshot by `id` |
 | `/v1/brands/save` or `remove` | Submit `version` and `previous` (the selected ID or null for a new entry). Save also requires `kit`. Removal unlists the entry |
 | `/v1/assembly/library` or `info` | Read the project timeline, eligible recordings and finished exports, or verify a recording by `take` and `checksum` |
@@ -442,7 +446,7 @@ Better Auth handles sign-up, sign-in, verification, recovery and sign-out under 
 | `/v1/runner/{id}/part` | Send one binary block with `X-Upload-Id`, `X-Block-Index` and `X-Block-SHA256`. An exact duplicate returns the current position |
 | `/v1/runner/{id}/finish` | Send `{id,report}` with the upload ID and original report for verification and publication |
 
-An accepted claim includes `protocol`, `kind`, job `id`, `workspace`, `project`, `revision`, `draft`, `target`, `device`, `lease` and `leaseMs`. Branded claims include `kit`. The selected runner receives the artwork and verifies its hash against `draft.brand.id` before capture. Progress and all three transfer requests also require the lease in `X-Job-Lease`. The revision is the SHA-256 of the precise CLI script bytes, including indentation and final newline. The runner independently reconstructs the sample or compiles the Studio editor fields before opening a browser. Custom jobs require `target=device`, a boolean `profile` and `storage` of `local` or `workspace`. Changing either choice requires a new request.
+An accepted claim includes `protocol`, `kind`, job `id`, `workspace`, `project`, `revision`, `draft`, `target`, `device`, `lease` and `leaseMs`. Branded claims include `kit`. The selected runner receives the artwork and verifies its hash against `draft.brand.id` before capture. Progress and all three transfer requests also require the lease in `X-Job-Lease`. The revision is the SHA-256 of the precise CLI script bytes, including indentation and final newline. The runner independently reconstructs the sample or compiles the Workspace editor fields before opening a browser. Custom jobs require `target=device`, a boolean `profile` and `storage` of `local` or `workspace`. Changing either choice requires a new request.
 
 ```text
 queued → preparing → recording → rendering → uploading → completed
@@ -466,9 +470,9 @@ The API checks report shape, expected script and step identities, successful ste
 
 The [AKS orchestrator trial](../docs/AKS-RECORDING.md) uses its own workspace-scoped demand and claim routes. Run `npm run test:aks --prefix platform` with local PostgreSQL and OpenSSL available. The trial template is excluded from the hosted release. The Docker host instructions below remain available for local testing.
 
-In hosted mode `serve.mjs` starts no browsers. With `ITSADEMO_RUNNER_TOKEN` configured, the API accepts external live recordings of public HTTPS projects with project connections and optional same-site private sign-in. Use a separate random 32-byte credential encoded as 64 lowercase hex digits. Keep it out of the application being recorded, Studio, scripts and logs. The hosted entry point leaves Microsoft provider sign-in disabled. Forma and site copies stay on the local preview.
+In hosted mode `serve.mjs` starts no browsers. With `ITSADEMO_RUNNER_TOKEN` configured, the API accepts external live recordings of public HTTPS projects with project connections and optional same-site private sign-in. Use a separate random 32-byte credential encoded as 64 lowercase hex digits. Keep it out of the application being recorded, Workspace, scripts and logs. The hosted entry point leaves Microsoft provider sign-in disabled. Forma and site copies stay on the local preview.
 
-The scheduler calls `GET /v1/runner/backlog` with `Authorization: Bearer <runner token>`. Only the count is returned. It counts distinct idle workspaces with eligible queued live work, excluding stale private previews, exports and paired devices. One workspace gets one active browser. Two database slots bound total external concurrency. Studio shows **On demand** after a successful poll and pauses new starts after 90 seconds without one. Existing work keeps its lease. Multiple API replicas need the [shared session cache](#shared-session-cache) to share that signal and private previews.
+The scheduler calls `GET /v1/runner/backlog` with `Authorization: Bearer <runner token>`. Only the count is returned. It counts distinct idle workspaces with eligible queued live work, excluding stale private previews, exports and paired devices. One workspace gets one active browser. Two database slots bound total external concurrency. Workspace shows **On demand** after a successful poll and pauses new starts after 90 seconds without one. Existing work keeps its lease. Multiple API replicas need the [shared session cache](#shared-session-cache) to share that signal and private previews.
 
 On a dedicated, trusted Docker host, install the repository and platform dependencies and run `npm run build:record --prefix platform`. Supply `ITSADEMO_API_ORIGIN` (canonical HTTPS origin without a path) and `ITSADEMO_RUNNER_TOKEN` to `node platform/record-worker.mjs`. The only HTTP exception is a local test API at `127.0.0.1` with an explicit port. Each process checks the image and sandbox profile, claims once and exits if no job is available. Each subsequent request needs both the credential and that job’s unexpired lease. The worker has no database or Blob credentials. The browser runs without a network interface to the outside and uses the supervisor’s restricted HTTPS relay. See the [deployment checklist](../deploy/README.md#external-recording-rollout) for the remaining Azure work.
 
@@ -514,11 +518,11 @@ Run `npm run test:live:capacity --prefix platform` to verify the mobile shortcut
 
 If the local recording process exits, its [supervisor](recording-supervisor.mjs) retires the credential, interrupts only the matching workspace, job, worker and lease, and clears its private preview and temporary connection list. In Docker mode each process gets a fresh scratch directory and a unique `app.itsademo.worker` label. The supervisor attempts cleanup for that process only. Replacement starts after one second, with exponential backoff up to 30 seconds for repeated short-lived failures. An intentional shutdown stops replacement.
 
-The next worker can run queued work. It never reopens an interrupted take or restores a private session. The dashboard shows the last reported scene if known. Only the matching script revision supplies a scene name. The author can inspect the current draft in Studio before deciding whether to record again. Check for real actions that may have completed, even if the last scene was never reported.
+The next worker can run queued work. It never reopens an interrupted take or restores a private session. The dashboard shows the last reported scene if known. Only the matching script revision supplies a scene name. The author can inspect the current draft in Workspace before deciding whether to record again. Check for real actions that may have completed, even if the last scene was never reported.
 
 If the entire API or host goes down, another queue operation marks the take interrupted after the 15-second lease expires. The local supervisor cannot clean up an unavailable host. Inspect orphaned containers and scratch storage there, and configure host-level cleanup before deploying.
 
-Run `npm run test:live:recovery --prefix platform` with the recording image and local PostgreSQL ready. The phone-sized HTTPBin test stops its own disposable worker in private preview and again during capture. It verifies credential rotation, container and scratch cleanup, no partial downloads, the Studio link, and playback and checksum of a new explicitly requested take. With the optional Redis service running, use `node platform/live-check.mjs --recovery --local-cache` to verify deletion of the shared preview on interruption.
+Run `npm run test:live:recovery --prefix platform` with the recording image and local PostgreSQL ready. The phone-sized HTTPBin test stops its own disposable worker in private preview and again during capture. It verifies credential rotation, container and scratch cleanup, no partial downloads, the Workspace link, and playback and checksum of a new explicitly requested take. With the optional Redis service running, use `node platform/live-check.mjs --recovery --local-cache` to verify deletion of the shared preview on interruption.
 
 ## Checks
 
@@ -530,7 +534,7 @@ Run `node platform/custom-check.mjs` for a disposable custom project, cancel and
 
 The browser checks exercise the CLI with a temporary in-memory credential store. Run `node platform/device-check.mjs` for the optional OS integration check. It creates a disposable credential for a random loopback origin, launches separate CLI processes, revokes during capture and removes the test credential.
 
-Run `node platform/studio-check.mjs` for workspace autosave, mobile access, competing edits, offline retry, project transfer, CLI export, bookmarks and cross-tab sign-out.
+Run `node platform/recovery-check.mjs` for workspace autosave, mobile access, competing edits, offline retry, project transfer, CLI export, bookmarks and cross-tab sign-out.
 
 Run `npm run test:brands --prefix platform` with PostgreSQL and Azurite running to check desktop and mobile branding, competing saves, private storage, branded Forma recording, assembly, ZIP export and project import. The test stops an independent render worker, submits an export, closes the browser session and restarts the worker. It checks the logo in the encoded MP4. Run `node platform/custom-check.mjs --brand` for branded device-only and uploaded takes.
 

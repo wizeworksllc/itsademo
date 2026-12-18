@@ -89,7 +89,7 @@ export function recordingDevices({api,space,project,find}){
   await refresh()
   const online=devices.filter(d=>d.online&&!d.request&&d!==here())
   const choices=[...(installed?[['local','This browser · extension']]:[]),...online.map(d=>[d.id,d.name+' · request approval']),
-   ['cloud','Cloud browser'],['file','Screen recording from this device'],['setup','Paired CLI or advanced setup']]
+   ['cloud','Cloud browser'],['file','Screen recording from this device'],['setup','Paired CLI computer']]
   const decision=await ask('Where should this run?',`<p>${esc(item.name)} · v${item.version}</p>
     <label>Recording device<select name="destination">${options(choices,choices[0][0])}</select></label>
     <small>Paired browsers ask for approval on that device. You can also upload a video made with your phone or tablet’s screen recorder.</small>`,'Continue')

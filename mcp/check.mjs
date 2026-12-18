@@ -19,7 +19,7 @@ try {
   assert.equal((await fetch(url)).status,405)
   await client.connect(new StreamableHTTPClientTransport(url))
   const list = await client.listTools()
-  assert.deepEqual(list.tools.map(t=>t.name),['demo_guide','compile_demo'])
+  assert.deepEqual(list.tools.map(t=>t.name),['demo_guide','compile_demo','prepare_browser_recording'])
   const guide = await client.callTool({name:'demo_guide',arguments:{}})
   const project = guide.structuredContent.example
   const compile = project => client.callTool({name:'compile_demo',arguments:{project}})
@@ -38,6 +38,16 @@ try {
   assert.equal(tab.script,null)
   assert.equal(tab.project.scenes[0].steps[0].action,'signIn')
   assert.match(tab.review.status,/browser extension/)
+  const prepare=project=>client.callTool({name:'prepare_browser_recording',arguments:{project}})
+  const handed=await prepare({...gated,name:'Démo 日本語'})
+  const link=new URL(handed.structuredContent.reviewUrl)
+  assert.equal(link.origin+link.pathname,'https://studio.itsademo.app/workspace')
+  assert.equal(link.search,'')
+  assert.deepEqual(JSON.parse(Buffer.from(link.hash.split('/')[1],'base64url')),{...gated,name:'Démo 日本語'})
+  for(const url of ['https://user:pass@example.org','https://example.org/?auth=secret','https://example.org/#token','file:///x']){
+    assert.ok((await prepare({...project,url})).isError)
+  }
+  assert.ok((await prepare({...project,scenes:Array(30).fill(project.scenes[1])})).isError)
   gated.scenes[0].steps[0].input='unexpected'
   assert.ok((await compile(gated)).isError)
   console.log('HTTP MCP discovery, guide, compilation, CLI parsing, invalid input and origin checks passed')

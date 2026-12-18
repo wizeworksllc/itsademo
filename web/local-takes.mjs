@@ -140,7 +140,7 @@ async function run(job,dir,files,entry,upload) {
   }
 }
 
-// A runner can use Studio's existing worker without sharing its take database.
+// A runner can use Workspace's existing worker without sharing its take database.
 // A dedicated site profile requires explicit approval on the paired device.
 export async function runScriptedTake(draft,signal,onProgress,onComplete,mode='start') {
   if (!['start','device','device-profile'].includes(mode)) throw Error('Unknown runner mode.')
@@ -191,7 +191,7 @@ export function localTakes(server,{launch=openChrome,entry=worker}={}) {
         req.headers.origin !== 'http://'+host || req.headers['x-itsademo'] !== 'studio' ||
         req.headers['content-type'] !== (isAudio || req.url.endsWith('/restore')?'application/octet-stream':req.url.endsWith('/import')?'video/mp4':'application/json') ||
         (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin'))
-      return reply(403,{error:'Open Studio on the local recording server.'})
+      return reply(403,{error:'Open Workspace on the local recording server.'})
     const archive=/^\/studio-api\/([a-f0-9]{64})\/(backup|restore|restore-discard|restore-commit)$/.exec(req.url)
     if (archive) return backup(req,res,reply,archive[2],archive[1])
     const path = /^\/studio-api\/([a-f0-9]{64})\/(profile|login|start|start-profile|start-window|start-profile-window|supervise|status|cancel|movie|report|link-create|link-status|link-change|link-captions|link-revoke|feedback|mask-info|mask|clip-info|assemble|preview|import|audio-import)$/.exec(req.url)
@@ -267,8 +267,8 @@ export function localTakes(server,{launch=openChrome,entry=worker}={}) {
           else ({files,site,project} = prepare(input,action))
           if (site) found = await profileExists(site)
         } catch { return reply(400,{error:assembly?'Check the chapter names, brand artwork, frame ranges and recordings.':action.startsWith('mask')
-          ? 'Check the mask ranges, FFprobe installation and original 30 fps Studio recording.' : action === 'start' || action === 'start-window'
-          ? 'Check the Studio draft, URL and brand artwork.' : 'Check the project and use an HTTPS address without credentials.'}) }
+          ? 'Check the mask ranges, FFprobe installation and original 30 fps Workspace recording.' : action === 'start' || action === 'start-window'
+          ? 'Check the Workspace draft, URL and brand artwork.' : 'Check the project and use an HTTPS address without credentials.'}) }
         if (action === 'profile') return reply(200,{native,found,open:!!login,origin:site.origin})
         if (project && externalInputs(project,req.headers.origin) && req.headers['x-itsademo-actions'] !== 'approved')
           return reply(400,{error:'Review and approve the external actions for this take.'})

@@ -30,12 +30,13 @@ import { recordingSlots,recordingPool } from './recording-supervisor.mjs'
 import { notices } from './notices.mjs'
 import { catalog } from './catalog.mjs'
 import { browserUploads } from './browser-upload.mjs'
-import { browserDevices,browserPulse } from './browser-devices.mjs'
+import { browserDevices,browserPulse,cliBrowsers } from './browser-devices.mjs'
 import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
-  ['/workspace','desk.html'],...['desk.css','desk.mjs','desk-devices.mjs','desk-screen.mjs','desk-review.mjs','review-markers.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
+  ['/workspace/tools','desk-tools.html'],['/desk-tools.mjs','desk-tools.mjs'],['/desk-tools.css','desk-tools.css'],
+  ['/workspace','desk.html'],...['desk.css','desk.mjs','desk-devices.mjs','desk-setup.mjs','desk-handoff.mjs','desk-screen.mjs','desk-review.mjs','review-markers.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
   ['/watch','watch.html'],['/watch.mjs','watch.mjs'],
   ['/watch-access.mjs','watch-access.mjs'],
   ['/site-connections','../web/public/site-connections.html'],
@@ -45,7 +46,6 @@ const assets=new Map([
   ['/private-channel.mjs','private-channel.mjs'],['/private-panel.mjs','private-panel.mjs'],
   ['/','index.html'],['/app.mjs','app.mjs'],['/access.mjs','access.mjs'],['/style.css','style.css'],
   ['/logo.png','../images/logo-full.png'],['/favicon.png','../images/favicon-128.png'],
-  ['/studio','../web/public/studio.html'],['/studio.mjs','studio.mjs'],
   ['/record.mjs','workspace-media.mjs'],['/workspace-cuts.mjs','workspace-cuts.mjs'],
   ['/workspace-cuts.css','workspace-cuts.css'],['/mark.png','../images/logo-mark.png'],
   ...['base.css','ui.mjs','site-connections.css','site-connections.mjs','forma.html','frame-1.png','frame-6.png','frame-11.png','showcase.mp4',
@@ -53,8 +53,8 @@ const assets=new Map([
     'camera-plan.mjs','mixer.mjs','annotations.mjs','camera.mjs','evidence.mjs','masks.mjs','mask-plan.mjs','brand-kit.mjs',
     'title-card.mjs','join-preview.mjs','sequence.mjs','feedback.mjs','replacement.mjs','replacement-timing.mjs',
     'cut-preview.mjs','follow-edits.mjs','saved-cuts.mjs','cut-playback.mjs','chapter-reuse.mjs','chapter-selection.mjs',
-    'model.mjs','editor.mjs','brands.mjs','studio.css','review.css','brands.css','record.css','history.css',
-    'share.css','masks.css','assembly.css','saved-cuts.css','replacement.css','sequence.css',
+    'model.mjs','download.mjs','brands.mjs','brands.css',
+    'masks.css','assembly.css','saved-cuts.css','replacement.css','sequence.css',
     'mixer.css','annotations.css','camera.css','captions.css'].map(name=>['/'+name,'../web/public/'+name])
 ])
 for (const name of ['inter-400','inter-500','inter-700','montserrat-700','montserrat-800']) {
@@ -189,7 +189,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     function reply(data,status=200,type='application/json') {
       res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
         'Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"+
-          (path==='/studio'?"; img-src 'self' data: blob:":'')+
+          (path==='/workspace/tools'?"; img-src 'self' data: blob:":'')+
           (path==='/forma.html'?"; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'":'')})
       res.end(Buffer.isBuffer(data)?data:JSON.stringify(data))
     }
@@ -221,12 +221,26 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       }
       const preview=['GET','HEAD'].includes(req.method) && previewPath.exec(path)
       if (preview) return sendPreview(req,res,await pictures.image(preview[1]))
+      if (req.method==='GET' && (path.split('?')[0]==='/studio'||path==='/workspace/')) {
+        // Browsers carry the original fragment through both this and the login redirect.
+        res.writeHead(302,{Location:'/workspace','Cache-Control':'no-store'})
+        return res.end()
+      }
+      if (req.method==='GET' && path==='/auth-session') return reply({signedIn:!!await identity.user(req)})
+      if (req.method==='GET' && path==='/?workspace')
+        return reply(await readFile(new URL('index.html',import.meta.url)),200,types.html)
       if (req.method==='GET' && assets.has(path)) {
-        if ((path==='/studio' || path==='/workspace') && !await identity.user(req)) {
-          res.writeHead(303,{Location:'/','Cache-Control':'no-store'})
+        if ((path==='/workspace' || path==='/workspace/tools') && !await identity.user(req)) {
+          res.writeHead(303,{Location:'/?workspace','Cache-Control':'no-store'})
           return res.end()
         }
         const file=assets.get(path)
+        if(path==='/workspace/tools'){
+          // Reuse just the editing dialogs shared with standalone projects.
+          const dialogs=await readFile(new URL('../web/public/production-dialogs.html',import.meta.url),'utf8')
+          const shell=await readFile(new URL(file,import.meta.url),'utf8')
+          return reply(Buffer.from(shell.replace('<!-- dialogs -->',()=>dialogs)),200,types.html)
+        }
         return reply(await readFile(new URL(file,import.meta.url)),200,types[file.split('.').at(-1)])
       }
       if (req.method==='GET' && path==='/auth-settings') return reply(identity.settings)
@@ -313,6 +327,8 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
           (clientIpHeader && req.headers[clientIpHeader]) || req.socket.remoteAddress))
         if (path==='/v1/pair/poll') return reply(await links.poll(auth))
         if (path==='/v1/pair/activate') return reply(await links.activate(auth,body.workspace,body.hash))
+        if (path==='/v1/pair/browsers' || path==='/v1/pair/request')
+          return reply(await cliBrowsers(db,auth,path.slice('/v1/pair/'.length),body))
         if (path==='/v1/pair/status' || path==='/v1/pair/unpair') {
           const link=await links.authenticate(auth)
           return reply(path.endsWith('/unpair')?await links.revoke(link.workspace,link.id):link)
@@ -435,7 +451,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       if (path.startsWith('/v1/devices/')) {
         requireThat(active.role==='owner',403)
         if (path==='/v1/devices/review') return reply(await links.review(user,body.code))
-        if (path==='/v1/devices/decide') return reply(await links.decide(user,body.id,body.approve))
+        if (path==='/v1/devices/decide') return reply(await links.decide(user,body.id,body.approve,body.dispatch))
         if (path==='/v1/devices/revoke') return reply(await links.revoke(user.workspace,body.id))
         requireThat(false,404)
       }
@@ -486,12 +502,12 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
           requireThat(external && live,409,'Cloud recording is unavailable for this project.')
         const approved={snapshot:copy,live:jobPolicy(live,liveMicrosoft,body)?.id}
         if (external && body.target==='managed') approved.available=await scalerActive()
-        requireThat(revision,409,scope.issue??'Finish the draft in Studio first.')
+        requireThat(revision,409,scope.issue??'Finish the draft in Workspace first.')
         requireThat(Object.keys(body).every(k=>['target','device','revision','request','profile','storage','snapshot','live','controller','visibility'].includes(k)))
         requireThat(recordingOptions(revision.plan,body,approved),400,
           'Review the available runners and recording settings for this project.')
         requireThat(body.revision===revision.id,409,'This project changed. Review the new version first.')
-        try {await validate(revision,user.workspace)} catch {requireThat(false,422,'The CLI could not validate this draft. Check the steps and brand in Studio.')}
+        try {await validate(revision,user.workspace)} catch {requireThat(false,422,'The CLI could not validate this draft. Check the steps and brand in Workspace.')}
         await jobs.publish(user.workspace,revision)
         return reply(await jobs.submit(user,body,revision.plan,approved),202)
       }

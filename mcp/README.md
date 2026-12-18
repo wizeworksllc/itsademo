@@ -1,6 +1,6 @@
 # ItsaDemo! MCP
 
-Use the assistant that already understands the feature. It can get a machine-readable authoring guide or compile an editable Studio draft. The author reviews the result and records locally. No embedded assistant, model keys or model calls are involved.
+Use the assistant that already understands the feature. It can get a machine-readable authoring guide or compile an editable Workspace scenario. The author reviews the result and chooses a recording device. No embedded assistant, model keys or model calls are involved.
 
 ## Work from a checkout
 
@@ -19,14 +19,17 @@ For [private sign-in in the extension](../docs/BROWSER-EXTENSION.md), put `{"act
 
 ## Streamable HTTP service
 
-The proposed public endpoint is `https://mcp.itsademo.app/mcp`. The service has been tested locally. DNS, HTTPS hosting and directory submissions are outstanding.
+The hosted endpoint is `https://mcp.itsademo.app/mcp`. Use tool discovery to check which features are available on the connected release.
 
 | Tool | Input | Result |
 | --- | --- | --- |
 | `demo_guide` | Empty object | Guide, supported actions and locators, example project and commands |
 | `compile_demo` | Object containing a `project` as described in the guide | Normalized project, CLI script, counts and destination for review |
+| `prepare_browser_recording` | A public example `project` | A Workspace link for the user to review, save and route to a recording device |
 
-The HTTP process uses the [MCP SDK](https://modelcontextprotocol.io/docs/sdk). Each request gets a new transport. The two tools are deterministic, stateless and read-only. They do not open target URLs, execute commands, access profiles, save files, retrieve private workspace state or take a full chat transcript as input. The compiler checks the supported Studio subset. Use the actual CLI for final validation.
+The review link contains the entire draft in its URL fragment. Anyone who sees the link can decode it. It can appear in browser history, chat transcripts and logs. Never include private data. Start addresses with query strings or fragments are rejected. Payloads over 8,000 encoded characters require a project file. Use **Scenarios → Import** for local files. The recording browser always requires confirmation.
+
+The HTTP process uses the [MCP SDK](https://modelcontextprotocol.io/docs/sdk). Each request gets a new transport. The tools are deterministic, stateless and read-only. They do not open target URLs, execute commands, access profiles, save files, retrieve private workspace state or take a full chat transcript as input. The compiler checks the supported Workspace subset. Use the actual CLI for final validation.
 
 A remote tool receives the arguments the client sends. Keep secrets, customer data and private addresses out of those arguments. The service holds input in memory for processing and returns a response. Infrastructure and client logging need separate review.
 

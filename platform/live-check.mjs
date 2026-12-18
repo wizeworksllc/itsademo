@@ -1,4 +1,5 @@
 // Opt-in integration tests against HTTPBin or the public Sauce Labs training store.
+import {nav,choose,action,submit,destination,confirmRun,state,cancelJob,play,closePlayer,newSpace,switchSpace} from './workspace-qa.mjs'
 import assert from 'node:assert/strict'
 import { randomBytes,randomUUID } from 'node:crypto'
 import { execFile,execFileSync,fork } from 'node:child_process'
@@ -107,11 +108,32 @@ function launchRecorder(...args) {
   return child
 }
 
+const projects=new WeakMap()
+const runForm=page=>destination(page,projects.get(page))
+async function startCloud(page,mode='fresh'){
+  if(!await page.isVisible('#prompt [name=visibility]'))await runForm(page)
+  await confirmRun(page,mode)
+}
+async function manage(page,inspect=false){
+  if(!await page.isVisible('#prompt [name=visibility]'))await runForm(page)
+  await page.click('#manage-sites')
+  await page.waitForSelector('#resource-panel[open]')
+  if(inspect){
+    await page.click('#resource-inspect')
+    await page.waitForSelector('#prompt [name=start]')
+    assert.equal(await page.inputValue('#prompt [name=start]'),'private')
+    await confirmRun(page,'private')
+  }
+}
+async function runs(page){
+  await choose(page,projects.get(page))
+  await action(page,'tab:Runs')
+}
 async function interruptTakes(phone,home,post,headers,origin) {
   for (const preview of [true,false]) {
-    await phone.setChecked('#private-start',preview)
-    await phone.click('#record')
-    await phone.waitForSelector(preview?'#private-screen:visible':'article:first-child[data-state=recording]')
+    await startCloud(phone,preview?'private':'fresh')
+    if(preview)await phone.waitForSelector('#private-screen:visible')
+    else await state(home,'recording')
     const before=(await home()).jobs[0],worker=workers.at(-1)
     assert.equal(before.state,preview?'preparing':'recording')
     const previewTTL=()=>probe.run(client=>client.pTTL(probe.name('preview',before.id)))
@@ -120,10 +142,11 @@ async function interruptTakes(phone,home,post,headers,origin) {
       'label=app.itsademo.worker='+worker.owner],{windowsHide:true,encoding:'utf8'}).trim()
     assert.ok(containers())
     assert.ok(worker.child.kill('SIGKILL'))
-    await phone.waitForSelector('article:first-child[data-state=interrupted]',{timeout:11000})
+    await state(home,'interrupted',11000)
     await phone.waitForSelector('#private-panel',{state:'hidden'})
     assert.equal(await phone.evaluate(()=>document.querySelector('#private-screen').width),0)
-    await phone.waitForSelector('#record:enabled',{timeout:20000})
+    for(let i=0;i<40&&!(await home()).runners[0].online;i++)await wait(500)
+    assert.ok((await home()).runners[0].online)
     const current=await home()
     assert.equal(current.jobs.length,preview?1:2)
     assert.equal(current.jobs[0].id,before.id)
@@ -144,18 +167,16 @@ async function interruptTakes(phone,home,post,headers,origin) {
     if (!preview) {
       assert.ok(Number.isInteger(current.jobs[0].scene))
       await phone.reload()
-      await phone.waitForSelector('article:first-child .interruption b')
-      const note=phone.locator('article:first-child .interruption')
-      assert.match(await note.innerText(),/Check the app for changes/)
+      await runs(phone)
+      const note=phone.locator('#info').getByText(/Check the app for changes/).first()
+      await note.waitFor()
       assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
       await note.scrollIntoViewIfNeeded()
       await phone.screenshot({path:folder+'/interrupted.png'})
-      await note.locator('a').click()
-      await phone.waitForSelector('#record:visible')
-      assert.equal(new URL(phone.url()).pathname,'/studio')
+      await phone.locator('#detail [data-act^="edit:"]').first().click()
+      await phone.waitForSelector('[data-ed=setup]')
+      assert.equal(new URL(phone.url()).pathname,'/workspace')
       assert.equal((await home()).jobs.length,2)
-      await phone.goto(origin)
-      await phone.waitForSelector('#record:enabled')
     }
     console.log(preview?'Private preview':'Active take','interrupted, cleaned up and replaced without replay.')
   }
@@ -181,14 +202,14 @@ async function checkCapacity(origin,phone,home,post,headers,draft,open) {
   second.headers['X-Project']=await create(second.post,second.headers)
   const parallel=await open(second.headers['X-Project'],second.context)
   const other=async()=> (await second.post('/v1/workspace',{},second.headers)).json()
-  const preview=async page=>{
-    await page.check('#private-start')
-    await page.click('#record')
-    await page.waitForSelector('#private-panel[open]')
-  }
+  const preview=page=>startCloud(page,'private')
   const stop=async page=>{
+    const cancelled=page.waitForResponse(r=>r.url().endsWith('/cancel')&&r.request().method()==='POST')
     await page.click('#private-cancel')
-    await page.waitForSelector('article:first-child[data-state=cancelled]')
+    assert.ok((await cancelled).ok())
+    await page.waitForSelector('#bar h1:has-text("Production queue")')
+    const current=page===phone?home:page===parallel?other:async()=> (await post('/v1/workspace',{}, {...headers,'X-Project':project})).json()
+    await state(current,'cancelled')
   }
   await preview(phone)
   await phone.waitForSelector('#private-screen:visible')
@@ -209,48 +230,52 @@ async function checkCapacity(origin,phone,home,post,headers,draft,open) {
   assert.equal((await second.post('/v1/jobs/'+a.jobs[0].id+'/control',{after:0},second.headers)).status(),404)
   // Fill the remaining places behind the private preview, then check the
   // same account from an empty workspace with a separate queue.
-  const submit=()=>post('/v1/jobs',{target:'managed',revision:a.revision,live:a.live.id,request:randomUUID()},headers)
+  const enqueue=()=>post('/v1/jobs',{target:'managed',revision:a.revision,live:a.live.id,request:randomUUID()},headers)
   const extra=[]
   for (let i=0;i<3;i++) {
-    const response=await submit()
+    const response=await enqueue()
     assert.equal(response.status(),202)
     extra.push((await response.json()).id)
   }
-  assert.equal((await submit()).status(),429)
-  await fresh.locator('#cloud-queue').filter({hasText:'queue is full'}).waitFor()
-  assert.equal(await fresh.isDisabled('#record'),true)
+  assert.equal((await enqueue()).status(),429)
+  await choose(fresh,projects.get(fresh))
+  await action(fresh,'run:'+projects.get(fresh))
+  await fresh.selectOption('#prompt [name=destination]','cloud')
+  await submit(fresh)
+  await fresh.waitForSelector('#notice:has-text("0 of 5 starts available")')
+  assert.equal(await fresh.isVisible('#prompt [name=visibility]'),false)
+  await nav(fresh,'Settings')
+  await fresh.locator('#main').getByText(/0 of 5 starts available/).waitFor()
+  await action(fresh,'nav:Queue')
+  await fresh.waitForSelector('#bar h1:has-text("Production queue")')
+  assert.equal(await fresh.locator('#queue .queueRow').count(),5)
   assert.equal((await home()).cloudUsage.reserved,4)
   assert.equal((await other()).cloudUsage.available,4)
-  assert.match(await fresh.textContent('#starts-left'),/0 of 5 available/)
   assert.ok(await fresh.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await fresh.screenshot({path:folder+'/full.png',fullPage:true})
-  await fresh.click('#new-space')
-  await fresh.fill('#title','Other workspace')
-  await fresh.click('#save')
-  await fresh.waitForFunction(()=>document.querySelector('#spaces').selectedOptions[0]?.textContent==='Other workspace')
-  await fresh.waitForSelector('#cloud-queue',{state:'hidden'})
-  assert.equal(await fresh.isDisabled('#record'),true)
-  assert.match(await fresh.innerText('#starts-help'),/4 starts are reserved/)
+  await newSpace(fresh,'Other workspace')
+  const otherWorkspace=await fresh.inputValue('#space')
+  const starter=(await fresh.locator('.resume [data-act^="run:"]').getAttribute('data-act')).split(':')[1]
+  const scope={'X-Workspace':otherWorkspace,'X-Project':starter}
+  const next=await (await post('/v1/workspace',{},scope)).json()
+  assert.equal(next.recordingQueue.waiting,0)
+  assert.equal(next.cloudUsage.available,0)
+  await nav(fresh,'Settings')
+  await fresh.locator('#main').getByText(/4 reserved/).waitFor()
   await fresh.screenshot({path:folder+'/usage.png',fullPage:true})
-  await fresh.click('#view-queue')
-  await fresh.waitForSelector('article[data-state=queued]')
-  assert.equal(await fresh.inputValue('#projects'),project)
-  assert.equal(await fresh.inputValue('#spaces'),headers['X-Workspace'])
-  await fresh.selectOption('#spaces',{label:'Other workspace'})
+  await fresh.getByRole('link',{name:'View waiting recording'}).click()
+  await fresh.waitForSelector('#bar h1:has-text("Production queue")')
+  await fresh.waitForSelector('.queueRow:has-text("Queued")')
+  assert.equal(await fresh.inputValue('#space'),headers['X-Workspace'])
+  await switchSpace(fresh,otherWorkspace)
   for (const id of extra) assert.equal((await (await post('/v1/jobs/'+id+'/cancel',{},headers)).json()).state,'cancelled')
-  // The button enables after the first cancellation. Wait for the dashboard
-  // poll that includes all three cancellations before checking its total.
   assert.equal((await home()).cloudUsage.available,3)
-  await fresh.locator('#starts-left').filter({hasText:'3 of 5 available'}).waitFor()
-  if (external) {
-    // A new workspace opens on Forma. Only live sites use the external pool.
-    assert.equal(await fresh.isDisabled('#record'),true)
-    const liveProject=await create(post,{'X-Workspace':await fresh.inputValue('#spaces'),'X-Project':await fresh.inputValue('#projects')})
-    await fresh.selectOption('#projects',liveProject)
-  }
-  await fresh.waitForSelector('#record:enabled')
-  assert.equal(await fresh.isHidden('#view-queue'),true)
-  assert.equal(await queued.innerText('article[data-state=queued] span'),'Waiting for a cloud browser')
+  await nav(fresh,'Settings')
+  await fresh.getByText(/3 of 5 starts available/).waitFor()
+  if(external)assert.equal(next.runners[0].online,false)
+  await destination(fresh,await create(post,scope))
+  await fresh.waitForSelector('#prompt button.primary:enabled')
+  assert.match(await queued.innerText('#private-hint'),/Waiting for a cloud browser/)
   await fresh.close()
   await stop(phone)
   await queued.waitForSelector('#private-screen:visible')
@@ -305,22 +330,23 @@ async function run() {
   const open=async(project=created.project,session=context)=>{
     const page=await session.newPage()
     page.on('dialog',dialog=>{
-      if(dialog.type()==='confirm' && dialog.message().startsWith('Run live actions on '+new URL(draft.url).origin+'?'))return dialog.accept()
+      if(dialog.type()==='confirm' && dialog.message().startsWith('Run ') && dialog.message().includes(' clicks or inputs on '+new URL(draft.url).origin+'?'))return dialog.accept()
       errors.push('Unexpected live confirmation')
       return dialog.dismiss()
     })
     page.on('pageerror',e=>errors.push(e.message))
-    await page.goto(origin)
-    await page.selectOption('#projects',project)
+    await page.goto(origin+'/workspace')
+    projects.set(page,project)
+    await page.waitForSelector('.resume')
     return page
   }
   const phone=await open()
-  if (external) await phone.locator('#managed').filter({hasText:'On demand'}).waitFor()
+  if(external)assert.ok((await home()).runners[0].onDemand)
   let peerPost,sharedFrames=0
   let clean
-  await phone.waitForSelector('#record:enabled')
-  assert.match(await phone.textContent('#record'),/Record live site/)
-  assert.equal(await phone.isVisible('#storage'),false)
+  await runForm(phone)
+  assert.equal(await phone.inputValue('#prompt [name=start]'),'fresh')
+  assert.equal(await phone.isVisible('#prompt [name=storage]'),false)
   assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await phone.screenshot({path:folder+'/phone.png',fullPage:true})
   if (capacity) return checkCapacity(origin,phone,home,post,headers,draft,open)
@@ -330,7 +356,9 @@ async function run() {
   }
   if (connections) {
     const guide=await context.newPage()
-    await guide.goto(origin+await phone.getAttribute('#connection-links a','href'))
+    await manage(phone)
+    await guide.goto(origin+await phone.getAttribute('#resource-help','href'))
+    await phone.click('#resource-cancel')
     await guide.check('#price')
     assert.equal(await guide.innerText('#amount'),'$89')
     await guide.uncheck('#photo')
@@ -350,10 +378,10 @@ async function run() {
     assert.equal((await post('/v1/jobs',{target:'managed',revision,request:randomUUID(),live:live.id,origins:[address]},headers)).status(),400)
     // A signed-out recording runs unattended. Reopen the project and
     // request the blocked origins only from the explicit review action.
-    await phone.click('#record')
-    await phone.waitForSelector('article[data-state=recording]')
+    await startCloud(phone)
+    await state(home,'recording')
     await phone.reload()
-    await phone.waitForSelector('article[data-state=completed],article[data-state=failed]',{timeout:80000})
+    await state(home,'completed')
     const original=(await home()).jobs[0]
     assert.equal(original.state,'completed','First public take '+original.state+' at scene '+original.scene)
     assert.equal(original.blockedSites,1)
@@ -387,7 +415,8 @@ async function run() {
     const firstReport=await (await post(originalPath+'report',{},headers)).json()
     assert.ok(firstReport.live.blockedResources>0)
     noBlockedHost(firstReport)
-    await phone.locator('article .connection-note button').click()
+    await runs(phone)
+    await action(phone,'hints:'+original.id)
     await phone.waitForSelector('#resource-panel:visible')
     assert.equal(await phone.isVisible('#resource-inspect'),false)
     assert.equal(await phone.getAttribute('#resource-help','href'),'/site-connections#after')
@@ -396,20 +425,19 @@ async function run() {
     await phone.click('#resource-cancel')
     assert.equal((await home()).jobs.length,1)
     assert.deepEqual((await home()).live.origins,[site])
-    await phone.locator('article').first().scrollIntoViewIfNeeded()
+    await phone.locator('#info').scrollIntoViewIfNeeded()
     await phone.screenshot({path:folder+'/after-take.png'})
     console.log('Reviewed blocked sites after reopening a completed take. No addresses in the report.')
     // Leave the stylesheet blocked and approve just the previewed page.
     // Its initial layout request happened before capture and must not
     // appear in the later diagnostics or the report.
-    await phone.check('#private-start')
-    await phone.click('#record')
+    await startCloud(phone,'private')
     await phone.waitForSelector('#private-blocked:visible')
     await phone.click('#private-check')
     await phone.click('#private-resume:visible:enabled')
     await phone.waitForSelector('#private-panel',{state:'hidden'})
-    await phone.waitForSelector('article:first-child[data-state=recording]')
-    await phone.waitForSelector('article:first-child:is([data-state=completed],[data-state=failed])',{timeout:80000})
+    await state(home,'recording')
+    await state(home,'completed')
     const privateTake=(await home()).jobs[0]
     assert.equal(privateTake.state,'completed','Private take '+privateTake.state+' at scene '+privateTake.scene)
     assert.equal(privateTake.blockedSites,undefined)
@@ -419,8 +447,7 @@ async function run() {
     assert.ok(privateReport.live.privateStart)
     noBlockedHost(privateReport)
     console.log('Requests blocked only during the private preview stayed private.')
-    await phone.click('#connections')
-    await phone.click('#resource-inspect')
+    await manage(phone,true)
     await phone.click('#private-blocked')
     await phone.waitForSelector('#resource-panel:visible')
     await phone.screenshot({path:folder+'/connections.png'})
@@ -441,11 +468,9 @@ async function run() {
     assert.equal((await post('/v1/jobs',{target:'managed',revision,request:randomUUID(),live:live.id},headers)).status(),400)
     live=next.live
     console.log('Reviewed and allowed',address)
-    await phone.click('#connections')
-    await phone.click('#resource-inspect')
+    await manage(phone,true)
   } else {
-    if (interactive) await phone.check('#private-start')
-    await phone.click('#record')
+    await startCloud(phone,interactive?'private':'fresh')
   }
   if (interactive) {
     await phone.waitForSelector('#private-screen:visible')
@@ -465,10 +490,10 @@ async function run() {
     await phone.waitForSelector('#private-panel',{state:'hidden'})
     assert.equal(await phone.evaluate(()=>document.querySelector('#private-screen').width),0)
   }
-  await phone.waitForSelector('article[data-state=recording]')
+  await state(home,'recording')
   await phone.close()
   const review=await open()
-  await review.waitForSelector('article:first-child:is([data-state=completed],[data-state=failed])',{timeout:80000})
+  await state(home,'completed')
   const job=(await home()).jobs[0]
   if (job.state==='failed') console.log('Stopped at scene',job.scene,'blocked',job.blocked)
   assert.equal(job.state,'completed')
@@ -482,10 +507,9 @@ async function run() {
   assert.equal(report.scenario.sha256,revision)
   assert.ok(report.steps.every(s=>s.status==='done'))
   assert.equal(report.settings.profile,false)
-  await review.locator('article').first().getByRole('button',{name:'Review',exact:true}).click()
-  await review.waitForFunction(()=>document.querySelector('video').readyState>=2)
+  await play(review,job.id)
   const pending=review.waitForEvent('download')
-  await review.click('#download')
+  await review.click('#take-download')
   const download=await pending
   await download.saveAs(folder+'/movie.mp4')
   const movie=await readFile(folder+'/movie.mp4')
@@ -497,7 +521,7 @@ async function run() {
     console.log('Protected catalog, sorting, details, return and MP4 playback passed.',report.output.seconds,'seconds')
   }
   await writeFile(folder+'/report.json',JSON.stringify(report,null,2))
-  await review.click('#review .close')
+  await closePlayer(review)
   if (recovery) {
     assert.deepEqual((await home()).jobs.map(job=>job.state),['completed','interrupted','interrupted'])
     assert.deepEqual(errors,[])
@@ -506,7 +530,7 @@ async function run() {
   }
   if (connections) {
     assert.equal(report.live.blockedResources,0)
-    await review.click('#connections')
+    await manage(review)
     await review.fill('#resource-origin','https://api.shop.example/private')
     await review.click('#resource-add button')
     assert.equal(await review.isVisible('#resource-error'),true)
@@ -515,7 +539,7 @@ async function run() {
     await review.click('#resource-save')
     await review.waitForSelector('#resource-panel',{state:'hidden'})
     assert.deepEqual((await home()).live.origins,[new URL(draft.url).origin,'https://api.shop.example','https://fonts.googleapis.com'])
-    await review.click('#connections')
+    await manage(review)
     for (const input of await review.locator('#resource-list input').all()) await input.uncheck()
     await review.click('#resource-save')
     await review.waitForSelector('#resource-panel',{state:'hidden'})
@@ -526,13 +550,15 @@ async function run() {
       {action:'assert',by:'heading',value:'ItsaDemo intentionally missing heading'}]}]}
     const version=(await home()).selected.version
     assert.ok((await post('/v1/projects/update',{version,draft:missing},headers)).ok())
-    await review.waitForFunction(version=>document.querySelector('#example').innerText.includes('Version '+version),version+1)
-    await review.click('#record')
-    await review.waitForSelector('article:first-child[data-state=failed] .connection-note',{timeout:60000})
+    await runForm(review)
+    assert.equal((await home()).selected.version,version+1)
+    await startCloud(review)
+    await state(home,'failed',60000)
     const failure=(await home()).jobs[0]
     assert.equal(failure.blockedSites,1)
     assert.ok(!failure.checksum)
-    await review.click('article:first-child .connection-note button')
+    await runs(review)
+    await action(review,'hints:'+failure.id)
     await review.waitForSelector('#resource-panel:visible')
     const item=review.locator('#resource-list label').filter({hasText:'https://fonts.googleapis.com'})
     await item.check()
@@ -554,8 +580,7 @@ async function run() {
   if (store) {
     // A second take must return to sign-in. Abandon the private panel
     // before approval and check that no part of that take can be retrieved.
-    await review.check('#private-start')
-    await review.click('#record')
+    await startCloud(review,'private')
     await review.waitForSelector('#private-screen:visible')
     await review.click('#private-check')
     await review.getByText(/site returned an error|still shows a sign-in field/).waitFor()
@@ -579,9 +604,7 @@ async function run() {
     return
   }
   if (interactive) {
-    await review.check('#private-start')
-    await review.selectOption('#private-provider','microsoft')
-    await review.click('#record')
+    await startCloud(review,'microsoft')
     await review.waitForSelector('#private-screen:visible')
     assert.equal((await home()).jobs[0].live,microsoft.id)
     assert.equal(await review.isVisible('#private-text'),false)
@@ -589,16 +612,14 @@ async function run() {
     await review.getByText(/before checking the start page/).waitFor()
     assert.equal(await review.isVisible('#private-resume'),false)
     await review.click('#private-cancel')
-    await review.waitForSelector('article[data-state=cancelled]')
+    await state(home,'cancelled')
     const stopped=(await home()).jobs[0]
     assert.ok(stopped.interactive && !stopped.checksum && stopped.state==='cancelled')
     assert.equal((await post('/v1/jobs/'+stopped.id+'/report',{},headers)).status(),404)
-    await review.uncheck('#private-start')
   }
-  await review.click('#record')
-  await review.waitForSelector('article[data-state=recording]')
-  await review.locator('article').first().getByText('Cancel',{exact:true}).click()
-  await review.locator('article').first().and(review.locator('[data-state=cancelled]')).waitFor()
+  await startCloud(review)
+  await cancelJob(review,(await state(home,'recording')).id)
+  await state(home,'cancelled')
   const cancelled=(await home()).jobs[0]
   assert.ok(!cancelled.checksum && cancelled.state==='cancelled')
   // Use a documentation domain allowed by HTTPBin and absent from the site's policy.
@@ -608,7 +629,7 @@ async function run() {
   assert.notEqual(changed.revision,revision)
   const attempt=await post('/v1/jobs',{target:'managed',revision:changed.revision,request:randomUUID(),live:live.id},headers)
   assert.equal(attempt.status(),202)
-  await review.waitForSelector('article[data-state=failed]')
+  await state(home,'failed')
   const refused=(await home()).jobs[0]
   assert.ok(refused.blocked && !refused.checksum)
   assert.equal((await post('/v1/jobs/'+refused.id+'/report',{},headers)).status(),404)

@@ -15,14 +15,9 @@ export function button(label, symbol, handler) {
   return el
 }
 
-export function download(name, content) {
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type: 'application/json' }))
-  link.download = name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000)
-}
-// Both Studios use the same authoring controls and CLI export. The host owns
+import { download } from './download.mjs'
+export { download }
+// Standalone authoring controls and CLI export. The local workspace owns
 // persistence, project selection, recording access and optional brand artwork.
 export function setupEditor({persist,checkpoint,portable,bundle}) {
   let project, selected = 0, scriptMode = false
