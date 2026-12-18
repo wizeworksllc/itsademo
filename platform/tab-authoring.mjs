@@ -7,13 +7,14 @@ import {step} from './model.mjs'
 export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
   let available=false,playback=false,id,state='',address,reason='',pending=[]
   let video=false,filming=false,privateStep=false,requested=false
+  let run,intent
   const reviewing=()=>state==='review'||state==='ended'
   const post=(op,data)=>window.postMessage({source:'itsademo-studio',op,id,...data,
     ...(op==='pair'?{origin:new URL(address).origin,name:getDraft().name}:{})},location.origin)
   const stop=()=>{if(id&&state!=='ended')post('stop')}
   const clear=()=>{
     stop()
-    id=null;state='';reason='';pending=[]
+    id=null;state='';reason='';pending=[];run=null
   }
   window.addEventListener('pagehide',stop,{signal})
   signal.addEventListener('abort',stop)
@@ -21,15 +22,12 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
     const m=event.data
     if(event.origin!==location.origin||event.source!==window||m?.source!=='itsademo-recorder')return
     if(m.op==='available'){
+      const first=!available
       available=true
       playback=m.playback===true
       video=m.video===true
-      if(requested){requested=false;void action('start').catch(e=>report(e.message,false))}
-      const button=document.querySelector('[data-ed="ext:start"]')
-      if(button){
-        button.className='primary'
-        document.querySelector('.methodList [data-ed=open]')?.classList.remove('primary')
-      }
+      if(requested){requested=false;void action('start','video').catch(e=>report(e.message,false))}
+      if(first&&!id)refresh()
       return
     }
     if(!id||m.id!==id||state==='ended')return
@@ -40,16 +38,21 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
          typeof s.input!=='string'||s.input.length>256||s.action!=='select'&&s.input)return
       pending.push(step(s.action,s.value,s.by,s.input))
     }else if(m.op==='progress'&&state==='running'){
+      const offset=m.index-run?.first
+      if(!Number.isInteger(offset)||!run?.labels[offset])return
+      const passed=m.phase==='passed'
+      run.completed=offset+Number(passed)
       privateStep=m.phase==='private'
       reason=privateStep?'Sign in on the linked tab. Return to this site and choose Continue after sign-in in the extension.':
-        m.phase==='opening'?'Opening the starting page…':'Step '+m.index+(m.phase==='passed'?' passed.':' is running…')
-      if(m.phase==='passed')report(reason)
+        m.phase==='opening'?'Opening the starting page…':'Step '+m.index+' · '+run.labels[offset]+(passed?' · Passed':' · Running…')
+      if(passed)report(reason)
     }else if(m.op==='result'&&state==='running'){
       privateStep=false
       reason=m.problem?'Step '+m.index+' · '+m.problem+(m.video?' Video discarded.':''):
         m.video?'Video ready. Check upload progress or download it in the ItsaDemo recording tab.':'Playback complete through step '+m.index+'.'
       report(reason,!m.problem)
     }else if(m.op==='declined'){
+      run=null
       reason=m.reason
     }else if(m.op==='ended'||m.op==='error'){
       reason=m.error||m.reason
@@ -63,31 +66,28 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
   },{signal})
   post('hello')
 
-  function intro(){
-    return `<div class="methodList">
-      <div>${ic('cursor')}<div><strong>In this browser</strong><small>Build, rehearse or record video in your signed-in tab.</small></div>
-      ${control('ext:start','Use browser extension','',available?'primary':'')}</div>
-      <div>${ic('screen')}<div><strong>Cloud browser</strong><small>Try steps in an isolated session. No extension required.</small></div>
-      ${control('open','Open live browser','',available?'':'primary')}</div></div>`
-  }
   function render(){
     if(state==='ready'||state==='running'){
       const running=state==='running'
       return `<section class="tabAuthor">
         <div class="tabTitle">${ic('screen')}<strong>${running?(privateStep?'Capture off · Private sign-in':filming?'Recording video':'Playing in your tab'):'Tab linked'}</strong></div>
-        <p>${esc(new URL(address).origin)}</p>
-        <p role="status">${esc(reason||(running?'Starting playback…':'Use Run step or Run from here on the current page. Run in tab starts at the scenario URL.'))}</p>
-        <p>${running?'Stopping skips remaining steps. Completed actions stay in effect.':video?'Record a silent video. Save the scenario first to enable private upload.':'Update the extension for video recording and private sign-in.'}</p>
+        <p>${esc(new URL(address).origin)} · Watch the site in your linked tab.</p>
+        <p role="status">${esc(reason||(running?'Starting playback…':'Run scenario tests all steps from the starting page. Run step and Run from here use the current page.'))}</p>
+        ${run&&(running||run.completed)?`<label class="tabProgress">${run.completed} of ${run.labels.length} ${run.labels.length===1?'step':'steps'} completed
+          <progress max="${run.labels.length}" value="${run.completed}"></progress></label>`:''}
+        <p>${running?'Stopping skips remaining steps. Completed actions stay in effect.':video?'Record video creates a silent video in this tab. Save edits to enable private upload.':'Update the extension for video recording and private sign-in.'}</p>
         <div class="row">${running?control('ext:cancel',filming?'Stop and discard video':'Stop playback','','primary'):
-          (video?control('video','Record video','circle','primary'):'')+control('ext:focus','Go to tab','northeast')+control('ext:disconnect','Disconnect')}</div>
+          control('ext:focus','Go to tab','northeast')+control('ext:disconnect','Disconnect')}</div>
       </section>`
     }
     const done=reviewing(),waiting=state==='waiting',paused=state==='paused'
-    const title={opening:'Connecting…',waiting:'Choose a tab',paused:'Paused',recording:'Recording in your tab',picking:'Pick an element',review:'Review captured steps',ended:'Review captured steps'}[state]
+    const title={opening:'Connecting…',waiting:'Choose a tab',paused:'Paused',recording:'Capturing actions in your tab',picking:'Pick an element',review:'Review captured steps',ended:'Review captured steps'}[state]
     const tip=done?(reason==='Capture stopped.'?(pending.length?'':'No steps captured.'):reason):waiting?
-      'Open the site or switch to its tab. Click the ItsaDemo! extension there. '+(video?'Choose Link for playback or video, or Capture actions to build new steps.':playback?'Choose Use this tab for playback. Update the extension to record video.':'Choose Record this tab. Update the extension for playback.'):
+      'Open the site or switch to its tab. Click the ItsaDemo! extension there. '+(intent==='capture'?'Choose Capture actions. Return here to review steps before adding them. No video is recorded.':
+        intent==='run'&&video?'Choose Link for playback or video. Then select Run scenario here to review and approve the test.':
+        intent==='video'&&video?'Choose Link for playback or video. Then select Record video here to review and approve the recording.':video?'Choose Link for playback or video, or Capture actions to build new steps.':playback?'Choose Use this tab for playback. Update the extension to record video.':'Choose Record this tab. Update the extension for playback.'):
       paused?'Resume to keep capturing or finish to review.':state==='picking'?'Choose an element in the application to add a visibility check.':
-      'You control the real website. Pause before signing in. Finish to review your steps.'
+      'Use the linked tab to interact with the site. Captured steps appear here. Pause before signing in.'
     const count=pending.length
     const items=pending.map((s,i)=>`<li><div><strong>${esc(verbs[s.action])}</strong><small title="${esc(s.value)}">${esc(s.value)}</small>
       ${s.action==='select'?`<small>${esc(s.input)}</small>`:''}
@@ -115,6 +115,7 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
       const url=URL.parse(getDraft().url)
       if(!url||url.username||url.password||!['https:','http:'].includes(url.protocol)||url.origin===location.origin)
         throw Error('Choose your application’s starting URL in Scenario settings first.')
+      intent=index
       address=url.href
       id=crypto.randomUUID()
       state='opening'
@@ -147,9 +148,9 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
     }else if(['pause','resume','focus','cancel'].includes(op))post(op)
     refresh()
   }
-  return {intro,render,action,get active(){return !!id},get state(){return state},
+  return {render,action,get available(){return available},get active(){return !!id},get state(){return state},
     connect(){
-      if(available)return void action('start').catch(e=>report(e.message,false))
+      if(available)return void action('start','video').catch(e=>report(e.message,false))
       requested=true
       post('hello')
       setTimeout(()=>{if(requested&&!signal.aborted){requested=false;report('Refresh Workspace to reconnect your extension.',false)}},3000)
@@ -159,6 +160,7 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
         throw Error('Connect a tab for this website before running.')
       if(!video&&(plan.video||plan.steps.some(s=>s.action==='signIn')))throw Error('Update the browser extension and refresh Workspace first.')
       filming=!!plan.video
+      run={first:plan.first,labels:plan.steps.map(s=>verbs[s.action]),completed:0}
       privateStep=false
       post('play',{plan})
     },

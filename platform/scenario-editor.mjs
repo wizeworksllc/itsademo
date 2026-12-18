@@ -1,4 +1,4 @@
-import { $,esc,ic,btn,options,tag,mark,notify,ask,flatten,nameOf,verbs } from './desk-ui.mjs'
+import { $,esc,ic,btn,options,mark,notify,ask,flatten,nameOf,verbs } from './desk-ui.mjs'
 import { step,readEditable,readTabDraft,toScenario,tabActions,locators,effects } from './model.mjs'
 import { tabAuthoring } from './tab-authoring.mjs'
 import { download } from './download.mjs'
@@ -6,14 +6,15 @@ import { loadKit,useWorkspaceBrands } from './brand-kit.mjs'
 
 // This surface only handles authoring. A worker receives the validated
 // scenario definition, never the inspector, preview DOM or overlays.
-export function scenarioEditor({data,restore,item,space,sites,preview,records,tools,setup,run,history,save,api}){
+export function scenarioEditor({data,restore,item,space,sites,preview,records,tools,setup,recordVideo,history,save,api}){
  const root=$('#main'),controller=new AbortController(),sa=controller.signal
  const on=(node,event,handler)=>node.addEventListener(event,handler,{signal:sa})
  const clone=structuredClone
  let d=clone(restore||data.draft),version=data.version,saved=JSON.stringify(data.draft)
- let selected=preview&&item.name==='LinkedIn app review'?4:0,mode='Visual',code=null
+ let selected=preview&&item.name==='LinkedIn app review'?4:0,mode='Editor',code=null
  let left=true,right=true,logOpen=true,pick=false,logs=[],busy=false
  let browser,address,privateMode=false,zoomed=false
+ let practice=preview,capturing=false,preferredBrowser
  let review,scrolling=false,wheel=0,waitingForRun=false
  let delayedHint
  const past=[],future=[]
@@ -39,17 +40,21 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
  on(document,'visibilitychange',checkVersion)
  on(window,'online',schedule)
  const usable=()=>preview||d.url===location.origin+'/forma.html'
+ const surfaceKind=()=>browser?'cloud':tabs?.active?'extension':usable()&&practice?'sample':'edit'
+ const useTab=()=>!usable()&&(preferredBrowser?preferredBrowser==='tab':tabs.available||flatten(d).some(r=>r.item.action==='signIn'))
  const rocket=()=>preview&&d.url!==location.origin+'/forma.html'&&!d.url.includes('forma.')
  const lookup=()=>flatten(d)[selected]
- const log=(message,ok=true)=>{
-  logs.push({message,ok,time:new Date().toLocaleTimeString('en-GB')})
+ const log=(message,ok=true,source=surfaceKind())=>{
+  logs.push({message,ok,source,time:new Date().toLocaleTimeString('en-GB')})
   if(logs.length>100)logs.shift()
+  if(!ok&&!$('#logArea'))notify(message)
   showLog()
  }
  function showLog(){
   const out=$('#logArea')
   if(!out)return
-  out.innerHTML=logs.map(e=>`<div>${e.ok?ic('check'):ic('close')}<time>${e.time}</time><span>${esc(e.message)}</span></div>`).join('')||'<p>Run a preview to check your steps.</p>'
+  const entries=logs.filter(e=>e.source===surfaceKind())
+  out.innerHTML=entries.map(e=>`<div>${e.ok?ic('check'):ic('close')}<time>${e.time}</time><span>${esc(e.message)}</span></div>`).join('')||'<p>Step results will appear here.</p>'
   out.scrollTop=out.scrollHeight
  }
  const snap=()=>({d:clone(d),selected})
@@ -82,30 +87,34 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   $('[data-ed=save]').disabled=conflict
   for(const [key,stack] of [['undo',past],['redo',future]])$('[data-ed="'+key+'"]').disabled=!stack.length||code!==null
   const linked=tabs?.state==='ready'||tabs?.state==='running'
-  const runButton=$('[data-ed=run]')
-  const title=linked?'Run in tab':!preview&&flatten(d).some(r=>r.item.action==='signIn')?'Connect tab':'Run scenario'
-  if(runButton.textContent!==title)runButton.innerHTML=ic('play')+title
-  for(const key of ['run','one','from','all']){
+  for(const key of ['run','one','from','video']){
    const button=$('[data-ed="'+key+'"]')
-   if(button)button.disabled=!!tabs?.active&&tabs.state!=='ready'
+   if(button)button.disabled=privateMode||!!tabs?.active&&tabs.state!=='ready'||key==='video'&&capturing
   }
   const tools=$('.bottomBar span')
-  if(tools)tools.textContent=linked?'Disconnect your tab to use the cloud browser.':
-   tabs?.active?'Pause before entering private information.':pick?'Choose an element in the preview.':
-   mode==='Record'?(usable()?'Capture sample actions only. Never enter credentials.':'Only confirmed actions are added. Use private mode to sign in.'):'Preview controls stay out of the video.'
+  if(tools)tools.textContent=linked?'Playback runs in your linked tab.':
+   tabs?.active?'Pause capture before entering private information.':pick?'Choose an element on the page.':
+   browser&&!capturing?'Use private mode to sign in. Browser controls stay out of the video.':
+   capturing?'Pause capture before recording a video.':surfaceKind()==='sample'?'Sample only. Never enter credentials.':
+   'Run scenario tests the steps. Record video creates a video file.'
  }
  const control=(k,t='',glyph='',cls='',tip='')=>btn(k,t,glyph,cls,tip).replace('data-act','data-ed')
  const tabs=preview?null:tabAuthoring({signal:sa,control,getDraft:()=>d,report:log,
   refresh(){
    if(sa.aborted)return
    updateBar()
-   if(!$('#web'))return
+   const panes=$('.panes')
+   if(!panes)return
+   if(panes.dataset.surface!==surfaceKind()){paint();return}
+   if(!tabs.active){
+    const panel=$('.methodList')
+    if(panel&&!usable()&&!preferredBrowser)panel.outerHTML=methods()
+    return
+   }
    const pos=$('.tabAuthor:has([data-ed="ext:insert"]) ol')?.scrollTop||0
    surface()
    const list=$('.tabAuthor ol')
    if(list)list.scrollTop=['ended','review'].includes(tabs.state)?pos:list.scrollHeight
-   const badge=$('.address .pill')
-   if(badge)badge.textContent=tabs.active?'Extension':usable()?'Sample':'Ready'
   },
   insert(steps){
    const {scene,j}=lookup()
@@ -121,14 +130,17 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   ${ic('grip')}<span>${j+1}</span>${ic(({click:'cursor',type:'type',assert:'check',pause:'clock',highlight:'target',wide:'expand',focus:'zoom'})[s.action]||'list')}
   <span><strong>${esc(nameOf(s))}</strong><small>${esc(scene.name)}</small></span></button>`).join('')
  }
- function inspector(){
+ function reopen(){
+  return (!left?control('left','Steps','list'):'')+(!right?control('right',surfaceKind()==='edit'?'Run options':'Inspector','panel'):'')
+ }
+ function inspector(main=false){
   const {item:s,scene}=lookup()
   const target=!['pause','wide','signIn'].includes(s.action)
-  return `<div class="cap"><h3>${ic('cursor')} ${verbs[s.action]}${target?' element':''}</h3>${control('right','','panel','plain','Collapse inspector')}</div>
+  return `<div class="cap"><h3>${ic('cursor')} ${main?'Step '+(selected+1)+' · ':''}${verbs[s.action]}</h3>${main?reopen():control('right','','panel','plain','Collapse inspector')}</div>
   <div class="config">
   ${sel('action','Action',tabActions.map(a=>[a,verbs[a]]),s.action)}
   ${s.action==='signIn'?'<p>Use the browser extension. Place this step before opening sign-in. Wait for Capture off, sign in yourself, then continue from the extension on the same site.</p>':''}
-  ${target?`<div class="target">${field('value','Target',s.value)}${control('pick',pick?'Cancel':'Pick element','target',pick?'accent':'')}</div>
+  ${target?`<div class="target">${field('value','Target',s.value)}${tabs?.active?'':control('pick',pick?'Cancel':browser||usable()?'Pick element':'Pick in cloud','target',pick?'accent':'')}</div>
   ${sel('by','Find element by',locators.map(x=>[x,x==='css'?'CSS selector':x==='testId'?'Test ID':x[0].toUpperCase()+x.slice(1)]),s.by)}`:''}
   ${['type','select'].includes(s.action)?field('input',s.action==='type'?'Text to enter':'Option label',s.input,2048):''}
   ${s.action==='pause'?field('duration','Duration (ms)',s.duration,6,'number'):control('wait','Add wait after step','clock','plain redText')}
@@ -141,9 +153,40 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   ${effects.map(k=>`<label class="check"><input type="checkbox" data-field="${k}" ${d[k]?'checked':''}>${k[0].toUpperCase()+k.slice(1)}</label>`).join('')}
   </details></div>`
  }
+ function stepControls(){
+  return `<div class="row runBar">${control('one','Run step','play')}${control('from','Run from here','play')}</div>`
+ }
+ function methods(){
+  const sample=usable(),tab=useTab()
+  const hint=sample?'Practice on the simulated site.':tab?'Use your signed-in tab to capture actions or test steps.':'Opening the live site here uses one cloud start.'
+  return `<div class="methodList">
+   <div>${ic(tab?'cursor':'screen')}<div>${sample?'<strong>Forma sample</strong>':`<label>Browser for editing and testing<select data-field="browser">${options([['tab','Browser extension'],['cloud','Cloud browser']],tab?'tab':'cloud')}</select></label>`}
+   <small>${hint}</small></div>
+   ${sample?control('practice','Open rehearsal','play'):tab?control('ext:start','Use browser extension','northeast'):control('open','Open live browser','screen')}</div>
+   <div>${ic('plus')}<div><strong>Add steps as you browse</strong><small>${sample?'Each sample action adds a step.':'Review actions before adding them as steps.'} No video is saved.</small></div>
+   ${control('capture','Capture actions','cursor','accent')}</div>
+   ${tab?'':`<div>${ic('play')}<div><strong>Test steps</strong><small>${sample?'Try the selected steps in the sample.':'Actions affect the real site. No video is saved.'}</small></div>
+   ${stepControls()}</div>`}
+   <div>${ic('terminal')}<div><strong>Paired computer · CLI</strong><small>Record on a computer and follow progress in the queue.</small></div>${control('cli','Choose computer','right')}</div>
+  </div>`
+ }
+ function activity(kind){
+  const cloud=kind==='cloud',sample=kind==='sample'
+  const title=cloud?'Live cloud browser':sample?'Sample rehearsal':'Browser extension'
+  return `<div class="center"><section class="panel view">
+   <div class="cap"><h3>${ic(cloud?'screen':sample?'play':'cursor')} ${title}</h3>
+   <div class="row">${reopen()}${cloud||sample?control('refresh','','repeat','','Reset '+(sample?'sample':'browser'))+control('expand','','expand','','Focus '+(sample?'sample':'browser')):''}
+   ${sample?captureToggle():''}${sample&&!preview?control('endPractice','Close','','plain'):''}</div></div>
+   ${cloud?`<div class="address">${ic('lock')}<span>${esc(address)}</span><span id="liveTime"></span>${control('close','Close browser','close')}</div>`:''}
+   <div id="web"></div></section>
+   <div role="separator" tabindex="0" aria-label="Resize log" aria-orientation="horizontal" data-resize="log"></div>
+   <section class="panel log ${logOpen?'':'folded'}"><div class="cap"><h3>${ic('terminal')} ${kind==='extension'?'Tab activity':'Execution log'}</h3>${control('clear','Clear')}${control('log','','down','plain',logOpen?'Collapse log':'Show log')}</div>
+   ${stepControls()}<div id="logArea" role="log"></div></section></div>`
+ }
  function paint(){
   clearReview()
   if(browser&&d.url!==address)void disconnect()
+  if(!usable()&&!browser){capturing=false;practice=false}
   root.className='editor'
   const all=flatten(d)
   selected=Math.max(0,Math.min(selected,all.length-1))
@@ -154,30 +197,24 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   const tab=(k,glyph)=>control('mode:'+k,k,glyph,mode===k?'on':'')
   const scroll=$('.outline')?.scrollTop||0
   const screen=$('.screenScroll'),sx=screen?.scrollLeft,sy=screen?.scrollTop
+  const kind=surfaceKind(),editing=kind==='edit'
   root.innerHTML=`<div class="editTop"><div><h2>${esc(d.name||'Untitled scenario')}</h2><small>${esc(app)}</small></div>
-  <span id="saved" role="status"></span><div class="row">${control('undo','','undo','','Undo')}${control('redo','','redo','','Redo')}${control('versions','','clock','','Version history')}${control('validate','Validate','check')}${control('save','Save','save')}${control('run','Run scenario','play','primary')}</div>
+  <span id="saved" role="status"></span><div class="row">${control('undo','','undo','','Undo')}${control('redo','','redo','','Redo')}${control('versions','','clock','','Version history')}${control('validate','Validate','check')}${control('save','Save','save')}${control('run','Run scenario','play')}${control('video',preview?'Run rehearsal':'Record video','circle','primary')}</div>
   <div id="sync-warning" class="row" role="alert" hidden><span></span>${control('backup','Download draft','download')}${control('copy','Keep a copy','plus')}${control('reload','Reload saved version','repeat')}</div></div>
   <div class="selectors">
   ${sel('app','Application',names.includes(app)?names:[app,...names],app)}
   ${sel('env','Environment',site?sites.filter(x=>x.name===app).map(x=>[x.origin,x.environment+' · '+(URL.parse(x.origin)?.host||x.origin)]):[['','Unassigned']],site?.origin)}
-  <div class="tabs">${tab('Visual','list')}${tab('Script','code')}${tab('Record','circle')}${tab('Runs','clock')}</div></div>
+  <div class="tabs">${tab('Editor','list')}${tab('Script','code')}${tab('Runs','clock')}</div></div>
   ${mode==='Script'?`<section class="panel script"><div class="cap"><h3>Scenario JSON</h3>${control('apply','Apply script','check','primary')}</div>
   <textarea id="json" aria-label="Scenario JSON" spellcheck="false"></textarea><p role="alert" class="error"></p></section>`:
   mode==='Runs'?`<section class="panel"><div class="cap"><h3>Execution history</h3>${control('versions','Versions','clock')}</div>${records()}</section>`:
-  `<div class="panes ${left?'':'noLeft'} ${right?'':'noRight'}">
+  `<div data-surface="${kind}" class="panes ${left?'':'noLeft'} ${right?'':'noRight'}">
   <section class="panel left"><div class="cap"><h3>Steps (${all.length})</h3>${control('add','Add step','plus','accent')}${control('left','','panel','plain','Collapse steps')}</div>
   <div class="outline">${outline()}</div></section>
   <div role="separator" tabindex="0" aria-label="Resize steps" aria-orientation="vertical" data-resize="left"></div>
-  <div class="center"><section class="panel view">
-  <div class="cap"><h3>${ic('screen')} Browser preview</h3>
-  <div class="row">${!left?control('left','Steps','list'):''}${!right?control('right','Inspector','panel'):''}${control('refresh','','repeat','','Reset preview')}${control('expand','','expand','','Focus browser')}</div></div>
-  <div class="address">${ic('lock')}<span>${esc(d.url||'Choose a starting URL')}</span>${browser?'<span id="liveTime"></span>'+control('close','Close browser','close'):tag(tabs?.active?'Extension':usable()?'Sample':'Ready')}</div>
-  <div id="web"></div></section>
-  <div role="separator" tabindex="0" aria-label="Resize log" aria-orientation="horizontal" data-resize="log"></div>
-  <section class="panel log ${logOpen?'':'folded'}"><div class="cap"><h3>${ic('terminal')} Execution log</h3>${control('clear','Clear')}${control('log','','down','plain',logOpen?'Collapse log':'Show log')}</div>
-  <div class="row runBar">${control('one','Run step','play')}${control('from','Run from here','play')}${control('all','Preview all','repeat')}</div><div id="logArea" role="log"></div></section></div>
-  <div role="separator" tabindex="0" aria-label="Resize inspector" aria-orientation="vertical" data-resize="right"></div>
-  <section class="panel right">${inspector()}</section></div>`}
+  ${editing?`<section class="panel stepDetail">${inspector(true)}</section>`:activity(kind)}
+  <div role="separator" tabindex="0" aria-label="Resize ${editing?'run options':'inspector'}" aria-orientation="vertical" data-resize="right"></div>
+  <section class="panel right">${editing?`<div class="cap"><h3>${ic('play')} Build and test</h3>${control('right','','panel','plain','Collapse run options')}</div>${methods()}`:inspector()}</section></div>`}
   <div class="bottomBar"><span></span><div class="row">${control('setup','Recording options','settings','plain')}${control('advanced','Brand and export','northeast','plain')}</div></div>`
   if(mode==='Script'){
    const {brand,...fields}=d
@@ -187,7 +224,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
    $('.outline').scrollTop=scroll
    const row=$('.step.selected'),container=$('.outline')
    if(row.offsetTop+row.offsetHeight>scroll+container.clientHeight||row.offsetTop<scroll)container.scrollTop=row.offsetTop-80
-   surface()
+   if($('#web'))surface()
    if(screen&&$('.screenScroll'))$('.screenScroll').scrollTo(sx,sy)
    showLog()
   }
@@ -200,48 +237,46 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   clearReview()
   wheel=0
   const open=browser
-  browser=null;privateMode=pick=zoomed=false
+  browser=null;capturing=privateMode=pick=zoomed=false
   if(open)await open.close().catch(()=>notify('Could not confirm browser closure. The preview will time out.'))
  }
- async function connect(){
+ async function connect(capture=false){
   if(tabs?.active)throw Error('Finish and review your tab capture before using the cloud browser.')
   const url=URL.parse(d.url)
   if(url?.protocol!=='https:'||url.username||url.password)throw Error('Enter a public HTTPS address in Scenario settings first.')
   const needsSave=JSON.parse(saved).url!==d.url
-  const ok=await ask('Open live browser?',`<p>Visit <strong>${esc(url.origin)}</strong> for up to three minutes. This uses one cloud start. Closing the preview cancels that job without making a video.</p>
+  const ok=await ask(capture?'Capture actions in the cloud?':'Open live browser?',`<p>Visit <strong>${esc(url.origin)}</strong> for up to three minutes. This uses one cloud start. Closing the preview cancels that job without making a video.</p>
     <p>${needsSave?'Save this version first. ':''}Steps run on the real site. Use private mode for sign-in. Only add test data to a scenario.</p>`,needsSave?'Save and open':'Open browser')
   if(!ok||sa.aborted)return false
   if(needsSave){validate();await persist()}
   const w=await api('workspace')
   if(w.selected.version!==version)throw Error('This scenario changed. Reopen it before previewing.')
   if(!w.live||!w.revision||w.plan?.site!==url.origin)throw Error(w.issue||'Save a valid scenario with voice off and check public site access in Recording options.')
-  if(!w.runners.some(r=>r.target==='managed'&&r.online))throw Error('The cloud browser is offline. Check Workers.')
+  if(!w.runners.some(r=>r.target==='managed'&&r.online))throw Error('The cloud browser is offline. Check Devices.')
   const {openBrowser}=await import('./editor-browser.mjs')
   if(sa.aborted)return false
   address=d.url
   const opened=await openBrowser(api,w,updateLive,message=>{
-   browser=null;pick=privateMode=false
-   if(!sa.aborted){paint();log(message,false);notify(message)}
+   browser=null;capturing=pick=privateMode=false
+   if(!sa.aborted){paint();log(message,false,'cloud')}
   })
   if(sa.aborted||address!==d.url){await opened.close();return false}
+  capturing=capture
   browser=opened
   paint()
   log('Opening '+url.origin)
   return true
  }
+ function captureToggle(){
+  return control('capture',capturing?'Pause capture':'Capture actions','cursor',capturing?'capturing':'')
+ }
  function liveSurface(){
   const web=$('#web')
   web.className='liveWeb'
-  if(!browser){
-   web.innerHTML=tabs.active?tabs.render():tabs.intro()
-   return
-  }
-
-  const recording=mode==='Record'
   web.innerHTML=`<div class="liveControls">
     <div class="liveTools">
      ${privateMode?control('private','Exit private','lock','accent')+control('text','Type','type')+control('key:Tab','Tab')+control('key:Enter','Enter'):
-     control('mode:'+(recording?'Visual':'Record'),recording?'Pause':'Record','circle',recording?'capturing':'')+control('private','Private','lock','','Sign in without adding steps')}
+     captureToggle()+control('private','Private','lock','','Sign in without adding steps')}
      ${control('zoom',zoomed?'Fit':'Zoom','zoom')}
      ${control('scroll:-1','','up','','Scroll up')}${control('scroll:1','','down','','Scroll down')}
     </div><div id="liveHint" role="status"></div>
@@ -280,7 +315,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
    busy&&delayedHint===null?'Waiting for the website…':
    privateMode?'Private · Select a field to type. No steps will be added.':
    pick?'Choose a target for step '+(selected+1)+'. Esc cancels.':
-   mode==='Record'?'Recording actions · New steps go after step '+(selected+1)+'.':'Paused · Try actions here without adding steps.'
+   capturing?'Capturing actions · New steps go after step '+(selected+1)+'.':'Try actions without adding steps.'
   const next=!busy&&f?.notice&&(privateMode||f.notice.includes('error'))?f.notice:status
   if(hint.textContent!==next)hint.textContent=next
  }
@@ -395,7 +430,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
    log('Updated target for step '+(selected+1))
    return
   }
-  const recording=mode==='Record'
+  const recording=capturing
   if(recording&&row.scene.steps.length>=100)throw Error('This scene has 100 steps. Start another scene in Script.')
   showReview({row,epoch,target,choices,recording})
  }
@@ -438,10 +473,8 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
  let stage='start',input='',connected=false
  const mock=(target,t,cls='')=>`<button class="${cls}" data-sample="${esc(target)}">${t}</button>`
  function surface(){
-  if(!usable()||tabs?.active){
-   liveSurface()
-   return
-  }
+  if(browser)return liveSurface()
+  if(tabs?.active){$('#web').innerHTML=tabs.render();return}
   const r=rocket()
   const menu=['Posts','Analytics','Settings']
   $('#web').innerHTML=r?`<div class="mockhead">${mark('RocketEase')}<b>RocketEase</b>${menu.map(t=>mock(t,t,t==='Settings'?'active':'')).join('')}<i>JD</i></div>
@@ -480,7 +513,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   if(by==='heading')return
   if(by==='label')input=el.value
   else interact(value)
-  if(mode==='Record'){
+  if(capturing){
    add(step(by==='label'?'type':'click',value,by,by==='label'?input:''))
    log('Captured '+value)
   }else if(by!=='label')surface()
@@ -557,6 +590,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   if(flatten(d).slice(range==='all'?0:selected,range==='one'?selected+1:undefined).some(r=>r.item.action==='signIn'))
    throw Error('Use the browser extension for private sign-in steps.')
   if(!usable())return liveRun(range)
+  if(!$('#web')){practice=true;paint()}
   const rows=flatten(d),start=range==='all'?0:selected
   if(range==='all'){stage='start';input='';connected=false;surface()}
   root.inert=true
@@ -589,7 +623,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   const scenes=[]
   for(let i=0;i<steps.length;i+=100)scenes.push({name:'Playback',steps:steps.slice(i,i+100)})
   readTabDraft({name:d.name,url:d.url,scenes})
-  if(mode==='Script'||mode==='Runs'){mode='Visual';paint()}
+  if(mode==='Script'||mode==='Runs'){mode='Editor';paint()}
   const cloud=video&&!dirty()?{workspace:space,project:item.id,workspaceName:data.workspace,name:d.name,
     version,embedded:d.embedded,zoom:d.zoom,highlights:d.highlights,captions:d.captions,
     hasLines:d.scenes.some(s=>s.line?.trim())}:undefined
@@ -598,11 +632,11 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
  async function action(a,t,index){
   if(tabs?.state==='ready'){
    if(a==='video')return playInTab('all',true)
-   if(['run','all','one','from'].includes(a))return playInTab(a==='run'?'all':a)
+   if(['run','one','from'].includes(a))return playInTab(a==='run'?'all':a)
    if(a==='save'){await persist();return notify('Scenario saved · v'+version)}
    if(['advanced','setup','pick','refresh'].includes(a))throw Error('Disconnect your tab to use the cloud browser and recording tools.')
   }
-  if(tabs?.active&&['run','advanced','setup','pick','refresh','all','one','from','save'].includes(a))
+  if(tabs?.active&&['run','video','advanced','setup','pick','refresh','capture','one','from','save'].includes(a))
    throw Error('Finish and review your tab capture first.')
   switch(a){
    case 'backup':{
@@ -660,7 +694,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
     await tabs.action(t,index)
     if(['insert','start','discard','disconnect','stop'].includes(t)&&!sa.aborted)paint()
     return
-   case 'mode':apply();mode=t;pick=false;paint();return
+   case 'mode':apply();if(mode!==t)capturing=false;mode=t;pick=false;paint();return
    case 'cancelReview':clearReview();browser.canvas.focus({preventScroll:true});return
    case 'choose':selected=Number(t);pick=false;paint();return
    case 'add':{
@@ -673,11 +707,20 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
    case 'log':logOpen=!logOpen;break
    case 'expand':left=right=!(left||right);break
    case 'wait':add(step('pause'));return
+   case 'practice':practice=true;break
+   case 'capture':
+    pick=false
+    if(usable()){practice=true;capturing=!capturing;break}
+    if(browser){capturing=!capturing;break}
+    if(useTab())return tabs.action('start','capture')
+    return connect(true)
+   case 'endPractice':practice=capturing=false;mode='Editor';pick=false;break
    case 'pick':if(!usable()&&!browser&&!await connect())return
+    if(usable())practice=true
     privateMode=false;pick=!pick;break
    case 'open':return connect()
    case 'close':await disconnect();break
-   case 'private':privateMode=!privateMode;pick=false;break
+   case 'private':privateMode=!privateMode;capturing=pick=false;break
    case 'zoom':
     zoomed=!zoomed;paint()
     if(zoomed)centerBox(browser.frame?.focus?.box)
@@ -707,11 +750,17 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
    case 'save':await persist();return notify('Scenario saved · v'+version)
    case 'run':
     apply()
+    mode='Editor';capturing=pick=false;paint()
+    if(!browser&&useTab())return tabs.action('start','run')
+    return rehearse('all')
+   case 'video':
+    apply()
     if(!tabs||!flatten(d).some(r=>r.item.action==='signIn'))validate()
-    await persist();await disconnect();paint();return run()
+    await persist();await disconnect();paint();return recordVideo()
    case 'advanced':await persist();return tools()
    case 'setup':await persist();return setup()
-   case 'apply':apply();mode='Visual';break
+   case 'cli':await persist();return setup('cli')
+   case 'apply':apply();mode='Editor';break
    case 'validate':{
     apply()
     const {brand,...fields}=d
@@ -719,11 +768,11 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
     notify('Scenario structure is valid. Targets are checked during execution.');break
    }
    case 'versions':return history()
-   case 'clear':logs=[];return showLog()
+   case 'clear':logs=logs.filter(e=>e.source!==surfaceKind());return showLog()
    case 'refresh':
     if(!usable())return browser?browser.send({type:'studio',op:'reset'}):connect()
     stage='start';input='';connected=false;break
-   case 'all':case 'one':case 'from':return rehearse(a)
+   case 'one':case 'from':return rehearse(a)
   }
   paint()
  }
@@ -818,12 +867,19 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   if(!k||el.tagName==='SELECT')return
   const obj=['line','scene'].includes(k)?lookup().scene:['name','url',...effects].includes(k)?d:lookup().item
   const v=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value
+  const wasSample=usable()
   change(()=>{obj[k==='scene'?'name':k]=v},false)
   if(k==='name')$('.editTop h2').textContent=v
-  if(k==='url'){
-   if(browser){void disconnect();$('.address').innerHTML=ic('lock')+'<span></span>'+tag('Offline')}
-   $('.address span').textContent=v
-   if(!usable())surface()
+  if(k==='url'&&(browser||wasSample!==usable())){
+   if(browser)void disconnect()
+   practice=preview
+   capturing=pick=false
+   const start=el.selectionStart,end=el.selectionEnd
+   paint()
+   $('.config details').open=true
+   const url=$('[data-field=url]')
+   url.focus({preventScroll:true})
+   url.setSelectionRange(start,end)
   }
   if(['value','duration','scene'].includes(k))$('.outline').innerHTML=outline()
  })
@@ -837,6 +893,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   if(code!==null){
    try{apply()}catch(err){$('.script .error').textContent=err.message;return}
   }
+  if(k==='browser'){preferredBrowser=el.value;paint();$('[data-field=browser]').focus({preventScroll:true});return}
   if(k==='env'||k==='app'){
    const v=k==='env'?sites.find(s=>s.origin===el.value):sites.find(s=>s.name===el.value)
    if(!v||!v.origin){paint();return}
@@ -916,5 +973,5 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
  })
  paint()
  on(window,'pagehide',()=>void disconnect())
- return {connect(){mode='Visual';paint();tabs.connect()},saving:()=>!!pending,dirty:()=>dirty()||!!tabs?.dirty||!!pending,dispose(){clearTimeout(timer);controller.abort();void disconnect();root.className='';root.inert=false}}
+ return {connect(){mode='Editor';paint();tabs.connect()},saving:()=>!!pending,dirty:()=>dirty()||!!tabs?.dirty||!!pending,dispose(){clearTimeout(timer);controller.abort();void disconnect();root.className='';root.inert=false}}
 }

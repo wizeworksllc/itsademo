@@ -88,6 +88,8 @@ try {
   assert.equal(await phone.locator('.step').count(),2)
   await edit(phone,'choose:1')
   assert.equal(await phone.inputValue('[data-field=value]'),'Dashboard')
+  for(const key of ['undo','redo','versions'])assert.ok(await phone.isVisible('[data-ed='+key+'] svg'))
+  assert.equal(await phone.evaluate(()=>document.documentElement.scrollWidth),phone.viewportSize().width)
   await phone.screenshot({path:join(folder,'phone.png'),fullPage:true})
   await desktop.fill(line,'Saved from desktop.')
   await saved(desktop)

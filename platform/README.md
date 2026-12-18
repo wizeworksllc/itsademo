@@ -26,7 +26,7 @@ Extension 0.5.0 adds **Devices** and opt-in private upload. Apply migration 020 
 
 Use `npm run test:devices --prefix platform` for a phone-sized request, a paired desktop capture, automatic upload, a portrait MOV import and revocation. Native screen uploads reuse the private transfer and render service, with no invented browser timing data.
 
-Choose **Use browser extension** to [capture steps, rehearse or record a local video](../docs/BROWSER-EXTENSION.md). The **Sign in privately** step releases tab capture until the author resumes. **Scenarios → Import** accepts Workspace project JSON from MCP or your own assistant. **Disconnect** restores the cloud controls. **Open live browser** is the cloud option described below.
+Select **Browser extension** in **Build and test** to [capture steps, rehearse or record a local video](../docs/BROWSER-EXTENSION.md). The **Sign in privately** step releases tab capture until the author resumes. **Scenarios → Import** accepts Workspace project JSON from MCP or your own assistant. After **Disconnect**, select **Cloud browser** to switch to a cloud session. **Open live browser** is the cloud option described below.
 
 Extension 0.4.0 can send a reviewed MP4 to the render worker. The Workspace document uses the signed-in workspace session for `/v1/tab-video/begin`, `part`, `finish` and `cancel`. The API checks ownership and project version, reserves private storage and accepts ordered 512 KiB blocks. A render claim verifies the source checksum before processing. Only the rendered video becomes a library recording. The temporary input is removed by normal cleanup after a terminal state. The user can retain their original locally. Roll out matching API and render workers before distributing the updated extension.
 
@@ -35,9 +35,9 @@ For local development, start the database and storage services and run the migra
 1. In **Applications**, add the website address, then choose **Create scenario**. Set a specific starting page under **Scenario settings**. Save a valid scenario with voice off. You can keep the initial wait while building your steps.
 2. Choose **Open live browser**. Each preview uses one cloud start, lasts up to three minutes and follows the same public website and approved connection settings as recording. Point to a control to highlight it. Scroll with the wheel, swipe or use the arrow buttons. **Zoom** lets you pan around small controls. Choose **Fit** to scroll the website again.
 3. For same-site sign-in, choose **Private**. Choose a field, type in the masked box and press Enter to send the text privately. Use **Tab** to move to the next field. Confirm the sign-in click, then choose **Exit private**. Never put credentials in steps. A visible password or verification field blocks step capture and replay. For other sign-in options use **Recording options**.
-4. Choose **Record** and select a control. Review the action above the page. Type test text or choose a menu option when prompted. Large menus may ask for an exact option label. **Run & add** applies the action and inserts it after the selected step if successful. **Esc** cancels it. Choose **Pause** to try actions with **Run once** without adding steps. These actions still affect the website. To change a target without clicking it, use **Pick element** in the inspector.
-5. **Run step** and **Run from here** use the current page. **Preview all** reloads the starting page with the same session. A failed step stops replay. Use waits up to ten seconds in preview. Focus and highlight are target checks here. Review camera movement in the finished video.
-6. **Save** keeps the steps. **Close browser** ends the preview job, which appears as cancelled. **Run scenario** records the steps again in a fresh signed-out browser. Use **Recording options** for a private sign-in before recording. Changes made on the website during preview are real and closing the browser will not undo them.
+4. Choose **Capture actions** and select a control. Review the action above the page. Type test text or choose a menu option when prompted. Large menus may ask for an exact option label. **Run & add** applies the action and inserts it after the selected step if successful. **Esc** cancels it. Choose **Pause capture** to try actions with **Run once** without adding steps. These actions still affect the website. To change a target without clicking it, use **Pick element** in the inspector.
+5. **Run step** and **Run from here** use the current page. **Run scenario** reloads the starting page with the same session. A failed step stops replay. Use waits up to ten seconds in preview. Focus and highlight are target checks here. Review camera movement in the finished video.
+6. **Save** keeps the steps. **Close browser** ends the preview job, which appears as cancelled. **Record video → Cloud browser** can record the steps again in a fresh signed-out browser. Use **Recording options** for a private sign-in before recording. Changes made on the website during preview are real and closing the browser will not undo them.
 
 The editor targets controls in the main page. Embedded frames, file uploads and separate login windows are unavailable for action capture.
 
@@ -58,7 +58,7 @@ npm run dev --prefix platform
 
 Open [the platform preview](http://127.0.0.1:4175/). The [local Workspace](http://127.0.0.1:4174/workspace) runs separately and keeps its own browser library.
 
-1. Select **Create account**. Use a test email and a unique password of at least 12 characters. By default, open the latest `verify-*.txt` for your address in `platform/.local/mail/`. Paste its link into your browser, choose **Verify email**, then sign in. Choose **Continue editing** to inspect the Forma sample, then **Run scenario → Confirm and run**.
+1. Select **Create account**. Use a test email and a unique password of at least 12 characters. By default, open the latest `verify-*.txt` for your address in `platform/.local/mail/`. Paste its link into your browser, choose **Verify email**, then sign in. Choose **Continue editing** to inspect the Forma sample, then **Record video → Confirm and record**.
 2. Close the tab once the job appears. Leave the server running. Sign in with the same account in another browser on this computer. Select the same workspace and project if needed.
 3. Choose **Recordings → Play** when the job is ready. Play the MP4, then download the video and report.
 4. [Pair a computer](#pair-a-computer) to record the same sample with a CLI you start separately. Try cancelling during recording. A new attempt requires a new **Start recording** action.
@@ -90,6 +90,16 @@ Paired recordings uploaded to Workspace and new exports start private. Share the
 ### Edit a workspace project
 
 Choose **Scenarios → New scenario** or select a scenario and choose **Edit scenario**. Use **Add step** to extend the current scene, **Add scene** to create another, and **Scenario settings** for the URL and video options. Applied edits save automatically. Wait for **Saved** before closing the tab. Restoring a version opens a draft for review. Choose **Save** to keep it. Bookmark the open scenario to resume it on another signed-in device.
+
+In **Editor**, select a step to edit it in the center. **Script** edits the same scenario and **Runs** shows its history. Choose the browser under **Build and test**.
+
+- **Capture actions** builds steps as you browse. Review them before adding them to your scenario. With the extension, also choose **Capture actions** in the website tab. In the cloud browser, choose **Pause capture** when you finish.
+- **Run scenario** tests the current steps from the starting page. The test creates no video. Changes to the real site still take effect.
+- **Record video** creates a walkthrough. Select a recording device or approve recording in your linked tab. If a browser is already linked, disconnect it to choose another device.
+
+- **Use browser extension** links a tab in your browser. Watch the site in that tab. Workspace shows captured actions and step progress. **Go to tab** brings you back to the website.
+- **Open live browser** puts the interactive cloud browser in the center. The test buttons in the Cloud browser section also request a cloud session. **Close browser** returns to editing.
+- **Choose computer** sends a recording request to a paired CLI after you confirm. Follow progress in the production queue. Neither the extension nor the CLI streams a live view to the editor.
 
 Each save checks the version you opened. If someone else saved first, choose **Keep a copy** or **Reload saved version**. If the connection drops, keep the tab open and reconnect, then choose **Save**. You can also **Download draft**. A branded backup needs access to its artwork. Unsaved edits live in this tab and can be lost on close or sign-out. Keep passwords and private links out of all fields.
 
@@ -167,7 +177,7 @@ node platform/dev.mjs --docker-render --docker-record --live-public
 
 1. Open **New scenario** and create a Workspace walkthrough using the final public HTTPS URL. To try a read-only example, choose **Scenarios → Import** and select [live-uuid.json](examples/live-uuid.json). It opens HTTPBin's interactive API docs and requests a fresh UUID.
 2. Review the actions in Workspace, then choose **Save**. Keep credentials and private links out of drafts. Live clicks and form submissions can change real data.
-3. Choose **Run scenario → Cloud browser**. Review the site and additional destinations. Choose **Record signed out** and check the audience before selecting **Confirm and run**. Once the recording starts you can close the tab. Return to **Recordings** to play the finished video and download its report.
+3. Choose **Record video → Cloud browser**. Review the site and additional destinations. Choose **Record signed out** and check the audience before selecting **Confirm and run**. Once the recording starts you can close the tab. Return to **Recordings** to play the finished video and download its report.
 
 The pilot supports up to 10 scenes and 100 compiled steps with voice off. Each job starts with a clean browser and has two minutes for recording and rendering. During capture, popups, downloads and leaving the starting origin stop the job. Background requests to other origins are denied unless configured below. A page may render incompletely when a dependency is blocked.
 
