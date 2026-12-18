@@ -29,7 +29,7 @@ const name = item=>item.label || 'V'+(item.index+1)+' · '+typeOfTake(item.run)+
 const cardName = {opening:'Opening',divider:'Divider',closing:'Closing'}
 const transitions = [...$('transitions').querySelectorAll('button')]
 const types = [...$('cards').querySelectorAll('[data-card]')]
-export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
+export function setupAssembly({entry,projectDraft,save,recorder,listTakes,present=panel=>panel.showModal()}) {
   const saving=recorder.workspace?'Saving…':'Saved locally'
   let project,clips,items,active,meta,objectURL,session=0,playing=false,raf,frame
   let kit,art,id,currentBrand,preview,loading=0
@@ -396,6 +396,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
   dialog.addEventListener('focusout',()=>{typing=null})
   document.addEventListener('keydown',event=>{
     if (!dialog.open || replacement.active() || savedCuts.active() || $('importing').open || event.defaultPrevented || event.isComposing || event.altKey || sequence.busy() || annotations.busy() || camera.busy()) return
+    if (recorder.workspace && !dialog.contains(event.target)) return
     if (event.target.closest('input:not([type=range]):not([type=checkbox]),textarea,select,[contenteditable]')) return
     const key=event.key.toLowerCase()
     if (event.ctrlKey || event.metaKey) {
@@ -871,7 +872,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
     document.getElementById('history')?.close()
     $('save').textContent=clips.length?(recorder.workspace?'Saved in workspace':'Saved locally'):''
     error()
-    dialog.showModal()
+    present(dialog)
     const index=addTake?items.findIndex(item=>item.run.take===addTake):-1
     if (index>=0 && clips.length<maxClips) {
       $('source').selectedIndex=index

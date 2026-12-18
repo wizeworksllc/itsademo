@@ -41,7 +41,7 @@ async function refreshSetup(){
  else render()
 }
 const changes=preview?null:new BroadcastChannel('itsademo-platform')
-const setup=preview?null:workspaceSetup({api,workspace:()=>ws,changes,refresh:refreshSetup,go:async(next,id)=>{
+const setup=preview?null:workspaceSetup({api,present,workspace:()=>ws,changes,refresh:refreshSetup,go:async(next,id)=>{
  await sync()
  if(next==='Devices'){ws=await api('workspace');await devices.refresh()}
  return go(next,id)
@@ -62,22 +62,92 @@ async function sync(){
  if(!find(activeId))activeId=items[0]?.id
  if(!apps.some(a=>a.name===activeApp))activeApp=apps[0]?.name
 }
+const compact=matchMedia('(max-width:900px)')
+const menu=()=>`<button type="button" class="plain mobile" data-act="collapse" aria-label="Toggle navigation" aria-expanded="false" aria-controls="side">${ic('menu')}</button>`
+function setDrawer(open){
+ document.body.classList.toggle('drawer',open)
+ $('#work').inert=open
+ for(const b of document.querySelectorAll('.mobile[data-act=collapse]')){
+  b.setAttribute('aria-expanded',String(open))
+ }
+ if(open)$('#side nav .on')?.focus()
+}
+function dismissDrawer(){
+ setDrawer(false)
+ if(compact.matches)(currentView()||$('#bar')).querySelector('.mobile')?.focus()
+}
+const currentView=()=>$('#masks[open]')||$('.workspace-view[open]')
+// Keep the current page mounted while a tool uses the content column. The
+// shared rail and the mobile drawer stay outside the tool's scroll area.
+function present(panel){
+ if(!panel.closest('#work'))$('#work').append(panel)
+ const header=panel.firstElementChild
+ if(!header.querySelector('.mobile'))header.insertAdjacentHTML('afterbegin',menu())
+ const token=epoch,scroll=window.scrollY,previous=document.activeElement
+ panel.classList.add('workspace-view')
+ panel.show()
+ panel.scrollTop=0
+ sidebar()
+ document.title=panel.querySelector('h2').textContent+' · ItsaDemo!'
+ panel.addEventListener('close',()=>{
+  if(panel.open||token!==epoch)return
+  const remaining=currentView()
+  sidebar()
+  document.title=(remaining||$('#bar')).querySelector('h1,h2').textContent+' · ItsaDemo!'
+  if(!remaining)window.scrollTo(0,scroll)
+  if(previous?.isConnected)previous.focus({preventScroll:true})
+ },{once:true})
+}
+async function leaveTools(){
+ if(brandTools?.busy()){notify('Wait for the current action to finish.');return false}
+ if(videoEditor&&!await videoEditor.close()){
+  dismissDrawer()
+  notify('Finish saving the video before leaving.')
+  return false
+ }
+ const guarded=$('#brands[open],#storage-panel[open]')
+ if(guarded){
+  guarded.querySelector('.close').click()
+  if(guarded.open){dismissDrawer();return false}
+ }
+ $('#masks[open]')?.close()
+ const review=$('#project-review[open]')
+ if(review){
+  history.replaceState(null,'',location.pathname)
+  review.close()
+ }
+ return true
+}
+compact.addEventListener('change',()=>setDrawer(false))
+$('#dismiss-nav').onclick=dismissDrawer
+document.addEventListener('keydown',e=>{
+ if(e.key!=='Escape'||e.defaultPrevented||$('dialog:modal'))return
+ if(document.body.classList.contains('drawer'))dismissDrawer()
+ else if(currentView())currentView().querySelector('.close,[aria-label="Close review"]').click()
+ else return
+ e.preventDefault()
+})
+function section(){
+ if($('#assembly[open],#project-review[open],#masks[open]'))return editor?'Scenarios':'Recordings'
+ return {Editor:'Scenarios',Tools:'Scenarios',Queue:'Home'}[page]||page
+}
 function sidebar(){
  const online=devices?.online||0
  $('#side').innerHTML=`<div class="brand"><button data-act="nav:Home"><img src="/logo.png" alt="ItsaDemo!"></button>${btn('collapse','','panel','plain','Toggle navigation')}</div>
- <nav>${Object.entries(routes).map(([p,k])=>btn('nav:'+p,p,k,(p===(page==='Editor'?'Scenarios':page==='Queue'?'Home':page)?'on':''),p)).join('')}</nav>
+ <nav aria-label="Workspace">${Object.entries(routes).map(([p,k])=>btn('nav:'+p,p,k,p===section()?'on':'',p)).join('')}</nav>
  <div class="foot"><label>Workspace<select id="space">${options(ws.spaces.map(s=>[s.id,s.name]),space)}</select></label>
  ${btn('nav:Devices',online?online+' browser'+(online===1?'':'s')+' online':'Recording devices','',online?'online':'offline')}
  <div class="account"><b>${esc(ws.account.name.slice(0,2).toUpperCase())}</b><div><strong>${esc(ws.account.name)}</strong><small>${esc(ws.account.email)}</small></div></div></div>`
+ $('#side nav .on')?.setAttribute('aria-current','page')
 }
 function frame(){
- const title=page==='Editor'?'Scenarios':page==='Queue'?'Production queue':page==='Devices'?'Recording devices':page
+ const title=page==='Tools'?'Brand and export':page==='Editor'?'Scenarios':page==='Queue'?'Production queue':page==='Devices'?'Recording devices':page
  const tools={Home:btn('new','New demo','plus','primary'),Scenarios:btn('new','New scenario','plus','primary'),Applications:btn('add','Add application','plus','primary'),Recordings:btn('new','New demo','plus','primary'),Queue:btn('refresh','Refresh','repeat')}
  sidebar()
- $('#bar').innerHTML=`${btn('collapse','','menu','plain mobile','Toggle navigation')}<h1>${title}</h1>
- <div class="crumb">${btn('nav:Home','','home','plain','Home')}${ic('right')}${page==='Editor'?btn('nav:Scenarios','Scenarios','','plain')+ic('right')+esc(find(activeId)?.name):esc(ws.active.name)}</div>
+ $('#bar').innerHTML=`${menu()}<h1>${title}</h1>
+ <div class="crumb">${btn('nav:Home','','home','plain','Home')}${ic('right')}${section()==='Scenarios'&&page!=='Scenarios'?btn('nav:Scenarios','Scenarios','','plain')+ic('right')+esc(find(activeId)?.name):esc(ws.active.name)}</div>
  ${preview?'<small class="demoNote">Offline preview</small>':page==='Scenarios'?btn('import','Import','upload','','Import scenario'):''}${tools[page]||''}`
- document.title=title+' · ItsaDemo!'
+ document.title=(currentView()?.querySelector('h2').textContent||title)+' · ItsaDemo!'
  document.body.classList.toggle('editing',page==='Editor')
 }
 const table=(titles,rows)=>`<div class="tableWrap"><table><thead><tr>${titles.map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${titles.length}">No matches. Try a different filter.</td></tr>`}</tbody></table></div>`
@@ -236,15 +306,18 @@ function render(){
 }
 function tools(id=current){
  if(preview)return notify('Sign in to Workspace to use recording tools.')
- sessionStorage.setItem('space',space);sessionStorage.setItem('project',id)
- location.assign('/workspace/tools#'+encodeURIComponent(space)+'/'+encodeURIComponent(id)+'/tools')
+ return go('Tools',id)
 }
+let brandTools
 async function go(next,id,restore,extra={}){
  if(editor?.saving())return notify('Finishing your save. Try again in a moment.')
  if(editor?.dirty()&&!confirm('Leave without saving changes to this scenario?'))return
+ if(!await leaveTools())return
  const token=++epoch
- let data
- if(next==='Editor'){
+ let data,toolsPage
+ if(next==='Editor'||next==='Tools'){
+  if(page==='Tools')await sync()
+  if(next==='Tools')toolsPage=await import('./desk-tools.mjs')
   data=await open(id)
   if(extra.request&&extra.request.version!==data.version)throw Error('The scenario changed. Request a new recording.')
  }
@@ -252,12 +325,16 @@ async function go(next,id,restore,extra={}){
  if(token!==epoch)return
  editor?.dispose()
  editor=null
+ brandTools=null
  filter=extra;batch.clear();detail='Overview'
  page=next
- if(!preview&&!reviewRoute())history.replaceState(null,'',next==='Editor'?'#'+space+'/'+id+'/edit':location.pathname)
+ if(!preview&&!reviewRoute())history.replaceState(null,'',data?'#'+space+'/'+id+(next==='Tools'?'/tools':'/edit'):location.pathname)
  if(id)activeId=id
- document.body.classList.remove('drawer')
- if(next==='Editor'){
+ setDrawer(false)
+ if(next==='Tools'){
+  frame()
+  brandTools=toolsPage.mountTools({data,post:(path,body)=>api(path,body,id),project:id,present})
+ }else if(next==='Editor'){
   frame()
   const x=find(id)
   editor=scenarioEditor({data,restore,item:x,space,preview,sites:apps.flatMap(x=>x.sites),records:()=>records(x),
@@ -367,15 +444,14 @@ async function videoAction(job,mask){
   const {workspaceCuts}=await import('./workspace-cuts.mjs')
   const data=await open(job.project)
   if(token!==epoch)return
-  videoEditor??=workspaceCuts({space,closed:()=>document.body.hidden,leave:()=>location.replace('/'),
+  videoEditor??=workspaceCuts({space,present,closed:()=>document.body.hidden,leave:()=>location.replace('/'),
    afterExport:()=>{
     $('#assembly').close()
     notify('Export queued. The new video will appear when ready.')
     if(!editor)sync().then(()=>go('Queue')).catch(showError)
    }})
-  const controller=await videoEditor
-  if(mask)return controller.mask(job,...mask)
-  await controller.edit(job,data.draft)
+  if(mask)return videoEditor.mask(job,...mask)
+  await videoEditor.edit(job,data.draft,()=>token===epoch)
  }catch(error){showError(error)}
 }
 const editVideo=job=>videoAction(job)
@@ -398,7 +474,7 @@ async function openReview(){
   return notify('This recording is unavailable in this workspace.')
  }
  let updated=false
- reviewRecording({job,media,edit:ws.active.role==='owner'?editVideo:null,mask:ws.active.role==='owner'?(job,...args)=>videoAction(job,args):null,title:job.title||find(job.project).name,
+ reviewRecording({job,media,present,edit:ws.active.role==='owner'?editVideo:null,mask:ws.active.role==='owner'?(job,...args)=>videoAction(job,args):null,title:job.title||find(job.project).name,
   post:(path,body)=>api(path,body,job.project),
   changed:(_,shared)=>{job.shared=shared;updated=true},
   onClose:()=>{
@@ -417,7 +493,11 @@ async function act(action){
  const [a,id]=action.split(':')
  const app=apps.find(x=>x.name===activeApp)
  switch(a){
-  case 'collapse':document.body.classList.toggle(matchMedia('(max-width:900px)').matches?'drawer':'collapsed');return
+  case 'collapse':
+   if(!compact.matches)document.body.classList.toggle('collapsed')
+   else if(document.body.classList.contains('drawer'))dismissDrawer()
+   else setDrawer(true)
+   return
   case 'nav':await sync();if(!preview&&['Devices','Settings'].includes(id))ws=await api('workspace');if(id==='Devices')await devices?.refresh();return go(id)
   case 'screen':return screenRecording()
   case 'device':{
@@ -480,7 +560,7 @@ async function act(action){
  }
 }
 document.addEventListener('click',async e=>{
- if(e.target.closest('input,select,textarea,dialog,a'))return
+ if(e.target.closest('input,select,textarea,a')||e.target.closest('dialog')&&!e.target.closest('.mobile[data-act=collapse]'))return
  const control=e.target.closest('[data-act]'),row=e.target.closest('[data-row]')
  const a=control?.dataset.act||row?.dataset.row
  if(working||!a)return
@@ -490,11 +570,14 @@ document.addEventListener('click',async e=>{
 document.addEventListener('input',e=>{
  if(e.target.id==='query'){filter.query=e.target.value;results()}
 })
-document.addEventListener('change',e=>{
+document.addEventListener('change',async e=>{
  const t=e.target
  if(t.id==='space'){
-  if(editor?.dirty()&&!confirm('Discard changes and switch workspaces?')){t.value=space;return}
-  sessionStorage.setItem('space',t.value);sessionStorage.removeItem('project');location.replace('/workspace');return
+  const target=t.value
+  t.value=space
+  if(working||editor?.dirty()&&!confirm('Discard changes and switch workspaces?'))return
+  if(!await leaveTools())return
+  sessionStorage.setItem('space',target);sessionStorage.removeItem('project');location.replace('/workspace');return
  }
  if(t.dataset.filter){filter[t.dataset.filter]=t.value;results()}
  if(t.dataset.pick||t.id==='all'){
@@ -503,14 +586,10 @@ document.addEventListener('change',e=>{
  }
 })
 async function boot(){
- if(!preview&&/^#[a-f0-9-]{36}\/[a-f0-9-]{36}\/tools$/.test(location.hash)){
-  location.replace('/workspace/tools'+location.hash)
-  return
- }
  const proposal=!preview&&location.hash.startsWith('#prepare/')?location.hash.slice(9):null
  if(proposal!==null)history.replaceState(null,'',location.pathname)
  const route=!preview&&reviewRoute()
- const section=!preview&&/^#([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/(?:(edit|queue|recordings)|(assemble)(?:\/([a-f0-9-]{36}))?))?$/.exec(location.hash)
+ const section=!preview&&/^#([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/(?:(edit|queue|recordings|tools)|(assemble)(?:\/([a-f0-9-]{36}))?))?$/.exec(location.hash)
  if(section){space=section[1];current=section[2]}
  const inbox=!preview&&/^#devices\/([a-f0-9-]{36})$/.exec(location.hash)
  if(inbox){space=inbox[1];current=null;history.replaceState(null,'',location.pathname)}
@@ -542,7 +621,7 @@ async function boot(){
  activeId=items[0]?.id
  if(section&&space===section[1]&&current===section[2]){
   history.replaceState(null,'',location.pathname)
-  await go({edit:'Editor',queue:'Queue',recordings:'Recordings',assemble:'Recordings'}[section[3]||section[4]||'edit'],current)
+  await go({edit:'Editor',tools:'Tools',queue:'Queue',recordings:'Recordings',assemble:'Recordings'}[section[3]||section[4]||'edit'],current)
   if(section[4]==='assemble'&&ws.active.role==='owner')await editVideo({project:current,id:section[5]})
  }else{
   const destination=location.hash
@@ -561,6 +640,7 @@ async function boot(){
   finally{working=false}
  }
  if(!preview)window.addEventListener('popstate',()=>{
+  $('#masks[open]')?.close()
   $('#project-review')?.close()
   const route=reviewRoute()
   if(route&&route[1]===space)openReview()

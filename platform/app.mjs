@@ -13,7 +13,7 @@ function enter(){
  const pending=sessionStorage.getItem(key)
  const target=route.test(pending)?pending:''
  sessionStorage.removeItem(key)
- location.replace((/\/tools$/.test(target)?'/workspace/tools':'/workspace')+target)
+ location.replace('/workspace'+target)
 }
 async function resume(){
  const session=await fetch('/auth-session').then(r=>r.ok?r.json():null).catch(()=>null)

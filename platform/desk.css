@@ -1,7 +1,7 @@
 @import url('/base.css');
 :root{--side:228px;--ink:#19191f;--line:#dce0e6;--fog:#f6f7f9;--red:#cf222e;--tint:#fcecee;--muted:#525660;font-size:14px;line-height:1.38}
 body{background:var(--paper)}
-body.collapsed{--side:68px}
+@media(min-width:901px){body.collapsed{--side:68px}}
 h1,h2,h3,strong,b{color:var(--ink)}
 h1,h2,h3{font-family:Inter,Arial,sans-serif;font-weight:700;letter-spacing:-.034em;line-height:1.23;overflow-wrap:anywhere}
 h1,h2{font-size:27px}
@@ -64,6 +64,14 @@ nav button.on,.tabs button.on,.switch button.on{color:#cc1622;background:var(--t
 .account strong,.account small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .account small{font-size:12px}
 #work{margin-left:var(--side)}
+#dismiss-nav{display:none}
+#work:has(.workspace-view[open])>#page,#work:has(#masks[open]) #project-review{display:none}
+#work .workspace-view{position:static;margin:0;box-shadow:none;max-width:100%;overflow:auto;overscroll-behavior:contain}
+#work #project-review{margin:clamp(12px,2vw,30px) auto;width:min(96%,1290px);max-height:none;border-radius:9px}
+#work #brands{height:100dvh}
+#work .workspace-view .mobile .icon{display:block}
+#work .workspace-view .mobile{flex:none;color:var(--muted);padding:6px}
+#work #project-review header>div{flex:1;min-width:0}
 #bar{height:62px;padding:0 24px;gap:22px;border-bottom:1px solid #d3d8de;position:relative}
 .crumb{color:var(--muted);flex:1;font-size:14px;min-width:0;max-height:42px;overflow:hidden;overflow-wrap:anywhere}
 .crumb .plain{color:inherit;padding-inline:0}
@@ -336,8 +344,10 @@ dialog::backdrop{background:#17172250}
 dialog form{display:grid;gap:14px}
 dialog img{width:100%;max-height:40vh;object-fit:contain}
 dialog p{overflow-wrap:anywhere}
-#storage-panel{width:min(94vw,680px)}
-#storage-panel .close{float:right;font-size:19px}
+#work #storage-panel{width:min(96%,920px);margin:20px auto;border-radius:8px;padding:clamp(12px,2vw,24px)}
+#storage-panel .close{position:static;display:inline-flex}
+#storage-panel h2{font-size:21px;margin:0}
+#storage-panel header{margin-bottom:12px}
 #storage-panel p,#storage-confirm p,#resource-panel p,#resource-hint,#private-panel p{margin:12px 0;font-size:14px}
 #storage-which,#storage-panel b,#resource-panel span,#private-field{overflow-wrap:anywhere}
 .storage-overview{padding:16px;background:var(--fog);margin:16px 0;border-radius:8px}
@@ -453,7 +463,8 @@ dialog p{overflow-wrap:anywhere}
 @media(max-width:900px){
  #work{margin-left:0}
  #side{display:none}
- .drawer #side{display:flex;box-shadow:0 0 0 100vw #11111b55}
+ .drawer #side{display:flex;z-index:12}
+ .drawer #dismiss-nav{display:block;position:fixed;inset:0;background:#11111b55;z-index:11;width:100%;height:100%;border:none;border-radius:0}
  .mobile{display:inline-flex}
  #main,#main.editor{padding:14px}
  #bar{padding:0 13px;gap:10px;height:58px}

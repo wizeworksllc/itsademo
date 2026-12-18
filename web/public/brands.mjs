@@ -21,7 +21,7 @@ function lowContrast(a,b) {
   return (Math.max(x,y)+.05)/(Math.min(x,y)+.05) < 3
 }
 
-export function setupBrands({library,active,apply,save,download,publish}) {
+export function setupBrands({library,active,apply,save,download,publish,present=panel=>panel.showModal()}) {
   library.brands ??= []
   const modal = $('brands')
   const logo = $('logo-art'), mark = $('mark-art')
@@ -315,7 +315,7 @@ export function setupBrands({library,active,apply,save,download,publish}) {
   return () => {
     if (modal.open) return
     document.querySelector('#screen video')?.pause()
-    modal.showModal()
+    present(modal)
     load(source() || library.brands[0])
   }
 }
