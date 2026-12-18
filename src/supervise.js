@@ -7,6 +7,7 @@ import { dirname, join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { recorder } from './recorder.js';
+import { watermarkOverlay } from './watermark.js';
 import { openChrome, profilePath } from './profile.js';
 import { describeOutput, evidencePath, scrub, version, writeEvidence } from './evidence.js';
 
@@ -86,7 +87,8 @@ export async function supervise(url, out, options = {}) {
     await once(chrome,'spawn');
     chrome.unref();
     const movie=join(tmp,'take.mp4');
-    video=recorder(movie,{width:1920,height:1080});
+    const viewport={width:1920,height:1080};
+    video=recorder(movie,viewport,false,await watermarkOverlay(viewport,tmp));
     control=spawn(exe,[String(chrome.pid)],{stdio:['ignore','pipe','pipe']});
     exit=once(control,'close');
     createInterface({input:control.stderr}).on('line',line=>{

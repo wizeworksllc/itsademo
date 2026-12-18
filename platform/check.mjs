@@ -378,6 +378,9 @@ try {
   await tablet.waitForSelector('#cut-render:enabled')
   assert.equal(await tablet.locator('#cut-source option').count(),2)
   await tablet.fill('#cut-last','45')
+  // Exercise a redraw before blur commits the trim, as when artwork loads.
+  await tablet.locator('#cut-title').dispatchEvent('input')
+  assert.equal(await tablet.inputValue('#cut-last'),'45')
   await tablet.fill('#cut-title','Opening shot')
   await tablet.selectOption('#cut-source','1')
   await tablet.click('#cut-add')

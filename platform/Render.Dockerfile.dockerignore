@@ -3,6 +3,7 @@
 !package-lock.json
 !src/evidence.js
 !src/presentation.js
+!src/watermark.js
 !src/camera.js
 !src/brand.js
 !images/logo-full.png

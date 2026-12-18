@@ -8,6 +8,12 @@ Studio runs in a browser. The managed service is designed for recording from a p
 
 After signing in, choose **Workspace** for the [new Studio workspace](../docs/DESIGN.md). Home, Applications, Scenarios and Recordings use your existing workspace data. **Recording options** brings you back to device and sign-in setup.
 
+### Review and download
+
+Choose **Play** in Workspace to watch, jump between recorded moments, download an MP4 or report, and manage link access. The player keeps the originating list or scenario open behind it. **Edit in Studio** opens advanced editing in another tab. Existing Studio review links still work.
+
+New video renders, including private videos, carry the ItsaDemo mark in the lower-right corner. The shared artwork is in [watermark.js](../src/watermark.js). Rendering applies it after camera moves and composition. Existing files and local originals from the extension are unchanged. Paired devices and independently deployed recording workers need the updated recorder to stamp their output.
+
 ### Try a website in the scenario editor
 
 Choose **Use browser extension** to [capture steps, rehearse or record a local video](../docs/BROWSER-EXTENSION.md). The **Sign in privately** step releases tab capture until the author resumes. **Scenarios → Import** accepts Studio project JSON from MCP or your own assistant. **Disconnect** restores the cloud controls. **Open live browser** is the cloud option described below.

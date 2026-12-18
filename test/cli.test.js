@@ -205,7 +205,8 @@ test('full-screen zoom and captions work with speech and highlights off', async 
     const rgb = (x,y) => pixels.subarray((640*y+x)*3,(640*y+x)*3+3);
     assert.ok(rgb(5,5)[1] > 100 && rgb(5,5)[0] < 40, 'browser reaches the corner');
     assert.equal(rgb(410,140)[1] > 100,zoom,'zoom reveals more green');
-    assert.equal(pixels.subarray(320*640*3).some((v,i)=>i%3===0 && v>180),zoom,'caption text visible only when enabled');
+    assert.equal(pixels.subarray(320*640*3).some((v,i)=>i%3===0 && i/3%640<550 && v>180),zoom,'caption text visible only when enabled');
+    assert.ok(rgb(580,339)[0] > 180 && rgb(580,339)[1] > 180, 'white watermark background survives both modes');
   }
 });
 
@@ -281,7 +282,11 @@ test('branded captions stay below the page and a fade covers the scene change', 
     { encoding: 'buffer' });
   const area = 640 * 360;
   const center = i => stdout[i * area + 180 * 640 + 320];
-  const footer = i => stdout.subarray(i * area + 336 * 640, (i + 1) * area);
+  const footer = i => stdout.subarray(i * area + 336 * 640, (i + 1) * area).filter((_,n)=>n%640<550);
+  for (const i of [0,1,2]) {
+    const badge = stdout.subarray(i * area + 336 * 640, (i + 1) * area).filter((_,n)=>n%640>=565);
+    assert.ok(badge.some(v=>v<120), 'watermark visible before, during and after the fade');
+  }
   assert.ok(center(0) < 80 && center(1) > 220 && center(2) < 80);
   assert.ok(footer(0).some(v => v < 120) && footer(2).every(v => v > 160));
 });

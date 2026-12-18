@@ -34,7 +34,7 @@ import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
-  ['/workspace','desk.html'],...['desk.css','desk.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
+  ['/workspace','desk.html'],...['desk.css','desk.mjs','desk-review.mjs','review-markers.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
   ['/watch','watch.html'],['/watch.mjs','watch.mjs'],
   ['/watch-access.mjs','watch-access.mjs'],
   ['/site-connections','../web/public/site-connections.html'],

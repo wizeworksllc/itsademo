@@ -11,6 +11,7 @@
 !src/locator.js
 !src/narration.js
 !src/presentation.js
+!src/watermark.js
 !src/profile.js
 !src/recorder.js
 !src/recording-site.js

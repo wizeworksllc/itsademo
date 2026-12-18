@@ -3,6 +3,7 @@ import { promisify } from 'node:util'
 import { readFile,writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { describeOutput,hashFile,version } from '../src/evidence.js'
+import { watermarkOverlay } from '../src/watermark.js'
 import { cuts,totalFrames,lengthOf,brandOf,joinFrames,movingFrames } from './public/cut-plan.mjs'
 import { paintCard } from './public/title-card.mjs'
 import { paintMark } from './public/annotation-plan.mjs'
@@ -264,13 +265,17 @@ export async function renderAssembly({preview=false,workspace=false}={}) {
     filters.push('[joined]settb=1/30,setpts=N[picture];[picture]['+nextIndex+':v:0]overlay=y='+y+':eof_action=repeat[video]')
     nextIndex++
   } else filters.push('[joined]settb=1/30,setpts=N[video]')
+  const badge=await watermarkOverlay({width,height},'.')
+  inputs.push(...badge.input)
+  filters.push('[video]['+nextIndex+':v:0]'+badge.filter+'[stamped]')
+  nextIndex++
   const {audio,metadataIndex}=mix?await mixAudio(mix,start,sourceAudio,nextIndex,inputs,filters):
     {audio:sourceAudio,metadataIndex:nextIndex}
   await writeFile('chapters.txt',metadata.join('\n')+'\n',{flag:'wx'})
   await writeFile('filters.txt',filters.join(';'),{flag:'wx'})
   await exec(process.env.ITSADEMO_FFMPEG || 'ffmpeg',[
     '-v','error','-xerror','-n',...inputs,'-f','ffmetadata','-i','chapters.txt',
-    '-filter_complex_threads','2','-filter_complex_script','filters.txt','-map','[video]',
+    '-filter_complex_threads','2','-filter_complex_script','filters.txt','-map','[stamped]',
     ...(audio?['-map','[audio]','-c:a','aac','-b:a','160k']:[]),
     '-map_metadata',String(metadataIndex),'-map_chapters',String(metadataIndex),'-r','30','-fps_mode','cfr',
     '-c:v','libx264','-threads','4','-preset',preview?'ultrafast':'veryfast','-crf',preview?'23':'15','-movflags','+faststart','movie.mp4'

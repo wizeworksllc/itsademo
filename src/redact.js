@@ -5,6 +5,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
+import { watermarkOverlay } from './watermark.js';
 
 const exec = promisify(execFile);
 
@@ -75,9 +76,12 @@ export async function redactMovie(input, masks, output, {mp4Only=false}={}) {
   const tmp = await mkdtemp(join(dirname(output), '.itsademo-mask-'));
   try {
     const draft = join(tmp, 'masked.mp4');
+    const badge = await watermarkOverlay(plan, tmp);
     await exec(process.env.ITSADEMO_FFMPEG || 'ffmpeg', [
-      '-v','error','-xerror','-n',...inputOptions,'-i',source,'-map','0:v:0','-map_metadata','-1','-map_chapters','-1',
-      '-vf',filter,'-fps_mode','passthrough','-c:v','libx264','-threads','4','-preset','veryfast',
+      '-v','error','-xerror','-n',...inputOptions,'-i',source,...badge.input,
+      '-filter_complex','[0:v:0]'+filter+'[masked];[masked][1:v]'+badge.filter+'[video]',
+      '-map','[video]','-map_metadata','-1','-map_chapters','-1',
+      '-fps_mode','passthrough','-c:v','libx264','-threads','4','-preset','veryfast',
       '-crf','15','-pix_fmt','yuv420p','-movflags','+faststart',draft,
     ], {windowsHide:true});
     await verifyMovie(draft, plan);
