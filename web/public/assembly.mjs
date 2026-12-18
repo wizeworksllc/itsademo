@@ -550,8 +550,11 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
   }
   function bounds() {
     const c=selected()
-    $('first').value=c.first
-    $('last').value=c.last
+    // Artwork can finish loading while a frame number is still being typed.
+    // Keep uncommitted input until change, just as we do for the playhead.
+    for (const key of ['first','last']) {
+      if (document.activeElement!==$(key)) $(key).value=c[key]
+    }
     const bar=$('track').firstElementChild
     bar.style.left=c.first/meta.frames*100+'%'
     bar.style.width=sourceLength(c)/meta.frames*100+'%'
@@ -930,6 +933,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes}) {
   function trim(key,value) {
     const c=selected()
     c[key]=clamp(value,meta.frames-1)
+    $(key).value=c[key]
     if (c.first>c.last) c[key==='first'?'last':'first']=c[key]
     trimAnnotations(c)
     trimFreezes(c)
