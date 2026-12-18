@@ -8,18 +8,20 @@ export function recordingDevices({api,space,project,find}){
   const m=e.data
   if(e.source!==window||e.origin!==location.origin||m?.source!=='itsademo-recorder')return
   if(m.op==='available'){installed=!!m.video;available=!!m.devices}
-  if(m.op==='browser-reply')pending.get(m.ticket)?.(m)
+  if(m.op!=='browser-reply'||typeof m.ticket!=='string')return
+  const request=pending.get(m.ticket)
+  if(!request)return
+  pending.delete(m.ticket)
+  clearTimeout(request.timer)
+  if(m.error)request.reject(Error(m.error))
+  else request.resolve(m.data)
  })
  post({op:'hello'})
  function bridge(op,data={}){
   return new Promise((resolve,reject)=>{
    const ticket=crypto.randomUUID()
    const timer=setTimeout(()=>{pending.delete(ticket);reject(Error('Reload Workspace to reconnect your extension.'))},12000)
-   pending.set(ticket,m=>{
-    pending.delete(ticket);clearTimeout(timer)
-    if(m.error)reject(Error(m.error))
-    else resolve(m.data)
-   })
+   pending.set(ticket,{timer,resolve,reject})
    post({op:'browser-'+op,workspace:space,project,ticket,...data})
   })
  }
