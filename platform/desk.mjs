@@ -755,7 +755,11 @@ async function boot(){
   sessionStorage.setItem('space',space)
   sessionStorage.setItem('project',current)
  }
- if(!preview)devices=recordingDevices({api,space,project:current,find})
+ const returnToDevices=!preview&&sessionStorage.getItem('recorderReturn')===space
+ if(!preview){
+  sessionStorage.removeItem('recorderReturn')
+  devices=recordingDevices({api,space,project:current,find,canRefresh:()=>!editor?.dirty()&&!editor?.saving()})
+ }
  await Promise.all([sync(),devices?.refresh().catch(showError)])
  if(!preview){
   for(const name of ['take-status','recorder-notice']){
@@ -776,7 +780,7 @@ async function boot(){
   if(section[4]==='assemble'&&ws.active.role==='owner')await editVideo({project:current,id:section[5]})
  }else{
   const destination=location.hash
-  await go(route||destination==='#assemble'?'Recordings':inbox?'Devices':destination==='#projects'?'Scenarios':'Home')
+  await go(route||destination==='#assemble'?'Recordings':inbox||returnToDevices?'Devices':destination==='#projects'?'Scenarios':'Home')
   if(destination==='#assemble'&&!preview&&ws.active.role==='owner')await act('assemble')
  }
  if(route)openReview()

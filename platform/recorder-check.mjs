@@ -31,6 +31,8 @@ try{
   const args=[]
   if(kind!=='absent'){
    await cp('extension',extension,{recursive:true})
+   // Hold a real extension review document open without needing a movie port.
+   await writeFile(resolve(extension,'review.html'),'<title>Reviewing a recording</title>')
    for(const name of ['worker.js','studio.js']){
     const file=resolve(extension,name)
     let code=(await readFile(file,'utf8')).replaceAll('http://127.0.0.1:4175',origin)
@@ -39,11 +41,15 @@ try{
     if(kind==='reload'&&name==='worker.js'||kind==='refresh'&&name==='studio.js')
      code=code.replace(marker,"const recorderBuild='0.5.3'")
     if(kind==='legacy'&&name==='studio.js')code=code.replace(',build:recorderBuild','').replace("if(typeof m.probe===","if(false&&typeof m.probe===")
+    if(kind==='previous'&&name==='studio.js')code=code.replace(',maintenance:active?.maintenance','')
+    if(kind==='store'&&name==='worker.js')code=code
+     .replace('await chrome.management.getSelf()', "({installType:'normal'})")
+     .replace('await chrome.runtime.requestUpdateCheck()', "({status:globalThis.storeResult||'throttled'})")
     await writeFile(file,code)
    }
    args.push('--enable-unsafe-extension-debugging')
   }
-  const browser=await chromium.launchPersistentContext('',{headless:true,channel:'chromium',chromiumSandbox:true,args,ignoreDefaultArgs:['--disable-extensions'],viewport:{width:1420,height:900}})
+  const browser=await chromium.launchPersistentContext('',{headless:kind!=='upgrade',channel:kind==='upgrade'?'chrome':'chromium',chromiumSandbox:true,args,ignoreDefaultArgs:['--disable-extensions'],viewport:{width:1420,height:900}})
   try{
    if(kind!=='absent'){
     // Install into the disposable profile so a real Reload can restart the
@@ -70,7 +76,64 @@ try{
    })
    const devices=()=>p.click('nav [data-act="nav:Devices"]')
    const notice=p.locator('#recorder-notice')
-   if(['ready','absent'].includes(kind)){
+   if(kind==='upgrade'){
+    await devices()
+    await state('ready')
+    const next='8.10.0'
+    await p.route(origin+'/recorder-version.json',r=>r.fulfill({json:{version:next}}))
+    await p.click('[data-check]')
+    await state('update')
+    // Stand in for the user extracting the next ZIP into the same folder.
+    for(const file of ['studio.js','worker.js','manifest.json']){
+     const path=resolve(extension,file)
+     await writeFile(path,(await readFile(path,'utf8')).replaceAll(version,next))
+    }
+    await p.click('[data-check]')
+    await notice.locator('[data-recorder-action=reload]').click()
+    await state('refresh')
+    const root=await browser.browser().newBrowserCDPSession()
+    const recorder=(await root.send('Extensions.getExtensions')).extensions.find(e=>e.name===manifest.name)
+    await Promise.all([p.waitForEvent('load'),notice.locator('[data-refresh-workspace]').click()])
+    if(!recorder?.enabled){
+     // Chrome can disable debug-loaded extensions on restart in a fresh
+     // profile. Verify recovery guidance and test the new build separately.
+     await state('missing')
+     assert.match(await notice.innerText(),/Developer mode/)
+     console.log('Chrome disabled the test install. Recovery guidance verified.')
+     const copy=extension+'-updated'
+     await cp(extension,copy,{recursive:true})
+     await root.send('Extensions.loadUnpacked',{path:copy})
+     await Promise.all([p.waitForEvent('load'),notice.locator('[data-refresh-workspace]').click()])
+    }
+    await state('ready')
+    assert.ok((await notice.innerText()).includes(next))
+    assert.equal(await browser.serviceWorkers()[0].evaluate(()=>chrome.runtime.getManifest().version),next)
+   }else if(kind==='store'){
+    await devices()
+    await state('ready')
+    await p.route(origin+'/recorder-version.json',r=>r.fulfill({json:{version:'8.10.0'}}))
+    await p.click('[data-check]')
+    await state('update')
+    const update=notice.locator('[data-recorder-action=update]')
+    await update.click()
+    await notice.locator('output:has-text("limiting")').waitFor()
+    const worker=browser.serviceWorkers()[0]
+    await worker.evaluate(()=>globalThis.storeResult='no_update')
+    await update.click()
+    await notice.locator('output:has-text("offered")').waitFor()
+    await worker.evaluate(()=>globalThis.storeResult='update_available')
+    await update.click()
+    await state('refresh')
+   }else if(kind==='previous'){
+    await devices()
+    await state('ready')
+    await p.route(origin+'/recorder-version.json',r=>r.fulfill({json:{version:'8.10.0'}}))
+    await p.click('[data-check]')
+    await state('update')
+    assert.equal(await notice.locator('[data-recorder-action]').count(),0)
+    await notice.locator('summary').click()
+    assert.match(await notice.innerText(),/Manage extensions/)
+   }else if(['ready','absent'].includes(kind)){
     await devices()
     await state(kind)
     await p.click('nav [data-act="nav:Home"]')
@@ -90,9 +153,28 @@ try{
     assert.equal(info.headers()['cache-control'],'no-store')
     await devices()
     await state('ready')
+    const worker=browser.serviceWorkers()[0]
+    const reload=notice.locator('[data-recorder-action=reload]')
+    await reload.waitFor()
+    // A page script can't trigger a restart by clicking on the user's behalf.
+    await reload.evaluate(button=>button.click())
+    await p.waitForTimeout(450)
+    assert.equal(await worker.evaluate(()=>chrome.runtime.getManifest().version),version)
+    await worker.evaluate(()=>chrome.storage.session.set({link:{state:'paused',id:'test'}}))
+    await reload.click()
+    await notice.locator('output:has-text("disconnect")').waitFor()
+    assert.equal(await worker.evaluate(async()=>(await chrome.storage.session.get('link')).link.state),'paused')
+    await worker.evaluate(()=>chrome.storage.session.remove('link'))
+    const review=await browser.newPage()
+    await review.goto(new URL('review.html#'+randomUUID(),worker.url()).href)
+    await p.bringToFront()
+    await reload.click()
+    await notice.locator('output:has-text("review tab")').waitFor()
+    await review.close()
     await p.route(url,r=>r.fulfill({json:{version:'8.10.0'}}))
     await p.click('[data-check]')
     await state('update')
+    await reload.waitFor()
     await p.click('nav [data-act="nav:Home"]')
     await p.click('.resume [data-act^="edit:"]')
     await p.waitForSelector('.editTop')
@@ -106,28 +188,25 @@ try{
     await p.click('[data-check]')
     await notice.waitFor({state:'hidden'})
     assert.ok(await p.isVisible('.editTop'))
-    const worker=browser.serviceWorkers()[0]
-    await worker.evaluate(()=>setTimeout(()=>chrome.runtime.reload(),50))
-    await p.waitForTimeout(1400)
+    await devicesViaMenu()
+    await state('ready')
+    await reload.click()
+    await state('refresh')
     const root=await browser.browser().newBrowserCDPSession()
     const recorder=(await root.send('Extensions.getExtensions')).extensions.find(e=>e.name===manifest.name)
-    await devicesViaMenu()
-    await p.click('[data-check]')
-    await state('refresh')
+    await Promise.all([p.waitForEvent('load'),notice.locator('[data-refresh-workspace]').click()])
+    await p.waitForSelector('.deviceNote')
     // Some headless builds leave a reloaded unpacked extension disabled.
     // Check that state too, then install a fresh copy in this test profile.
     if(!recorder?.enabled){
-     await p.reload()
-     await p.waitForSelector('.resume')
-     await devicesViaMenu()
-     await state('absent')
+     await state('missing')
      const copy=extension+'-restored'
      await cp(extension,copy,{recursive:true})
      await root.send('Extensions.loadUnpacked',{path:copy})
+     await p.reload()
+     await p.waitForSelector('.resume')
+     await devicesViaMenu()
     }
-    await p.reload()
-    await p.waitForSelector('.resume')
-    await devicesViaMenu()
     await state('ready')
    }
    async function devicesViaMenu(){
@@ -139,7 +218,8 @@ try{
    console.log(kind,'passed')
   }finally{await browser.close()}
  }
- for(const kind of ['ready','reload','refresh','legacy','absent'])await check(kind)
+ if(process.argv.includes('--chrome-upgrade'))await check('upgrade')
+ else for(const kind of ['ready','store','reload','refresh','previous','legacy','absent'])await check(kind)
  console.log('Recorder status checks passed',folder)
 }finally{
  await server?.close()

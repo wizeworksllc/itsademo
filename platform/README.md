@@ -10,6 +10,8 @@ Sign-in opens [Workspace](../docs/DESIGN.md) directly. Start from Home, Applicat
 
 **Devices** shows [recorder status and update instructions](../docs/BROWSER-EXTENSION.md#check-for-an-update) for the current browser. The uncached `/recorder-version.json` response comes from the manifest packaged with the hosted ZIP. When releasing a new extension, update `version` in the manifest and `recorderBuild` in both `worker.js` and `studio.js`. Chrome can run previously loaded scripts after the manifest changes. The package build checks that all three versions agree. Run `npm run test:recorder-status --prefix platform` with local test services to exercise the update, reload and reconnect messages.
 
+Starting with 0.5.5, the extension accepts a real click on **Reload recorder** in Workspace. The worker rejects restarts while any browser tab is linked or a recorder review is open. The unpacked build still requires extracting the ZIP. Browser-managed builds use the browser update service on demand. The test suite simulates store responses. Run `npm run test:recorder-status --prefix platform -- --chrome-upgrade` with desktop Chrome to replace a disposable build’s files, restart it from Workspace and verify the new version.
+
 ### Review and download
 
 Choose **Play** in Workspace to watch, jump between recorded moments, download an MP4 or report, and manage link access. The player keeps the originating list or scenario open behind it. **Edit video** opens the selected recording in the same tab. The sidebar remains available. Existing Studio review links still work.

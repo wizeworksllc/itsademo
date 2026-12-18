@@ -190,7 +190,11 @@ footer button{flex:1;min-height:40px;font-size:15px}
 #recorder-notice.attention,.recorderHint{background:#fff8ea;border-color:#efd9ac}
 .recorderHint{padding:12px;border-width:1px;border-style:solid;border-radius:6px}
 .recorderSummary{display:flex;align-items:center;gap:12px}
-.recorderSummary>div{flex:1}
+.recorderSummary>div:first-of-type{flex:1}
+.recorderActions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:45%}
+.recorderActions output:not(:empty){flex:1 0 100%;font-size:13px;line-height:1.4}
+.recorderActions a.button{text-decoration:none}
+.recorderHint .recorderActions,.recorderHint [data-refresh-workspace]{max-width:100%;margin-top:10px}
 .recorderSummary>.icon{color:#555d68;width:20px;height:20px}
 .attention .recorderSummary>.icon{color:#955408}
 [data-state=ready] .recorderSummary>.icon{color:#167431}
@@ -203,8 +207,9 @@ footer button{flex:1;min-height:40px;font-size:15px}
 @media(max-width:700px){
  #recorder-notice{padding:10px 14px}
  .recorderSummary{flex-wrap:wrap;gap:8px}
- .recorderSummary>div{flex-basis:calc(100% - 80px)}
- .recorderSummary [data-check]{order:1;min-height:40px;margin-left:28px}
+ .recorderSummary>div:first-of-type{flex-basis:calc(100% - 80px)}
+ .recorderSummary :is(.recorderActions,[data-refresh-workspace],[data-check]){order:1;max-width:100%}
+ .recorderSummary :is(button:not(.plain),a.button){min-height:40px}
  .recorderHelp{margin-left:28px}
 }
 #take-status:not([hidden]){display:flex;gap:14px;align-items:center;border-bottom:1px solid var(--line);padding:10px 20px;background:var(--fog)}

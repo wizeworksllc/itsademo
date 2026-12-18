@@ -16,11 +16,14 @@ export function recorderState(latest,info){
  if(info.disconnected)return {kind:'refresh',release}
  const {bridge,runtime,worker,installed,files}=info
  const version=[files,installed,runtime,bridge].find(valid)
- if(release&&version&&older(version,release))return {kind:'update',version,release}
+ // Both running scripts must support maintenance. An older worker or
+ // content script cannot service the new buttons, even on a newer manifest.
+ const maintenance=['store','folder','reload'].includes(info.maintenance)?info.maintenance:null
+ if(release&&version&&older(version,release))return {kind:'update',version,release,maintenance}
  if(!valid(installed)||worker!==installed||valid(files)&&files!==installed)
-  return {kind:'reload',version,release}
+  return {kind:'reload',version,release,maintenance}
  if(runtime!==installed||bridge!==installed)return {kind:'refresh',version,release}
- return {kind:release?'ready':'unknown',version,release}
+ return {kind:release?'ready':'unknown',version,release,maintenance}
 }
 
 // A silent browser on first visit is normal (especially on a phone).

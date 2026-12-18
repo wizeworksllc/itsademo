@@ -2,7 +2,7 @@
 if (window===top && location.pathname==='/workspace' &&
     ['https://studio.itsademo.app','http://127.0.0.1:4175'].includes(location.origin)) {
   let current,origin,approval
-  const recorderBuild='0.5.4'
+  const recorderBuild='0.5.5'
   const device=(op,workspace,data={})=>chrome.runtime.sendMessage({channel:'browser-device',op,workspace,...data})
   async function devices(action,{workspace,project},body={}){
     const response=await fetch('/v1/browsers/'+action,{method:'POST',redirect:'error',
@@ -60,6 +60,29 @@ if (window===top && location.pathname==='/workspace' &&
     return true
   })
   const deliver=data=>window.postMessage({...data,source:'itsademo-recorder'},location.origin)
+  // Reload only on a real user click in Workspace. Page messages, pairing
+  // requests and synthetic clicks cannot restart the extension.
+  document.addEventListener('click',async event=>{
+    if(!event.isTrusted||document.hidden||location.pathname!=='/workspace')return
+    const button=event.target.closest?.(':is(#recorder-notice,#prompt .recorderHint) button[data-recorder-action]')
+    const action=button?.dataset.recorderAction
+    if(!['update','reload'].includes(action)||button.disabled)return
+    button.disabled=true
+    const output=button.parentElement.querySelector('output')
+    if(output)output.textContent=action==='update'?'Checking with your browser…':'Checking recorder…'
+    try{
+      const result=await chrome.runtime.sendMessage({channel:'recorder-maintain',action})
+      if(result?.reloading){
+        if(output)output.textContent='Restarting recorder…'
+        deliver({op:'recorder-reloading'})
+        return
+      }
+      if(output)output.textContent=result?.error||'Refresh Workspace to reconnect the recorder.'
+    }catch{
+      if(output)output.textContent='Refresh Workspace to reconnect the recorder.'
+    }
+    button.disabled=false
+  },true)
   // Only the isolated bridge forwards an approved, immutable snapshot. No
   // application page can post a per-step execution command to the worker.
   async function approve(plan){
@@ -148,7 +171,7 @@ if (window===top && location.pathname==='/workspace' &&
         try{
           const runtime=chrome.runtime.getManifest().version
           const active=await chrome.runtime.sendMessage({channel:'recorder-status'})
-          report({runtime,worker:active?.worker,installed:active?.installed,files:active?.files})
+          report({runtime,worker:active?.worker,installed:active?.installed,files:active?.files,maintenance:active?.maintenance})
         }catch{
           // A stale page loses its extension context. A current page with an
           // unreachable background script needs the extension reloaded.
