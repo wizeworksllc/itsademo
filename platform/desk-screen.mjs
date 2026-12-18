@@ -1,47 +1,66 @@
-import {options} from './desk-ui.mjs'
+import {esc,options} from './desk-ui.mjs'
 import {fingerprint} from './evidence.mjs'
 
 // Native screen recordings have no DOM events. Send the reviewed file through
 // the same private, chunked upload pipeline without fabricating a timeline.
-export function uploadScreen({space,items,item}){
+export function uploadScreen({space,items,item,createProject,recorded}){
  const box=document.querySelector('#prompt')
  if(box.open)return
  box.innerHTML=`<form>
-  <h2 id="question">Upload screen recording</h2>
+  ${recorded?`<h2 id="question">Review your recording</h2>
+  <p><strong>${esc(item.name)}</strong> · Silent video</p>
+  <small>Sharing has stopped. This video stays on this device until you approve the upload.</small>
+  <input type="hidden" name="scenario" value="${esc(item.id)}">`:`<h2 id="question">Upload screen recording</h2>
   <p>Use your device’s screen recorder. Stop before entering private information and trim notifications or sign-in screens before choosing a file.</p>
-  <label>Save under scenario<select name="scenario" required>${options([['','Choose a scenario'],...items.map(i=>[i.id,i.name])],item?.id||'')}</select></label>
+  ${createProject?'<label>New demo name<input name="title" required maxlength="60" pattern=".*\\S.*" placeholder="Product walkthrough"></label>':
+   `<label>Save under scenario<select name="scenario" required>${options([['','Choose a scenario'],...items.map(i=>[i.id,i.name])],item?.id||'')}</select></label>`}
   <label>Screen recording<input type="file" name="movie" accept="video/mp4,video/quicktime,.mp4,.mov" required></label>
-  <small>MP4 or MOV · H.264 or HEVC · up to 4K, 10 minutes and 256 MiB</small>
+  <small>MP4 or MOV · H.264 or HEVC · up to 4K, 10 minutes and 256 MiB</small>`}
   <video controls playsinline hidden aria-label="Review selected recording"></video>
-  <label class="check"><input name="approve" type="checkbox" required>I reviewed the entire file, including audio, and approve a private upload.</label>
+  <label class="check"><input name="approve" type="checkbox" required>${recorded?'I reviewed this video and approve a private upload.':'I reviewed the entire file, including audio, and approve a private upload.'}</label>
   <small>Workspace receives the original and saves a silent, watermarked video. There are no automatic steps. Keep this tab open during upload.</small>
   <div role="status"></div>
-  <footer><button type="button">Cancel</button><button class="primary">Upload privately</button></footer>
+  <footer><button type="button">${recorded?'Discard':'Cancel'}</button><button class="primary">Upload privately</button></footer>
  </form>`
  const form=box.querySelector('form'),video=form.querySelector('video'),status=form.querySelector('[role=status]')
- const {movie,scenario,approve}=form.elements
+ const {movie,scenario,approve,title}=form.elements
+ const destination=title||scenario
+ let created
  const cancel=form.querySelector('button'),submit=form.querySelector('.primary')
  let url,request,checksum,job,busy=false,stopped=false,success=false
  const reset=()=>{request=crypto.randomUUID();job=null;approve.checked=false}
- scenario.onchange=reset
- movie.onchange=()=>{
+ destination.onchange=reset
+ function previewFile(file){
   reset()
   checksum=null
   URL.revokeObjectURL(url)
-  const file=movie.files[0]
   video.hidden=true
   status.textContent=''
-  movie.setCustomValidity('')
+  movie?.setCustomValidity('')
   if(!file)return
   if(file.size>256*1024**2||file.size<9||!/\.(mp4|mov)$/i.test(file.name)){
    status.textContent='Choose an MP4 or MOV up to 256 MiB.'
-   movie.setCustomValidity(status.textContent)
+   movie?.setCustomValidity(status.textContent)
+   if(recorded)approve.disabled=submit.disabled=true
    return
   }
   video.src=url=URL.createObjectURL(file)
   video.hidden=false
  }
- video.onerror=()=>{status.textContent='Preview unavailable. Review the recording on your device before uploading.'}
+ video.onerror=()=>{
+  status.textContent=recorded?'The video could not be previewed. Discard it and try again.':'Preview unavailable. Review the recording on your device before uploading.'
+  if(recorded)approve.disabled=submit.disabled=true
+ }
+ if(recorded){
+  approve.disabled=true
+  video.onloadeddata=()=>{approve.disabled=false}
+  previewFile(recorded)
+ }else movie.onchange=()=>previewFile(movie.files[0])
+ function setBusy(value){
+  busy=destination.disabled=approve.disabled=submit.disabled=value
+  if(movie)movie.disabled=value
+  if(!value)cancel.disabled=false
+ }
  return new Promise(resolve=>{
   cancel.onclick=()=>{if(busy){stopped=true;status.textContent='Stopping upload…'}else box.close()}
   box.oncancel=e=>{if(busy){e.preventDefault();cancel.click()}}
@@ -56,7 +75,8 @@ export function uploadScreen({space,items,item}){
    e.preventDefault()
    if(busy||!approve.checked)return
    if(video.duration>600){status.textContent='Trim the video to ten minutes or less.';return}
-   const file=movie.files[0],project=scenario.value
+   const file=recorded||movie.files[0]
+   let project=scenario?.value
    const post=async(action,body,index)=>{
     const binary=action==='part'
     const headers={'X-Itsademo':'preview','X-Workspace':space,'X-Project':project,
@@ -69,14 +89,21 @@ export function uploadScreen({space,items,item}){
     if(!response.ok)throw Error(data.error||'Upload failed. Try again.')
     return data
    }
-   busy=movie.disabled=scenario.disabled=approve.disabled=submit.disabled=true
+   setBusy(true)
    stopped=false
    video.pause()
    try{
     status.textContent='Checking file…'
     checksum??=await fingerprint(await file.arrayBuffer())
     if(stopped)return box.close()
-    const result=await post('begin',{screen:true,checksum,request,version:items.find(x=>x.id===project).version,bytes:file.size})
+    if(createProject){
+     created??=await createProject(title.value.trim())
+     title.readOnly=true
+     project=created.project
+     if(stopped)return box.close()
+    }
+    const version=created?.version??items.find(x=>x.id===project).version
+    const result=await post('begin',{screen:true,checksum,request,version,bytes:file.size})
     job=result.id
     if(!result.queued){
      const size=result.blockSize
@@ -95,7 +122,7 @@ export function uploadScreen({space,items,item}){
     status.textContent=error.message
     submit.textContent='Retry upload'
    }finally{
-    busy=movie.disabled=scenario.disabled=approve.disabled=submit.disabled=cancel.disabled=false
+    setBusy(false)
    }
   }
   box.showModal()

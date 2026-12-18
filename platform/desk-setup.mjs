@@ -4,6 +4,7 @@ import { storagePanel } from './storage-panel.mjs'
 import { connections } from './connections.mjs'
 import { privatePanel } from './private-panel.mjs'
 import { endpoint } from './private-channel.mjs'
+import {manualWebsite} from './desk-website.mjs'
 
 const row=(icon,title,note,tools)=>`<div class="deviceRow row">${ic(icon)}<div><strong>${esc(title)}</strong><small>${esc(note)}</small></div>${tools}</div>`
 const panel=(title,content,tools='')=>`<section class="panel"><div class="cap"><h3>${esc(title)}</h3>${tools}</div>${content}</section>`
@@ -14,6 +15,16 @@ const usage=w=>{
  if(!u)return 'Use a fresh browser or sign in before recording.'
  return u.available+' of '+u.limit+' starts available'+(u.reserved?' · '+u.reserved+' reserved':'')+
   (!u.available&&u.availableAt?' · Next start '+when(u.availableAt):'')
+}
+
+function websiteBlock(w,full){
+ const host=URL.parse(w.plan?.site)?.hostname
+ if(['localhost','127.0.0.1','[::1]'].includes(host))return 'This address only works on your computer. Open it there to record.'
+ if(!w.revision||!w.live)return 'Cloud recording isn’t available for this page. You can still record it here.'
+ if(!w.runners.some(r=>r.target==='managed'&&r.online))return 'The cloud browser is offline. You can still record here or check again.'
+ if(w.cloudUsage&&!w.cloudUsage.available)return w.cloudUsage.availableAt?
+  'Your next cloud recording is available '+when(w.cloudUsage.availableAt)+'.':'You’ve used the available cloud starts. You can still record here.'
+ if(full)return 'The cloud recording queue is full. Record here or check again when a video finishes.'
 }
 
 export function workspaceSetup({api,workspace,changes,refresh,go,find,present,track}){
@@ -133,8 +144,18 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
   const sites=job?(await api('jobs/'+job+'/suggestions',{},id)).sites:[]
   return connect(id,w,sites,!!job)
  }
- async function recording(id,mode='setup'){
+ async function recording(id,mode='setup',website){
   const w=await load(id)
+  const queue=w.recordingQueue
+  const full=queue&&queue.running+queue.waiting>=queue.limit
+  if(website){
+   if(w.storageFull){
+    if(await ask('Workspace storage is full','<p>Your scenario is saved. Free up space before recording or uploading a video.</p>','Manage storage'))storage()
+    return
+   }
+   const reason=websiteBlock(w,full)
+   if(reason)return manualWebsite(website,reason)
+  }
   if(w.requiresTab||!w.revision){
    if(await ask('Open scenario',`<p>${esc(w.requiresTab?'Use the browser extension for private sign-in steps.':w.issue||'Finish the scenario before recording.')}</p>`,'Open scenario'))await go('Editor',id)
    return
@@ -153,30 +174,36 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
   if(!cloud)throw Error('The cloud browser is unavailable. Check your recording devices.')
   if(w.storageFull)throw Error('Storage is full. Open Settings to manage storage.')
   if(w.cloudUsage&&!w.cloudUsage.available)throw Error(usage(w)+(w.cloudUsage.reserved?'. Cancel a waiting recording in the queue to free up a start.':''))
-  const queue=w.recordingQueue
-  if(queue&&queue.running+queue.waiting>=queue.limit)throw Error('The cloud queue is full. Wait for a recording to finish or cancel a waiting recording.')
+  if(full)throw Error('The cloud queue is full. Wait for a recording to finish or cancel a waiting recording.')
   const live=w.live,p=w.plan,copy=w.siteCopy
-  const form=ask('Record in the cloud',`<p><strong>${esc(w.selected.name)}</strong> · ${esc(p?.site||'Forma sample')}${copy?' · Offline copy':''}</p>
-   <small>${esc(usage(w))} This uses one cloud start.${queue?.running?' The cloud browser will start after the current recording finishes.':''}</small>
-   ${p?`<small>${p.steps} steps · Version ${w.selected.version}</small>`:''}
+  const form=ask('Record in the cloud',`${website?
+   `<div class="websiteSummary">${ic('server')}<div><strong>${esc(p.site)}</strong><small>${website.seconds} ${website.seconds===1?'second':'seconds'} · No installation needed</small></div></div>
+   <p>ItsaDemo will open this page in a separate browser and save the video to your workspace.</p>`:
+   `<p><strong>${esc(w.selected.name)}</strong> · ${esc(p?.site||'Forma sample')}${copy?' · Offline copy':''}</p>`}
+   <small>${w.cloudUsage?esc(usage(w))+'. ':''}This uses one cloud start.${queue?.running?' The cloud browser will start after the current recording finishes.':''}</small>
+   ${p&&!website?`<small>${p.steps} steps · Version ${w.selected.version}</small>`:''}
    ${live?`<label>Sign-in<select name="start">${options([['fresh','Record signed out'],['private','Sign in before recording'],...(w.microsoft?[['microsoft','Microsoft work or school']]:[])],mode==='private'?'private':'fresh')}</select></label>
     ${live.origins.length>1?'<small>Also connects to '+esc(live.origins.slice(1).join(', '))+'</small>':''}
     ${w.manageResources?'<button type="button" id="manage-sites">Manage site connections</button>':''}`:''}
    <label>Who can watch?<select name="visibility"><option value="private">Private · Workspace only</option><option value="public">Public · Anyone with the link</option></select></label>
-   <small data-audience></small><div data-approval></div>`,'Confirm and run')
+   <small data-audience></small><div data-approval></div>
+   ${website?'<button type="button" class="plain" id="use-device">Record on this device instead</button>':''}`,'Confirm and run')
   const dialog=$('#prompt')
   const update=()=>{
    const interactive=live&&dialog.querySelector('[name=start]').value!=='fresh'
    dialog.querySelector('[data-audience]').textContent=dialog.querySelector('[name=visibility]').value==='public'?'Anyone with the link can watch without signing in. The video won’t be listed.':'Only people signed in to this workspace can watch.'
    const microsoft=interactive&&dialog.querySelector('[name=start]').value==='microsoft'
    dialog.querySelector('[data-approval]').innerHTML=interactive?'<small>Capture stays off until you approve the starting screen. Keep this tab open.'+(microsoft?' Choose Microsoft on the site. You can type only at login.microsoftonline.com.':'')+'</small>':live&&p.inputs?approval(p):''
-   dialog.querySelector('.primary').textContent=interactive?'Open private browser':'Confirm and run'
+   dialog.querySelector('.primary').textContent=interactive?'Open private browser':website?'Start recording':'Confirm and run'
   }
+  let manual=false
+  if(website)$('#use-device').onclick=()=>{manual=true;dialog.close()}
   let manage=false
   if(w.manageResources)$('#manage-sites').onclick=()=>{manage=true;dialog.close()}
   for(const input of dialog.querySelectorAll('select'))input.onchange=update
   update()
   const v=await form
+  if(manual)return manualWebsite(website,'')
   if(manage)return connect(id,w)
   if(!v)return
   const provider=v.start==='microsoft'?w.microsoft:null

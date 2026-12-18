@@ -142,7 +142,7 @@ export function recordingDevices({api,space,project,find,canRefresh}){
   const names=devices.filter(d=>d.online).map(d=>esc(d.name)+(d===here()?' · this browser':''))
   const request=here()?.request
   return `<section class="panel deviceStrip row">${ic('screen')}<div><strong>${request?'Recording requested':names.length?'Available to record':'Recording devices'}</strong>
-   <small>${request?esc(find(request.project)?.name):names.join('  /  ')||(available?'Pair this browser to receive requests from your other devices.':'Connect a browser or upload a screen recording from this device.')}</small></div>
+   <small>${request?esc(find(request.project)?.name):names.join('  /  ')||(available?'Pair this browser to receive requests from your other devices.':'Pairing is optional. You can start a website demo from this device.')}</small></div>
    ${request?btn('device:open','Review request','play','primary'):''}
    ${btn('nav:Devices','Devices','arrow')}</section>`
  }
@@ -197,6 +197,17 @@ export function recordingDevices({api,space,project,find,canRefresh}){
   const runnable=w.revision&&!w.requiresTab
   const managed=runnable&&(!w.selected.custom||w.live||w.siteCopy)&&w.runners.some(r=>r.target==='managed'&&r.online)
   const computer=runnable&&w.runners.some(r=>r.target==='device'&&r.online)
+  // Keep the same path after cancel, refresh or a retake. A manual recording
+  // cannot stand in for a scripted sequence or a sign-in checkpoint.
+  if(!installed&&!online.length&&!computer&&!needsAttention(state.kind)&&!w.siteCopy&&
+    item.steps===1&&/^https?:\/\//.test(item.origin)){
+   const {draft,version}=await api('projects/open',{},item.id)
+   if(version!==item.version)throw Error('The scenario changed. Refresh before recording.')
+   const scene=draft.scenes[0],step=scene.steps[0]
+   const seconds=step?.duration/1000
+   if(draft.scenes.length===1&&!scene.line&&step?.action==='pause'&&Number.isInteger(seconds)&&seconds>=1&&seconds<=60)
+    return {website:{url:draft.url,seconds}}
+  }
   const choices=[
    ...(installed&&state.kind!=='refresh'?[['local','screen','This browser','Use your existing sign-in. Choose the tab in the extension.','Link browser']]:[]),
    ...online.map(d=>[d.id,'screen',d.name,'Approve the recording in the extension on that device.','Send request']),
@@ -205,12 +216,19 @@ export function recordingDevices({api,space,project,find,canRefresh}){
    ['file','upload','Upload a screen recording','Add a video from this device to edit privately in Workspace.','Choose file'],
    ...(!managed&&runnable?[['options','settings','Recording setup','Check cloud availability or pair a computer.','View options']]:[])
   ]
+  const [first]=choices[0]
+  const suggestion=first==='local'?'Use this browser to keep your current sign-in.':
+   first==='cloud'?'The cloud browser is ready. No installation is needed.':
+   first==='setup'?'Your paired computer is online and can run this scenario.':
+   first==='file'?'No compatible recorder is online. Use your device’s screen recorder and upload the video here.':
+   'A paired browser is online. You’ll approve the request there.'
   const selection=ask('Record video',`<strong>${esc(item.name)} · v${item.version}</strong>
+   <small class="recordSuggestion">${esc(suggestion)}</small>
    ${needsAttention(state.kind)?`<div class="recorderHint"><strong>${esc(recorderMessage(state)[0])}</strong><small>${esc(recorderMessage(state)[1])}</small>${recorderActions(state)}${recorderHelp(state)}</div>`:''}
    ${!runnable?'<small>'+esc(w.requiresTab?'This scenario needs the browser extension for private sign-in.':w.issue||'Finish the scenario before running it in the cloud.')+'</small>':''}
    <div class="recordChoices" role="radiogroup" aria-label="Recording device">${choices.map(([id,icon,title,note],index)=>`
      <label><input type="radio" name="destination" value="${esc(id)}" ${index?'':'checked'}>${ic(icon)}
-     <span><strong>${esc(title)}</strong><small>${esc(note)}</small></span></label>`).join('')}</div>
+     <span><strong>${esc(title)}</strong>${index===0&&first!=='file'&&!needsAttention(state.kind)?'<small class="suggested">Recommended</small>':''}<small>${esc(note)}</small></span></label>`).join('')}</div>
    ${installed?'':installation()}`,choices[0][4])
   const form=document.querySelector('#prompt form')
   const reconnect=form.querySelector('[data-refresh-workspace]')
