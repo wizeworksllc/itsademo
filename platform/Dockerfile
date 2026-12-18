@@ -17,6 +17,7 @@ FROM base AS recorder_extension
 RUN apt-get update && apt-get install -y --no-install-recommends zip
 WORKDIR /extension
 COPY extension/ ./
+RUN node -e "for(const file of ['worker.js','studio.js'])if(!require('node:fs').readFileSync(file,'utf8').includes(\"const recorderBuild='\"+require('./manifest.json').version+\"'\"))throw Error('Check recorderBuild in '+file)"
 RUN zip -X -q /recorder.zip manifest.json *.js *.html *.css *.png
 
 FROM base
@@ -33,6 +34,7 @@ COPY src/ src/
 COPY web/ web/
 COPY platform/ platform/
 COPY --from=recorder_extension /recorder.zip platform/.local/recorder.zip
+COPY --from=recorder_extension /extension/manifest.json extension/manifest.json
 ENV NODE_ENV=production HOME=/tmp PORT=4175
 USER node
 RUN node --input-type=module -e "await import('./platform/dev.mjs'); await import('./platform/render-worker.mjs'); await import('./platform/aks-orchestrator.mjs'); await import('@napi-rs/canvas')" \

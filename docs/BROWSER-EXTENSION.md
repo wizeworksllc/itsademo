@@ -1,6 +1,6 @@
 # Author a scenario in your browser
 
-ItsaDemo! Scenario Recorder 0.5.3 is an unpacked desktop extension for Chrome and Edge. Build steps, rehearse, or record a silent walkthrough in the application tab you choose. Keep the watermarked video on your device, review it before uploading, or approve automatic private upload.
+ItsaDemo! Scenario Recorder 0.5.4 is an unpacked desktop extension for Chrome and Edge. Build steps, rehearse, or record a silent walkthrough in the application tab you choose. Keep the watermarked video on your device, review it before uploading, or approve automatic private upload.
 
 ## Set up once
 
@@ -8,7 +8,19 @@ ItsaDemo! Scenario Recorder 0.5.3 is an unpacked desktop extension for Chrome an
 2. Choose **Load unpacked**. Select the [extension folder](../extension) containing `manifest.json`. If you received a ZIP file, extract it first. Keep the folder in place.
 3. Pin **ItsaDemo! Scenario Recorder** in the extensions menu. Refresh [local Workspace](http://127.0.0.1:4175/workspace) in the same browser profile after saving any changes. The in-app browser is a separate profile.
 
-To update, finish any active recording, extract the [latest ZIP](https://studio.itsademo.app/recorder.zip) into the same folder, click **Reload** on the extension card and refresh the Workspace tab. Check the version on the extension card. Dropdown playback requires version 0.5.1 or later. The extension uses a browser alarm to check for requests while the browser is running.
+## Check for an update
+
+Open **Devices** in the browser you want to record with. The status at the top describes this browser profile. Select **Check again** for a fresh result. Workspace also checks when you return to the tab and periodically while it’s visible.
+
+| Workspace message | What to do |
+| --- | --- |
+| Recorder update available | Extract the [latest ZIP](https://studio.itsademo.app/recorder.zip) into the same extension folder, then follow the reload steps below. |
+| Check your recorder version | Versions through 0.5.3 can’t report their version. Compare the version on your browser’s Extensions page with the one shown in Workspace. Update if it’s older. |
+| Reload the recorder extension | Open **Manage extensions** in Chrome or Edge. With Developer mode on, choose **Reload** on the ItsaDemo! card. Make sure it stays enabled. Refresh Workspace. |
+| Refresh Workspace | The tab lost contact with the extension. Refresh this tab to reconnect. |
+| No recorder detected in this tab | Check that the extension is enabled in the same profile. Refresh Workspace after installing or enabling it. |
+
+Finish any recording and upload, then save your edits before reloading. Workspace never reloads for you. Dismissing the notice leaves the status available under **Devices**. If you requested a recording on another browser, check the extension there.
 
 This development build recognizes the workspace at `http://127.0.0.1:4175/workspace` and the matching Workspace release at `https://studio.itsademo.app/workspace`. Other local ports and `localhost` for Workspace will not connect. The application you demonstrate may use HTTPS or a loopback development server.
 

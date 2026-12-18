@@ -1,6 +1,9 @@
 // Only routing metadata survives service-worker sleep. No page contents,
 // form values, credentials or scenario steps go into extension storage.
 importScripts('playback.js','movie.js')
+// Keep independent of getManifest(). Chrome can load a new manifest while
+// continuing to run the previous background script.
+const recorderBuild='0.5.4'
 const trusted=new Set(['https://studio.itsademo.app','http://127.0.0.1:4175'])
 importScripts('devices.js')
 let playing
@@ -357,6 +360,15 @@ function handle(fn){
 }
 chrome.runtime.onMessage.addListener((m,s,respond)=>{
   if(s.id!==chrome.runtime.id)return
+  if(m.channel==='recorder-status'){
+    const url=URL.parse(s.url)
+    if(!s.tab||s.frameId!==0||!trusted.has(url?.origin)||url.pathname!=='/workspace')return
+    const running={worker:recorderBuild,installed:chrome.runtime.getManifest().version}
+    // An unpacked folder may already have been replaced on disk.
+    fetch(chrome.runtime.getURL('manifest.json'),{cache:'no-store',signal:AbortSignal.timeout(2000)})
+      .then(r=>r.json()).then(files=>respond({...running,files:files.version}),()=>respond(running))
+    return true
+  }
   if(m.channel==='browser-device')return
   if(m.channel==='tab-upload'){
     if(!s.url?.startsWith(chrome.runtime.getURL('review.html#'))||s.frameId!==0)return

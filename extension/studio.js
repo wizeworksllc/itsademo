@@ -2,6 +2,7 @@
 if (window===top && location.pathname==='/workspace' &&
     ['https://studio.itsademo.app','http://127.0.0.1:4175'].includes(location.origin)) {
   let current,origin,approval
+  const recorderBuild='0.5.4'
   const device=(op,workspace,data={})=>chrome.runtime.sendMessage({channel:'browser-device',op,workspace,...data})
   async function devices(action,{workspace,project},body={}){
     const response=await fetch('/v1/browsers/'+action,{method:'POST',redirect:'error',
@@ -140,7 +141,24 @@ if (window===top && location.pathname==='/workspace' &&
   window.addEventListener('message',async event=>{
     const m=event.data
     if(event.source!==window || event.origin!==location.origin || m?.source!=='itsademo-studio')return
-    if(m.op==='hello')return deliver({op:'available',playback:true,video:true,devices:true})
+    if(m.op==='hello'){
+      deliver({op:'available',playback:true,video:true,devices:true,build:recorderBuild})
+      if(typeof m.probe==='string'&&m.probe.length===36){
+        const report=info=>deliver({op:'recorder-status',probe:m.probe,bridge:recorderBuild,...info})
+        try{
+          const runtime=chrome.runtime.getManifest().version
+          const active=await chrome.runtime.sendMessage({channel:'recorder-status'})
+          report({runtime,worker:active?.worker,installed:active?.installed,files:active?.files})
+        }catch{
+          // A stale page loses its extension context. A current page with an
+          // unreachable background script needs the extension reloaded.
+          let runtime
+          try{runtime=chrome.runtime.getManifest().version}catch{}
+          report(runtime?{runtime}:{disconnected:true})
+        }
+      }
+      return
+    }
     if(['browser-info','browser-pair','browser-forget','browser-open','browser-manual'].includes(m.op)){
       try{deliver({op:'browser-reply',ticket:m.ticket,data:await manage(m)})}
       catch(e){deliver({op:'browser-reply',ticket:m.ticket,error:e.message})}

@@ -28,6 +28,7 @@
     "test:live": "cd .. && node platform/live-check.mjs",
     "test:editor": "cd .. && node platform/editor-actions-check.mjs && node platform/editor-live-check.mjs",
     "test:extension": "cd .. && node platform/extension-check.mjs",
+    "test:recorder-status": "cd .. && node platform/recorder-check.mjs",
     "test:devices": "cd .. && node platform/extension-check.mjs --devices",
     "test:dispatch": "cd .. && node platform/dispatch-check.mjs",
     "test:connections": "cd .. && node platform/live-check.mjs --connections",

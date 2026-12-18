@@ -35,6 +35,7 @@ import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
+  ['/recorder-status.mjs','recorder-status.mjs'],
   ['/workspace/tools','desk.html'],['/desk-tools.mjs','desk-tools.mjs'],['/desk-tools.css','desk-tools.css'],
   ['/workspace','desk.html'],...['desk.css','desk.mjs','desk-devices.mjs','desk-setup.mjs','desk-handoff.mjs','desk-screen.mjs','desk-review.mjs','scenario-videos.mjs','scenario-videos.css','review-markers.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
   ['/watch','watch.html'],['/watch.mjs','watch.mjs'],
@@ -201,6 +202,10 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       // In-cluster workers reach the API by its Service name. That host only serves worker routes.
       const internal=!!internalHost && req.headers.host===internalHost
       requireThat(origin && library && (internal?/^\/v1\/(render|runner)\//.test(path):req.headers.host===new URL(origin).host),403)
+      if(req.method==='GET'&&path==='/recorder-version.json'){
+        const {version}=JSON.parse(await readFile(new URL('../extension/manifest.json',import.meta.url),'utf8'))
+        return reply({version})
+      }
       if(req.method==='GET'&&path==='/recorder.zip'){
         const zip=await readFile(join(local,'recorder.zip')).catch(()=>null)
         requireThat(zip,404,'For a local checkout, load the extension folder directly.')
