@@ -1,34 +1,52 @@
 import {esc,ic,btn,tag,ask,notify} from './desk-ui.mjs'
 import {monitorRecorder} from './recorder-status.mjs'
 
-function recorderMessage({kind,version,release}){
+function recorderMessage({kind,version,release,maintenance}){
  const latest=release?' '+release:''
  switch(kind){
   case 'ready':return ['Recorder '+version+' is ready','This browser is running the current extension.']
   case 'unknown':return ['Recorder '+version+' is connected','Workspace couldn’t check for updates. Try again when you’re online.']
   case 'absent':return ['No recorder detected in this tab','If you installed the extension, make sure it’s enabled in this browser profile, then refresh Workspace.']
+  case 'missing':return ['Recorder didn’t reconnect','Open Manage extensions and check that ItsaDemo! is enabled in this profile. ZIP installs also need Developer mode. Then refresh Workspace.']
   case 'legacy':return ['Check your recorder version','This extension can’t report its version.'+(release?' Compare the version on your Extensions page with '+release+'.':'')]
-  case 'update':return ['Recorder update available','This browser has '+version+'. Update to '+release+' before your next recording.']
-  case 'reload':return ['Reload the recorder extension','The background recorder isn’t running the expected version. Reload it in Chrome or Edge, then refresh Workspace.']
+  case 'update':return ['Recorder update available','This browser has '+version+'. '+(maintenance==='store'
+    ?'Ask your browser to install '+release+' and restart the recorder.'
+    :location.hostname==='studio.itsademo.app'?'Extract '+release+' into your existing recorder folder, then reload the recorder.':'Use the updated extension folder for '+release+', then reload the recorder.')]
+  case 'reload':return ['Reload the recorder extension','The background recorder isn’t running the expected version. Reload it'+(maintenance?' here':' in Chrome or Edge')+', then refresh Workspace.']
   case 'refresh':return ['Refresh Workspace','This tab lost contact with the recorder. Finish recordings and uploads, then save your work before refreshing.']
   default:return ['Checking recorder'+latest+'…','']
  }
 }
-const needsAttention=kind=>['legacy','update','reload','refresh'].includes(kind)
+const needsAttention=kind=>['legacy','update','reload','refresh','missing'].includes(kind)
+function recorderActions({kind,maintenance,release}){
+ if(kind==='refresh'||kind==='missing')return '<button type="button" data-refresh-workspace>Refresh Workspace</button>'
+ const update=kind==='update'
+ const store=maintenance==='store'&&update
+ const download=(update||kind==='legacy')&&!store&&location.hostname==='studio.itsademo.app'&&release
+ if(!download&&!maintenance)return ''
+ return `<div class="recorderActions">
+  ${download?`<a class="button" href="/recorder.zip" download>Download ${esc(release)}</a>`:''}
+  ${maintenance?`<button type="button" data-recorder-action="${store?'update':'reload'}">${store?'Update and reload':'Reload recorder'}</button>`:''}
+  <output></output></div>`
+}
 function recorderHelp(state){
  const update=['legacy','update'].includes(state.kind)
  if(!update&&state.kind!=='reload')return ''
  const download=location.hostname==='studio.itsademo.app'
-  ?`<a href="/recorder.zip" download>Download recorder${state.release?' '+esc(state.release):''}</a> and extract the ZIP into the same extension folder.`
+  ?'Extract the ZIP into the same extension folder. Keep Developer mode on.'
   :'Use the latest extension folder in your local checkout.'
+ const store=update&&state.maintenance==='store'
+ let reload='Open <b>Manage extensions</b> in Chrome or Edge. With Developer mode on, find <b>ItsaDemo! Scenario Recorder</b> and choose <b>Reload</b>.'
+ if(store)reload='Choose <b>Update and reload</b>. Your browser checks its store for an update.'
+ else if(state.maintenance)reload='Choose <b>Reload recorder</b> here in Workspace.'
  return `<details class="recorderHelp"><summary>${update?'How to update':'How to reload'}</summary>
   <p>Finish recordings and uploads first. Save your changes in Workspace.</p>
-  <ol>${update?`<li>${state.kind==='legacy'?'If your version is older, install the update. ':''}${download}</li>`:''}
-   <li>Open <b>Manage extensions</b> in Chrome or Edge. With Developer mode on, find <b>ItsaDemo! Scenario Recorder</b> and choose <b>Reload</b>.</li>
+  <ol>${update&&!store?`<li>${state.kind==='legacy'?'If your version is older, install the update. ':''}${download}</li>`:''}
+   <li>${reload}</li>
    <li>Refresh this Workspace tab, then look under <b>Devices</b> to confirm the version.</li></ol></details>`
 }
 
-export function recordingDevices({api,space,project,find}){
+export function recordingDevices({api,space,project,find,canRefresh}){
  let available=false,installed=false,local={},devices=[],seq=0
  const pending=new Map()
  const post=data=>window.postMessage({source:'itsademo-studio',...data},location.origin)
@@ -36,6 +54,12 @@ export function recordingDevices({api,space,project,find}){
   const m=e.data
   if(e.source!==window||e.origin!==location.origin||m?.source!=='itsademo-recorder')return
   if(m.op==='available'){installed=!!m.video;available=!!m.devices}
+  if(m.op==='recorder-reloading'){
+   document.querySelector('#prompt[open] .recorderHint')?.closest('dialog').close()
+   hidden=null
+   setTimeout(()=>check(true),1200)
+   return
+  }
   if(m.op!=='browser-reply'||typeof m.ticket!=='string')return
   const request=pending.get(m.ticket)
   if(!request)return
@@ -46,7 +70,18 @@ export function recordingDevices({api,space,project,find}){
  })
  const notice=document.querySelector('#recorder-notice')
  let state={kind:'checking'},page,hidden
- const check=monitorRecorder(next=>{state=next;status()})
+ const reconnect=sessionStorage.getItem('recorderReconnect')===space
+ sessionStorage.removeItem('recorderReconnect')
+ const check=monitorRecorder(next=>{
+  state=reconnect&&next.kind==='absent'?{...next,kind:'missing'}:next
+  status()
+ })
+ function refreshWorkspace(){
+  if(!canRefresh())return notify('Finish your current work and save changes before refreshing Workspace.')
+  sessionStorage.setItem('recorderReconnect',space)
+  if(page==='Devices')sessionStorage.setItem('recorderReturn',space)
+  location.reload()
+ }
  function status(next=page){
   page=next
   const {kind,release}=state,details=page==='Devices'
@@ -58,6 +93,7 @@ export function recordingDevices({api,space,project,find}){
   const [title,note]=recorderMessage(state)
   const content=`<div class="recorderSummary">${ic(kind==='ready'?'check':'screen')}
     <div><strong>${esc(title)}</strong><small>${esc(note)}</small></div>
+    ${recorderActions(state)}
     ${kind==='checking'?'':'<button type="button" data-check>Check again</button>'}
     ${details?'':'<button type="button" class="plain" data-dismiss aria-label="Dismiss extension notice">×</button>'}</div>${recorderHelp(state)}`
   if(notice.lastMarkup!==content||!notice.firstChild){
@@ -68,6 +104,7 @@ export function recordingDevices({api,space,project,find}){
   notice.classList.toggle('attention',issue)
  }
  notice.onclick=async event=>{
+  if(event.target.closest('[data-refresh-workspace]'))return refreshWorkspace()
   if(event.target.closest('[data-dismiss]')){
    hidden=state.kind+':'+state.release
    status()
@@ -169,13 +206,15 @@ export function recordingDevices({api,space,project,find}){
    ...(!managed&&runnable?[['options','settings','Recording setup','Check cloud availability or pair a computer.','View options']]:[])
   ]
   const selection=ask('Record video',`<strong>${esc(item.name)} · v${item.version}</strong>
-   ${needsAttention(state.kind)?`<div class="recorderHint"><strong>${esc(recorderMessage(state)[0])}</strong><small>${esc(recorderMessage(state)[1])}</small>${recorderHelp(state)}</div>`:''}
+   ${needsAttention(state.kind)?`<div class="recorderHint"><strong>${esc(recorderMessage(state)[0])}</strong><small>${esc(recorderMessage(state)[1])}</small>${recorderActions(state)}${recorderHelp(state)}</div>`:''}
    ${!runnable?'<small>'+esc(w.requiresTab?'This scenario needs the browser extension for private sign-in.':w.issue||'Finish the scenario before running it in the cloud.')+'</small>':''}
    <div class="recordChoices" role="radiogroup" aria-label="Recording device">${choices.map(([id,icon,title,note],index)=>`
      <label><input type="radio" name="destination" value="${esc(id)}" ${index?'':'checked'}>${ic(icon)}
      <span><strong>${esc(title)}</strong><small>${esc(note)}</small></span></label>`).join('')}</div>
    ${installed?'':installation()}`,choices[0][4])
   const form=document.querySelector('#prompt form')
+  const reconnect=form.querySelector('[data-refresh-workspace]')
+  if(reconnect)reconnect.onclick=()=>{form.closest('dialog').close();refreshWorkspace()}
   form.onchange=()=>{form.querySelector('.primary').textContent=choices.find(c=>c[0]===form.elements.destination.value)[4]}
   const decision=await selection
   if(!decision)return

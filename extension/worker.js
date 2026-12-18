@@ -3,7 +3,7 @@
 importScripts('playback.js','movie.js')
 // Keep independent of getManifest(). Chrome can load a new manifest while
 // continuing to run the previous background script.
-const recorderBuild='0.5.4'
+const recorderBuild='0.5.5'
 const trusted=new Set(['https://studio.itsademo.app','http://127.0.0.1:4175'])
 importScripts('devices.js')
 let playing
@@ -358,15 +358,51 @@ function handle(fn){
     }
   }).catch(()=>error('The extension is unavailable.'))
 }
+// Only browser-managed installs can obtain executable updates from the
+// browser. Never accept an update URL or extension files from a page.
+async function maintenanceMode(){
+  try{
+    const self=await chrome.management.getSelf()
+    if(self.installType==='normal'&&chrome.runtime.requestUpdateCheck)return 'store'
+    if(self.installType==='development')return 'folder'
+  }catch{}
+  return 'reload'
+}
+async function maintain(action,link){
+  if(link||playing)return error('Finish recording or capturing steps and disconnect the linked tab first.')
+  // Review tabs own the video and may still be uploading after playback.
+  const tabs=await chrome.runtime.getContexts({contextTypes:['TAB']})
+  if(tabs.some(t=>t.documentUrl?.startsWith(chrome.runtime.getURL('review.html'))))
+    return error('Finish your upload or save the video, then close the recorder review tab first.')
+  if(action==='update'){
+    if(await maintenanceMode()!=='store')return error('Use the update instructions for this installation.')
+    const result=await chrome.runtime.requestUpdateCheck()
+    if(result.status==='throttled')return error('The browser is limiting update checks. Try again later.')
+    if(result.status!=='update_available')return error('The browser hasn’t offered this update yet. Try again later.')
+  }else if(action!=='reload')return error('Unknown recorder action.')
+  return {reloading:true}
+}
 chrome.runtime.onMessage.addListener((m,s,respond)=>{
   if(s.id!==chrome.runtime.id)return
-  if(m.channel==='recorder-status'){
+  if(m.channel==='recorder-status'||m.channel==='recorder-maintain'){
     const url=URL.parse(s.url)
     if(!s.tab||s.frameId!==0||!trusted.has(url?.origin)||url.pathname!=='/workspace')return
+    if(m.channel==='recorder-maintain'){
+      // Hold the control queue until reload so a new link can't race the check.
+      handle(async link=>{
+        const result=await maintain(m.action,link).catch(()=>error('Couldn’t check the recorder. Try again or use Manage extensions.'))
+        if(!result.reloading)return result
+        respond(result)
+        await new Promise(resolve=>setTimeout(resolve,200))
+        chrome.runtime.reload()
+      }).then(result=>{if(result)respond(result)})
+      return true
+    }
     const running={worker:recorderBuild,installed:chrome.runtime.getManifest().version}
     // An unpacked folder may already have been replaced on disk.
-    fetch(chrome.runtime.getURL('manifest.json'),{cache:'no-store',signal:AbortSignal.timeout(2000)})
-      .then(r=>r.json()).then(files=>respond({...running,files:files.version}),()=>respond(running))
+    const files=fetch(chrome.runtime.getURL('manifest.json'),{cache:'no-store',signal:AbortSignal.timeout(2000)})
+      .then(r=>r.json()).then(data=>data.version).catch(()=>undefined)
+    Promise.all([files,maintenanceMode()]).then(([files,maintenance])=>respond({...running,files,maintenance}))
     return true
   }
   if(m.channel==='browser-device')return
