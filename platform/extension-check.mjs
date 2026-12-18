@@ -107,7 +107,7 @@ try{
   await mobile.waitForSelector('.deviceStrip:has-text("Test laptop")')
   await mobile.locator('.resume [data-act^="run:"]').click()
   await mobile.waitForSelector('#prompt [name=destination]')
-  assert.match(await mobile.innerText('#prompt option:checked'),/Test laptop/)
+  assert.match(await mobile.innerText('#prompt label:has([name=destination]:checked)'),/Test laptop/)
   await mobile.click('#prompt .primary')
   await mobile.waitForSelector('.deviceRow:has-text("Cancel request")')
   await mobile.screenshot({path:'platform/.local/device-phone.png'})
@@ -230,6 +230,9 @@ try{
   await page.bringToFront()
   await page.waitForSelector('[data-ed=run]:enabled:has-text("Run scenario")')
   await edit(key)
+  await reviewPlan(key,n,accept,automatic)
+ }
+ async function reviewPlan(key,n,accept,automatic=false){
   await page.waitForSelector('#playbackApproval[open]')
   assert.equal(await page.locator('#playbackApproval li').count(),n)
   if(key==='run')await page.screenshot({path:'platform/.local/extension-approval.png'})
@@ -331,7 +334,7 @@ try{
  await site.goto('https://shop.example/next')
  await site.evaluate(()=>document.body.style.background='blue')
  await press('Continue after sign-in')
- await result('Video ready')
+ await result('video ready')
  assert.equal(await site.inputValue('#name'),'Demo text')
  assert.equal(await site.innerText('#favorite'),'Clicked')
  const review=reviewTab()
@@ -378,6 +381,9 @@ try{
  await review.waitForSelector('#progress:has-text("Submitted")',{timeout:12000}).catch(async e=>{
   console.log(await review.innerText('#progress'),errors);throw e
  })
+ await review.click('#return')
+ await page.waitForSelector('#take-status[data-job]')
+ await page.waitForFunction(()=>document.visibilityState==='visible')
  let render
  for(let i=0;i<180;i++){
   render=(await db.db.query('SELECT id,workspace,project_id,state,share_id,cloud_started,assembly FROM jobs')).rows[0]
@@ -389,6 +395,32 @@ try{
  assert.equal(render.share_id,null)
  assert.equal(render.assembly,null)
  assert.equal(render.cloud_started,null)
+ await page.waitForSelector('#take-status [data-act=takeEdit]',{timeout:16000}).catch(async error=>{
+  console.log('Handoff',await page.locator('#take-status').innerHTML(),errors,folder)
+  await page.screenshot({path:folder+'/handoff-error.png'})
+  throw error
+ })
+ assert.equal(await page.getAttribute('#take-status','data-job'),render.id)
+ await page.waitForSelector('[data-ed="mode:Videos"] em:has-text("1")',{timeout:3000})
+ await page.waitForSelector('[data-scene-video] svg.play')
+ assert.equal(await page.locator('#logArea div:has-text("Uploaded privately")').count(),1)
+ assert.equal(await page.getAttribute('#take-status a','href'),'/v1/media/'+render.workspace+'/'+render.project_id+'/'+render.id+'/download')
+ await page.screenshot({path:folder+'/extension-ready.png'})
+ await page.click('#take-status [data-act=takePlay]')
+ await page.waitForSelector('#review-video[src]')
+ assert.equal(await page.getAttribute('#review-video','src'),'/v1/media/'+render.workspace+'/'+render.project_id+'/'+render.id+'/movie')
+ await page.click('#project-review [aria-label="Close review"]')
+ await page.waitForURL(/\/edit$/)
+ await ready()
+ await page.click('#take-status [data-act=takeEdit]')
+ await page.waitForSelector('#cut-render:enabled',{timeout:30000})
+ await page.waitForSelector('#cut-save:has-text("Saved in workspace")')
+ await page.click('#assembly .close')
+ await page.waitForSelector('#take-status [data-act=takePlay]')
+ assert.ok(await page.isVisible('[data-ed="ext:disconnect"]'),await page.innerText('.tabAuthor'))
+ await page.click('#take-status [data-act=takeDismiss]')
+ await page.waitForSelector('#take-status',{state:'hidden'})
+ console.log('Return to original scenario and edit this take',folder)
  const link=origin+'/v1/media/'+render.workspace+'/'+render.project_id+'/'+render.id+'/download'
  const finished=await page.request.get(link)
  assert.equal(finished.status(),200)
@@ -589,10 +621,13 @@ try{
  await site.goto('https://shop.example/')
  await edit('video')
  await page.waitForSelector('#prompt [name=destination]')
- assert.equal(await page.inputValue('#prompt [name=destination]'),'local')
+ assert.equal(await page.inputValue('#prompt [name=destination]:checked'),'local')
  await submit()
  await page.waitForSelector('.tabAuthor:has-text("approve the recording")')
  await press('Link for playback or video')
+ await reviewPlan('video',4,false)
+ await result('cancelled')
+ assert.ok(!reviewTab())
  await play('video',4)
  await checkPrivate()
  assert.equal(await capturing(),false)
@@ -601,7 +636,14 @@ try{
  await result('Video ready')
  await reviewTab().close()
  await page.bringToFront()
- await edit('ext:disconnect')
+ if(pairing)await edit('ext:disconnect')
+ else{
+  assert.ok(await worker.evaluate(async()=>!!(await chrome.storage.session.get('link')).link))
+  await page.reload()
+  await page.waitForSelector('.editTop')
+  assert.equal(await worker.evaluate(async()=>!!(await chrome.storage.session.get('link')).link),false)
+  console.log('Reloading the Workspace document ended the browser link.')
+ }
  if(pairing){
   const mobile=phone.contexts()[0].pages()[0]
   await mobile.bringToFront()
@@ -623,6 +665,10 @@ try{
    await wait(500)
   }
   assert.equal(job?.state,'completed')
+  await mobile.waitForSelector('#take-status [data-act=takeEdit]')
+  assert.equal(await mobile.getAttribute('#take-status','data-job'),job.id)
+  assert.equal(await mobile.locator('.activityRow [data-act="cut:'+job.id+'"]').count(),0)
+  await mobile.screenshot({path:folder+'/portrait-ready.png'})
   assert.equal(job.share_id,null)
   const video=await mobile.request.get(origin+'/v1/media/'+job.workspace+'/'+job.project_id+'/'+job.id+'/download')
   assert.equal(video.status(),200)

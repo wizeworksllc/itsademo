@@ -240,7 +240,7 @@ async function checkCapacity(origin,phone,home,post,headers,draft,open) {
   assert.equal((await enqueue()).status(),429)
   await choose(fresh,projects.get(fresh))
   await action(fresh,'run:'+projects.get(fresh))
-  await fresh.selectOption('#prompt [name=destination]','cloud')
+  await fresh.check('#prompt [name=destination][value=cloud]')
   await submit(fresh)
   await fresh.waitForSelector('#notice:has-text("0 of 5 starts available")')
   assert.equal(await fresh.isVisible('#prompt [name=visibility]'),false)

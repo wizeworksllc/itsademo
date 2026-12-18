@@ -1,10 +1,10 @@
-import {esc,ic,verbs,ask} from './desk-ui.mjs'
+import {esc,ic,verbs,ask,notify} from './desk-ui.mjs'
 import {step} from './model.mjs'
 
 // Captures stay in this editor tab until the author reviews and inserts them.
 // The extension receives reviewed actions, never Workspace credentials or a
 // workspace recording token. Local video bytes stay in the extension.
-export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
+export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSubmitted,reviewRecording}){
   let available=false,playback=false,id,state='',address,reason='',pending=[]
   let video=false,filming=false,privateStep=false,requested=false
   let run,intent
@@ -31,6 +31,14 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
       return
     }
     if(!id||m.id!==id||state==='ended')return
+    if(m.op==='submitted'){
+      if(onSubmitted?.(m)){
+        reason='Local video ready. Uploaded privately for editing in Workspace.'
+        if(!m.focus)report(reason)
+        refresh()
+      }
+      return
+    }
     if(m.op==='step'){
       const s=m.step
       if(pending.length>=100||!['click','type','select','assert'].includes(s?.action)||
@@ -59,8 +67,17 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
       if(state==='running')report(reason,false)
       state='ended'
     }else if(m.op==='status'&&['waiting','recording','paused','picking','ready','review','running'].includes(m.state)){
+      // Only the first link after Record video should open the extension's
+      // approval dialog. Capturing actions and finishing playback also emit ready.
+      const review=state==='waiting'&&m.state==='ready'&&intent==='video'&&video
       if(m.state!=='ready')reason=''
       state=m.state
+      if(state!=='waiting')intent=null
+      if(review){
+        refresh()
+        try{reviewRecording()}catch(error){report(error.message,false);notify(error.message)}
+        return
+      }
     }else return
     refresh()
   },{signal})
@@ -75,7 +92,9 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
         <p role="status">${esc(reason||(running?'Starting playback…':'Run scenario tests all steps from the starting page. Run step and Run from here use the current page.'))}</p>
         ${run&&(running||run.completed)?`<label class="tabProgress">${run.completed} of ${run.labels.length} ${run.labels.length===1?'step':'steps'} completed
           <progress max="${run.labels.length}" value="${run.completed}"></progress></label>`:''}
-        <p>${running?'Stopping skips remaining steps. Completed actions stay in effect.':video?'Record video creates a silent video in this tab. Save edits to enable private upload.':'Update the extension for video recording and private sign-in.'}</p>
+        ${running?'<p>Stopping skips remaining steps. Completed actions stay in effect.</p>':
+          !video?'<p>Update the extension for video recording and private sign-in.</p>':
+          !run?'<p>Save your steps before recording to enable private upload. You can add audio in the video editor.</p>':''}
         <div class="row">${running?control('ext:cancel',filming?'Stop and discard video':'Stop playback','','primary'):
           control('ext:focus','Go to tab','northeast')+control('ext:disconnect','Disconnect')}</div>
       </section>`
@@ -85,7 +104,7 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report}){
     const tip=done?(reason==='Capture stopped.'?(pending.length?'':'No steps captured.'):reason):waiting?
       'Open the site or switch to its tab. Click the ItsaDemo! extension there. '+(intent==='capture'?'Choose Capture actions. Return here to review steps before adding them. No video is recorded.':
         intent==='run'&&video?'Choose Link for playback or video. Then select Run scenario here to review and approve the test.':
-        intent==='video'&&video?'Choose Link for playback or video. Then select Record video here to review and approve the recording.':video?'Choose Link for playback or video, or Capture actions to build new steps.':playback?'Choose Use this tab for playback. Update the extension to record video.':'Choose Record this tab. Update the extension for playback.'):
+        intent==='video'&&video?'Choose Link for playback or video. You’ll return here to review the steps and approve the recording.':video?'Choose Link for playback or video, or Capture actions to build new steps.':playback?'Choose Use this tab for playback. Update the extension to record video.':'Choose Record this tab. Update the extension for playback.'):
       paused?'Resume to keep capturing or finish to review.':state==='picking'?'Choose an element in the application to add a visibility check.':
       'Use the linked tab to interact with the site. Captured steps appear here. Pause before signing in.'
     const count=pending.length

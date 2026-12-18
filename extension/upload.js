@@ -87,8 +87,21 @@ function offerUpload(cloud,movie){
         await send('finish',{})
       }
       form.hidden=true
-      document.querySelector('main > p').textContent='Your watermarked video is still available to download here.'
-      progress('Submitted. Check the production queue in Workspace, then open Recordings to watch the private result.')
+      $('discard').textContent='Close local copy'
+      document.querySelector('#cloud h2').textContent='Sent to Workspace'
+      const note=document.querySelector('main > p')
+      note.textContent='Uploaded privately. Follow progress in Workspace and edit this take when it’s ready. Your local download stays here.'
+      progress('Submitted for private rendering.')
+      $('return').hidden=false
+      $('return').onclick=async event=>{
+        if(!event.isTrusted)return
+        try{
+          if(!(await send('return',{})).ok)throw lost()
+          document.querySelector('video').pause()
+        }catch{
+          note.textContent='The original tab is no longer linked. Open the scenario in Workspace and choose Videos to find this recording.'
+        }
+      }
     }catch(e){
       progress(e.message+' You can still download your local video.')
     }finally{

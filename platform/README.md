@@ -6,11 +6,11 @@ Workspace runs in a browser. The managed service is designed for recording from 
 
 ## Try the local preview
 
-Sign-in opens [Workspace](../docs/DESIGN.md) directly. Start from Home, Applications, Scenarios, Recordings or Devices in the sidebar. **Settings** contains your account, storage and workspace controls. The same navigation stays available while you review, mask or edit a video, manage brands or export scenario files. On a phone, use the menu in the top bar. Existing Studio and tools bookmarks redirect into Workspace.
+Sign-in opens [Workspace](../docs/DESIGN.md) directly. Start from Home, Applications, Scenarios, Recordings, Production queue or Devices in the sidebar. **Settings** contains your account, storage and workspace controls. The same navigation stays available while you review, mask or edit a video, manage brands or export scenario files. On a phone, use the menu in the top bar. Existing Studio and tools bookmarks redirect into Workspace.
 
 ### Review and download
 
-Choose **Play** in Workspace to watch, jump between recorded moments, download an MP4 or report, and manage link access. The player keeps the originating list or scenario open behind it. **Edit video** opens the selected recording in Workspace tools in another tab. Existing Studio review links still work.
+Choose **Play** in Workspace to watch, jump between recorded moments, download an MP4 or report, and manage link access. The player keeps the originating list or scenario open behind it. **Edit video** opens the selected recording in the same tab. The sidebar remains available. Existing Studio review links still work.
 
 Migration 021 adds an optional permission for a paired CLI to list browser and saved scenario names and request a recording. Older pairings keep their previous permissions. See [requesting a recording](../docs/BROWSER-EXTENSION.md#send-a-request-from-the-cli). On Windows, if Credential Manager returns error 8 when saving a device token, the CLI uses Windows data protection scoped to the current user under `%LOCALAPPDATA%\ItsaDemo\devices`. Unpairing removes that file. The fallback only applies to device tokens.
 
@@ -99,7 +99,9 @@ In **Editor**, select a step to edit it in the center. **Script** edits the same
 
 - **Use browser extension** links a tab in your browser. Watch the site in that tab. Workspace shows captured actions and step progress. **Go to tab** brings you back to the website.
 - **Open live browser** puts the interactive cloud browser in the center. The test buttons in the Cloud browser section also request a cloud session. **Close browser** returns to editing.
-- **Choose computer** sends a recording request to a paired CLI after you confirm. Follow progress in the production queue. Neither the extension nor the CLI streams a live view to the editor.
+- **Choose computer** sends a recording request to a paired CLI after you confirm. Choose private workspace storage for editing here. If you save only on the computer, use **Upload video** when you’re ready.
+
+When you record from a scenario, you can keep working there. The area above the scenario follows the take you started. With the extension, choose **Continue in Workspace** after uploading. Once processing finishes, choose **Play**, download the **MP4**, or open **Edit video** as a workspace owner. Closing the status leaves the recording in **Videos**. **Production queue** shows all runs, including batches. If you request another browser from your phone, approve on that browser and use **Scenario videos** on the phone to see completed uploads.
 
 Each save checks the version you opened. If someone else saved first, choose **Keep a copy** or **Reload saved version**. If the connection drops, keep the tab open and reconnect, then choose **Save**. You can also **Download draft**. A branded backup needs access to its artwork. Unsaved edits live in this tab and can be lost on close or sign-out. Keep passwords and private links out of all fields.
 
@@ -107,17 +109,17 @@ To bring in an existing project, choose **Save project file** in local Workspace
 
 ### Use workspace brands
 
-1. In the scenario editor choose **Brand and export → Manage brands**. Start from the template, select **New brand** or import a Workspace brand JSON. Choose a PNG logo and optional mark, up to 3 MiB and 16 megapixels each. Preview the opening, frame and closing layouts.
-2. **Save brand** adds or updates the workspace library entry. **Apply to project** also attaches this version to the draft and sets the embedded frame, zoom, highlight and caption switches. Voice stays as set. Wait for **Saved in workspace** before leaving Workspace.
-3. A project keeps its chosen version until you apply another or select **Remove from scenario**. Removing a library entry leaves saved snapshots available to existing projects and exports. To use an updated kit on existing cards and transitions, apply it to the project and choose **Use current project brand** in Assemble. Footage already rendered keeps its original branding.
-4. **Download CLI bundle** downloads a ZIP for a branded project. Extract it with the brand folder beside `demo.json`. **Save project file** includes the artwork for Workspace import. Both files can contain private project details and logos.
+1. Open **Settings → Manage brands** to work on your library or **Style → Choose brand** in a scenario to apply a brand. Start from the template, select **New brand** or import a Workspace brand JSON. Choose a PNG logo and optional mark, up to 3 MiB and 16 megapixels each. Preview the opening, frame and closing layouts.
+2. **Save brand** adds or updates the workspace library entry. **Apply to scenario** also attaches this version to the draft and sets the embedded frame, zoom, highlight and caption switches. Voice stays as set. You can change any effect in **Style**. Wait for the save indicator before leaving Workspace.
+3. A project keeps its chosen version until you apply another or select **Use default brand**. Removing a library entry leaves saved snapshots available to existing projects and exports. To use an updated kit on existing cards and transitions, apply it to the project and choose **Use current project brand** in the video editor. Footage already rendered keeps its original branding.
+4. In **Script**, choose **Save project file** for an editable copy or **Download CLI script** for an unbranded CLI script. Scenarios with private sign-in support the editable copy only. **Download CLI bundle** downloads a ZIP for a branded project. Extract it with the brand folder beside `demo.json`. **Save project file** includes the artwork for Workspace import. Both files can contain private project details and logos.
 
 The library belongs to one workspace. Each change checks a version to prevent competing edits from overwriting each other. If another browser saved first, export your unsaved brand, reopen Brands and import your copy. PostgreSQL holds the library, snapshot hashes and metadata. The verified kit JSON including PNGs lives in the private media store. Workspace keeps artwork in memory while editing. An imported project keeps its own snapshot until you explicitly save the brand to the library.
 
 ### Review and edit scenario videos
 
 1. Open a scenario and choose **Videos**. Select a take to play it, jump to a scene, download the MP4 or manage sharing. **Load older videos** shows more takes. The **Runs** tab includes failed and pending attempts. A matching scene in the editor also offers a shortcut into the latest timed recording.
-2. Owners can choose **Edit video** on an original recording. Each take has its own autosaved timeline. Select **Add clip** to include other recordings of this scenario. **Recordings → Assemble** still opens the shared scenario assembly. **Open current edit** on a new export opens the latest saved timeline that produced it. That timeline can have changed since export.
+2. Owners can choose **Edit video** on an original recording. Each take has its own autosaved timeline. Select **Add clip** to include other recordings of this scenario. **Recordings → Combine videos** opens the shared scenario timeline. Use the video type filter to separate original recordings from edited videos. **Open current edit** on a new export opens the latest saved timeline that produced it. That timeline can have changed since export.
 3. Drag clips or trim their ends, split, freeze, adjust speed, add title cards or change the camera. Use **Timeline** to add a caption, image, overlay, voiceover or music. The inspector edits the selected item. Drag an audio waveform to change its start, set the volume and fades, or loop music. Drag images on the preview to position them. Use the ends of captions and overlays to adjust their timing. Images and shapes belong to the source clip. **Follow edits** can link captions and audio starts to changes in the footage. Existing captions baked into a recording stay part of its pixels.
 4. **Play all** renders a combined preview. Enable **Burn captions into MP4** to include captions in the video. Wait for **Saved in workspace** before leaving. A save conflict offers a retry or a reload that discards unsaved edits after confirmation.
 5. **Export video** queues a new private video. It appears beside the original when ready. Play the result, inspect its chapters and download the MP4. Cancel a pending export in the production queue.
@@ -138,7 +140,7 @@ Rebuild the Docker render image with `npm run build:render --prefix platform`. R
 
 ### Render workers
 
-By default the preview starts two separate render workers and replaces a worker that exits. Each handles one export, preview or metadata inspection at a time. Workspace shows **Waiting for renderer** until a worker picks up an export. A queued export survives an API restart and uses the timeline and brand saved at submission. If a worker stops during an export, the lease expires after 15 seconds. The job becomes **Interrupted**. Reopen **Assemble** and choose **Create video** for a new attempt. The saved timeline and original recordings remain available.
+By default the preview starts two separate render workers and replaces a worker that exits. Each handles one export, preview or metadata inspection at a time. Workspace shows **Waiting for renderer** until a worker picks up an export. A queued export survives an API restart and uses the timeline and brand saved at submission. If a worker stops during an export, the lease expires after 15 seconds. The job becomes **Interrupted**. Reopen the saved edit and choose **Export video** for a new attempt. The saved timeline and original recordings remain available.
 
 The [assembly service](assembly-service.mjs) verifies the project and pins the plan. The [broker](render-broker.mjs) streams only the selected sources over authenticated HTTP. The [worker](render-worker.mjs) checks each file's hash, stages it in its own temporary directory and runs the shared renderer in a child process. Allow temporary disk space for the source files and output. Previews and metadata requests expire with the browser request. They wait up to 30 seconds for a worker. Exports publish through the same verified block upload path as recordings.
 

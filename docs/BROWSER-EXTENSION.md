@@ -1,6 +1,6 @@
 # Author a scenario in your browser
 
-ItsaDemo! Scenario Recorder 0.5.2 is an unpacked desktop extension for Chrome and Edge. Build steps, rehearse, or record a silent walkthrough in the application tab you choose. Keep the watermarked video on your device, review it before uploading, or approve automatic private upload.
+ItsaDemo! Scenario Recorder 0.5.3 is an unpacked desktop extension for Chrome and Edge. Build steps, rehearse, or record a silent walkthrough in the application tab you choose. Keep the watermarked video on your device, review it before uploading, or approve automatic private upload.
 
 ## Set up once
 
@@ -17,7 +17,7 @@ This development build recognizes the workspace at `http://127.0.0.1:4175/worksp
 1. In the workspace where you want to save videos, open **Devices → Pair this browser**. Give this profile a recognizable name, such as Office laptop. Pair each browser profile separately. The browser can receive requests while Workspace is closed.
 2. Open the same workspace on any device. Home shows available browsers. Choose **Record video** on a saved website scenario. The extension in the current browser is selected first when available. Choose another online browser to request a recording there.
 3. On that computer, click the numbered extension icon, open the request in Workspace and choose **Review request**. Sign in to the same workspace if prompted. The request expires in ten minutes. A changed scenario needs a new request.
-4. Choose **Open website** or switch to its existing tab. Click the extension on the application tab, choose **Link for playback or video**, then choose **Record video** in Workspace. Review the address and every action before confirming. Sending the request never authorizes clicks, form submissions or sign-in.
+4. Choose **Open website** or switch to its existing tab. Click the extension on the application tab and choose **Link for playback or video**. Workspace opens the recording review automatically. Review the address and every action before selecting **Confirm and record**. Sending the request never authorizes clicks, form submissions or sign-in.
 
 **Automatically upload privately** is off to start. Select it before confirming to upload a successful recording with the saved presentation settings. This sends the full video, including details under the watermark, without waiting for a second review. Leave it off for sensitive workflows. A paired browser remembers the choice for this workspace. Uncheck it on the next recording or choose **Devices → Turn off automatic upload**. Keep the linked Workspace and review tabs open until submission completes.
 
@@ -97,13 +97,15 @@ Local MP4 and WebM downloads include the full ItsaDemo! logo with itsademo.app b
 2. Choose **Record video** and complete any private sign-in steps. Watch the video in the review tab. Expand **Check the area under the watermark** to inspect the corner that Workspace will receive. Check the workspace, scenario and saved version under **Render in Workspace**. Review the footage for anything private.
 3. Choose **Branded frame**, **Camera zoom**, **Highlights** and **Scene captions**. Camera moves follow Focus and Wide steps. Captions use each scene's narration text. The hosted renderer produces silent video. Use CLI recording for synthesized voice.
 4. Check the approval box and select **Upload and render**. Workspace receives the original MP4, step times and target positions. It reads scene names and captions from the saved version. Cookies, sign-in data and your browser session stay in your browser. Anything visible in the recording itself goes with the video.
-5. Check the production queue, then **Recordings**. The result is private by default and supports normal review, download, assembly and sharing. A recording-ready email can include a still. The original upload is temporary. Download your local copy if you want to keep it.
+5. After upload, select **Continue in Workspace** to return to the linked scenario. The status above your steps follows this take. When you see **Video ready**, choose **Play**, download the **MP4**, or choose **Edit video** to open its timeline. Your local download stays in the recording tab. Save a copy before closing it if you want to keep it.
+
+The same shortcut appears after an approved automatic upload. You decide when to switch tabs. If you’ve already closed or disconnected Workspace, open the scenario’s **Videos** tab to find completed uploads. New uploads are private. The recording-ready email can include a still.
 
 Cloud rendering accepts H.264 MP4s up to 256 MiB, ten minutes and 1,000 recorded steps. WebM is local only. Keep enough workspace storage for the upload and output together. If a transfer is interrupted, retry in the same review tab with the same settings. A changed scenario version requires a fresh recording.
 
 ## Jump to a step
 
-In **Workspace → Recordings**, search by scenario name or filter by application and visibility. **Play** opens the video beside its timeline. Close the player to return to the same list. **Edit in Workspace** opens the advanced editing tools in a separate tab.
+In **Workspace → Recordings**, search by scenario name or filter by application and visibility. **Play** opens the video beside its timeline. Close the player to return to the same list. Workspace owners can choose **Edit video** to edit the recording in place.
 
 Workspace uses a separate temporary source and adds the watermark after framing and zooming. This keeps the mark fixed in the corner. If your browser cannot record both copies, download the local video. Watermarking does not change who can watch the recording. Existing videos keep their original appearance.
 
@@ -124,6 +126,6 @@ Earlier renders and ordinary MP4 imports still play with the video controls. Rec
 
 Use `node platform/extension-check.mjs --native-window` to check the actual desktop tab dimensions. The test compares the encoded video's proportions with the target tab. The default run uses a fixed viewport.
 
-With the local database running, use `npm run test:extension --prefix platform` from the repository root. The check uses the Playwright Chromium build in a disposable profile and temporary workspace. It changes the trusted local Workspace port in a temporary copy, triggers the actual extension toolbar, verifies capture, review, approval, playback and cancellation on simulated sites, and checks that no cloud job was submitted. It leaves personal browser profiles untouched.
+With the local database running, use `npm run test:extension --prefix platform` from the repository root. The check uses Chromium in a disposable profile and temporary workspace. It exercises the extension toolbar, approval, private sign-in pauses, recording, upload, playback, editing and cancellation on simulated sites. The local renderer processes an uploaded video without using a cloud browser. Use `npm run test:devices --prefix platform` to include pairing, automatic upload and a phone-sized browser. Both checks leave personal browser profiles untouched.
 
 The video checks require FFmpeg and ffprobe. They decode the MP4, check for frames before and after a simulated provider sign-in, reject frames from the private page and verify the private rendered download. Run `node platform/extension-check.mjs --live --azurite --docker-render` after building the render image and starting the local services to include the HTTPBin test form and Azure Blob emulator. This check allows only GET requests to HTTPBin and leaves the form unsubmitted.

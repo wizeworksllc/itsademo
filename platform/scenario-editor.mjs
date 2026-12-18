@@ -1,19 +1,18 @@
 import { $,esc,ic,btn,options,mark,notify,ask,flatten,nameOf,verbs } from './desk-ui.mjs'
 import { step,readEditable,readTabDraft,toScenario,tabActions,locators,effects } from './model.mjs'
 import { tabAuthoring } from './tab-authoring.mjs'
-import { download } from './download.mjs'
-import { loadKit,useWorkspaceBrands } from './brand-kit.mjs'
+import { brandPreview,exportScenario } from './desk-tools.mjs'
 
 // This surface only handles authoring. A worker receives the validated
 // scenario definition, never the inspector, preview DOM or overlays.
-export function scenarioEditor({data,restore,item,space,sites,preview,records,tools,setup,recordVideo,history,save,api,videos}){
+export function scenarioEditor({data,restore,item,space,sites,preview,records,refreshRuns,brands,initialMode='Editor',setup,recordVideo,history,save,api,videos,track}){
  const root=$('#main'),controller=new AbortController(),sa=controller.signal
  const on=(node,event,handler)=>node.addEventListener(event,handler,{signal:sa})
  const library=videos?.({root,signal:sa,api})
  let startScene
  const clone=structuredClone
  let d=clone(restore||data.draft),version=data.version,saved=JSON.stringify(data.draft)
- let selected=preview&&item.name==='LinkedIn app review'?4:0,mode='Editor',code=null
+ let selected=preview&&item.name==='LinkedIn app review'?4:0,mode=initialMode,code=null
  let left=true,right=true,logOpen=true,pick=false,logs=[],busy=false
  let browser,address,privateMode=false,zoomed=false
  let practice=preview,capturing=false,preferredBrowser
@@ -21,7 +20,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
  let delayedHint
  const past=[],future=[]
  const dirty=()=>code!==null||JSON.stringify(d)!==saved
- let timer,pending,warning='',conflict=false,checkpoint=true
+ let timer,fileTimer,pending,warning='',conflict=false,checkpoint=true
  function schedule(){
   clearTimeout(timer)
   if(preview||conflict||restore||code!==null||sa.aborted)return
@@ -102,6 +101,8 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
  }
  const control=(k,t='',glyph='',cls='',tip='')=>btn(k,t,glyph,cls,tip).replace('data-act','data-ed')
  const tabs=preview?null:tabAuthoring({signal:sa,control,getDraft:()=>d,report:log,
+  reviewRecording:()=>playInTab('all',true),
+  onSubmitted:m=>m.workspace===space&&m.project===item.id&&track(item.id,m.job,'extension',m.focus),
   refresh(){
    if(sa.aborted)return
    updateBar()
@@ -153,7 +154,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   ${library?`<button hidden data-ed="moment" data-scene-video="${lookup().i}" data-name="${esc(scene.name)}" data-count="${d.scenes.length}"></button>`:''}
   <div class="row">${control('scene','Add scene','plus')}${d.scenes.length>1?control('earlier','','up','','Move scene up')+control('later','','down','','Move scene down')+control('deleteScene','','delete','','Delete scene'):''}</div>
   <details><summary>Scenario settings</summary>${field('name','Scenario name',d.name,90)}${field('url','Starting URL',d.url,2048)}
-  ${effects.map(k=>`<label class="check"><input type="checkbox" data-field="${k}" ${d[k]?'checked':''}>${k[0].toUpperCase()+k.slice(1)}</label>`).join('')}
+  ${preview?effects.map(k=>`<label class="check"><input type="checkbox" data-field="${k}" ${d[k]?'checked':''}>${k[0].toUpperCase()+k.slice(1)}</label>`).join(''):control('mode:Style','Brand and recording effects','frame','plain')}
   </details></div>`
  }
  function stepControls(){
@@ -186,6 +187,32 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
    <section class="panel log ${logOpen?'':'folded'}"><div class="cap"><h3>${ic('terminal')} ${kind==='extension'?'Tab activity':'Execution log'}</h3>${control('clear','Clear')}${control('log','','down','plain',logOpen?'Collapse log':'Show log')}</div>
    ${stepControls()}<div id="logArea" role="log"></div></section></div>`
  }
+ function stylePanel(){
+  const labels={
+   embedded:['Browser frame','Show the website inside a browser window.'],
+   zoom:['Camera zoom','Move in closer to the selected area.'],
+   highlights:['Highlights','Draw attention to clicks and selected elements.'],
+   captions:['Captions','Show the scene narration as text.'],
+   voice:['Voiceover','Read scene narration aloud when the recorder supports it.']
+  }
+  return `<div class="stylePanel">
+   <section class="panel"><div class="cap"><h3>Scenario brand</h3></div>
+    <div class="brandSummary"><strong id="brand-name">${esc(d.brand?.name||'Default ItsaDemo!')}</strong>
+    <div class="brandPreview" aria-label="Brand preview"></div>
+    <p>Applying a brand sets the frame, zoom, captions and highlights. You can adjust each effect here. Existing videos stay unchanged.</p>
+    ${brands?`<div class="row">${control('brands','Choose brand','frame','accent')}${d.brand?control('detach','Use default brand'):''}</div>`:''}</div>
+   </section>
+   <section class="panel"><div class="cap"><h3>Recording effects</h3></div>
+    ${effects.map(k=>`<label class="effect"><span><strong>${labels[k][0]}</strong><small>${labels[k][1]}</small></span><input type="checkbox" data-field="${k}" ${d[k]?'checked':''}></label>`).join('')}
+   </section></div>`
+ }
+ function fileActions(project=d){
+  const privateStep=flatten(project).some(r=>r.item.action==='signIn')
+  return `<div class="scriptFiles"><div><strong>Download scenario</strong>
+   <small>Files include the website address and text in your steps. ${privateStep?'Private sign-in requires the browser extension.':d.brand?'The CLI bundle includes your brand artwork.':'Open a project file in Workspace or run a CLI script on your computer.'}</small></div>
+   <div class="row">${control('file:project','Save project file','download')}
+   ${privateStep?'':control('file:cli',d.brand?'Download CLI bundle':'Download CLI script','download')+(d.brand?'':control('file:clipboard','Copy script','copy'))}</div></div>`
+ }
  function paint(){
   clearReview()
   if(browser&&d.url!==address)void disconnect()
@@ -207,11 +234,12 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   <div class="selectors">
   ${sel('app','Application',names.includes(app)?names:[app,...names],app)}
   ${sel('env','Environment',site?sites.filter(x=>x.name===app).map(x=>[x.origin,x.environment+' · '+(URL.parse(x.origin)?.host||x.origin)]):[['','Unassigned']],site?.origin)}
-  <div class="tabs">${tab('Editor','list')}${tab('Script','code')}${tab('Runs','clock')}${library?`<button data-ed="mode:Videos" class="${mode==='Videos'?'on':''}">${ic('recordings')} Videos <em>${library.count}</em></button>`:''}</div></div>
+  <div class="tabs">${tab('Editor','list')}${preview?'':tab('Style','frame')}${tab('Script','code')}${tab('Runs','clock')}${library?`<button data-ed="mode:Videos" class="${mode==='Videos'?'on':''}">${ic('recordings')} Videos <em>${library.count}</em></button>`:''}</div></div>
   ${mode==='Script'?`<section class="panel script"><div class="cap"><h3>Scenario JSON</h3>${control('apply','Apply script','check','primary')}</div>
-  <textarea id="json" aria-label="Scenario JSON" spellcheck="false"></textarea><p role="alert" class="error"></p></section>`:
+  <textarea id="json" aria-label="Scenario JSON" spellcheck="false"></textarea><p role="alert" class="error"></p>${preview?'':fileActions()}</section>`:
+  mode==='Style'?stylePanel():
   mode==='Videos'?'<div class="scenarioVideos"></div>':
-  mode==='Runs'?`<section class="panel"><div class="cap"><h3>Execution history</h3>${control('versions','Versions','clock')}</div>${records()}</section>`:
+  mode==='Runs'?`<section class="panel runList"><div class="cap"><h3>Run history</h3>${control('versions','Versions','clock')}</div><div id="run-history">${records()}</div></section>`:
   `<div data-surface="${kind}" class="panes ${left?'':'noLeft'} ${right?'':'noRight'}">
   <section class="panel left"><div class="cap"><h3>Steps (${all.length})</h3>${control('add','Add step','plus','accent')}${control('left','','panel','plain','Collapse steps')}</div>
   <div class="outline">${outline()}</div></section>
@@ -219,8 +247,10 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   ${editing?`<section class="panel stepDetail">${inspector(true)}</section>`:activity(kind)}
   <div role="separator" tabindex="0" aria-label="Resize ${editing?'run options':'inspector'}" aria-orientation="vertical" data-resize="right"></div>
   <section class="panel right">${editing?`<div class="cap"><h3>${ic('play')} Build and test</h3>${control('right','','panel','plain','Collapse run options')}</div>${methods()}`:inspector()}</section></div>`}
-  <div class="bottomBar"><span></span><div class="row">${control('setup','Recording options','settings','plain')}${control('advanced','Brand and export','northeast','plain')}</div></div>`
+  <div class="bottomBar"><span></span><div class="row">${control('setup','Recording options','settings','plain')}</div></div>`
   library?.mount(root.querySelector('.scenarioVideos'),startScene)
+  if(mode==='Style')void brandPreview($('.brandPreview'),d.brand,api)
+  if(mode==='Runs')void refreshRuns()
   startScene=null
   if(mode==='Script'){
    const {brand,...fields}=d
@@ -555,10 +585,11 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
   const {brand,...fields}=d
   toScenario({...readEditable(fields),brand})
  }
- function snapshot(){
-  const {brand,...fields}=clone(d)
+ function snapshot(text=null){
+  const {brand,...current}=clone(d)
+  const fields=text===null?current:readEditable(JSON.parse(text))
   readEditable(fields)
-  if(URL.parse(d.url)?.username||URL.parse(d.url)?.password)throw Error('Remove credentials from the website address.')
+  if(URL.parse(fields.url)?.username||URL.parse(fields.url)?.password)throw Error('Remove credentials from the website address.')
   return brand?{...fields,brand}:fields
  }
  async function write(){
@@ -640,17 +671,28 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
    if(a==='video')return playInTab('all',true)
    if(['run','one','from'].includes(a))return playInTab(a==='run'?'all':a)
    if(a==='save'){await persist();return notify('Scenario saved · v'+version)}
-   if(['advanced','setup','pick','refresh'].includes(a))throw Error('Disconnect your tab to use the cloud browser and recording tools.')
+   if(['setup','pick','refresh'].includes(a))throw Error('Disconnect your tab to use the cloud browser and recording tools.')
   }
-  if(tabs?.active&&['run','video','advanced','setup','pick','refresh','capture','one','from','save'].includes(a))
+  if(tabs?.active&&tabs.state!=='ready'&&['brands','detach'].includes(a))
+   throw Error('Finish and review your tab capture before changing the brand.')
+  if(tabs?.active&&['run','video','setup','pick','refresh','capture','one','from','save'].includes(a))
    throw Error('Finish and review your tab capture first.')
   switch(a){
-   case 'backup':{
-    apply()
-    const {brand,...project}=snapshot()
-    useWorkspaceBrands(id=>api('brands/open',{id}))
-    const backup=brand?{format:'itsademo.project.v2',project,brand:await loadKit(brand)}:project
-    return download('draft.itsademo.json',JSON.stringify(backup,null,2))
+   case 'file':case 'backup':{
+    // Export the current text without committing it or replacing the visual draft.
+    await exportScenario(a==='backup'?a:t,snapshot(code),api)
+    if(t==='clipboard')notify('CLI script copied.')
+    return
+   }
+   case 'brands':case 'detach':{
+    if(!brands||privateMode||tabs?.dirty)throw Error('Finish your current session before changing the brand.')
+    const setBrand=async (ref,defaults)=>{
+     if(sa.aborted)return
+     change(()=>{if(ref)Object.assign(d,defaults,{brand:ref});else delete d.brand},false)
+     try{await persist()}catch(e){if(!sa.aborted)paint();throw e}
+    }
+    if(a==='detach')return setBrand()
+    return brands({draft:d,apply:setBrand,api})
    }
    case 'copy':{
     if(!conflict||tabs?.dirty)throw Error('Review your captured steps first.')
@@ -768,7 +810,6 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
     apply()
     if(!tabs||!flatten(d).some(r=>r.item.action==='signIn'))validate()
     await persist();await disconnect();paint();return recordVideo()
-   case 'advanced':await persist();return tools()
    case 'setup':await persist();return setup()
    case 'cli':await persist();return setup('cli')
    case 'apply':apply();mode='Editor';break
@@ -874,7 +915,22 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
    el.removeAttribute('aria-invalid')
    return
   }
-  if(el.id==='json'){code=el.value;updateBar();return}
+  if(el.id==='json'){
+   code=el.value
+   updateBar()
+   $('.script .error').textContent=''
+   const files=root.querySelector('.scriptFiles')
+   clearTimeout(fileTimer)
+   if(files)fileTimer=setTimeout(()=>{
+    if(!files.isConnected||sa.aborted)return
+    try{
+     const draft=readEditable(JSON.parse(code))
+     const gated=flatten(draft).some(r=>r.item.action==='signIn')
+     if(gated===!!files.querySelector('[data-ed="file:cli"]'))files.outerHTML=fileActions(draft)
+    }catch{/* Keep the text editable. Apply and export report validation errors. */}
+   },200)
+   return
+  }
   if(!k||el.tagName==='SELECT')return
   const obj=['line','scene'].includes(k)?lookup().scene:['name','url',...effects].includes(k)?d:lookup().item
   const v=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value
@@ -985,5 +1041,11 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,to
  })
  paint()
  on(window,'pagehide',()=>void disconnect())
- return {connect(){mode='Editor';paint();tabs.connect()},saving:()=>!!pending,dirty:()=>dirty()||!!tabs?.dirty||!!pending,dispose(){clearTimeout(timer);controller.abort();void disconnect();root.className='';root.inert=false}}
+ return {
+  connect(){mode='Editor';paint();tabs.connect()},
+  recordingReady:()=>library?.recordingReady(),
+  saving:()=>!!pending,
+  dirty:()=>dirty()||!!tabs?.dirty||!!pending,
+  dispose(){clearTimeout(timer);controller.abort();void disconnect();root.className='';root.inert=false}
+ }
 }

@@ -89,7 +89,7 @@ export function uploadScreen({space,items,item}){
      status.textContent='Preparing private video…'
      await post('finish',{})
     }
-    success=true
+    success={id:job,project}
     box.close()
    }catch(error){
     status.textContent=error.message

@@ -1,11 +1,9 @@
-import {esc,ic,notify} from './desk-ui.mjs'
+import {esc,ic,notify,videoKind as name,videoAccess as visibility,editLabel} from './desk-ui.mjs'
 import {checkReport} from './evidence.mjs'
 import {markers,downloadReport} from './review-markers.mjs'
 
 const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
 const when=t=>new Date(t).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})
-const visibility=j=>j.shared?'Public · Link only':'Private'
-const name=j=>j.assembled?'Edited video':'Recording'
 
 // Only refresh the list. Never replace a playing movie or paint over a draft.
 export function scenarioVideos({api,root,signal,media,edit,review}){
@@ -35,8 +33,8 @@ export function scenarioVideos({api,root,signal,media,edit,review}){
    if(!point||!point.name||point.name!==el.dataset.name||points.length!==Number(el.dataset.count))return
    el.dataset.source=id
    el.dataset.at=point.at
-   el.textContent='Play scene at '+clock(point.at)+' in latest recording'
-   el.prepend(ic('play'))
+   el.innerHTML=ic('play')
+   el.append('Play scene at '+clock(point.at)+' in latest recording')
    el.hidden=false
   }catch{/* Older recordings can lack a timing report. */}
  }
@@ -64,7 +62,7 @@ export function scenarioVideos({api,root,signal,media,edit,review}){
   }
   target.innerHTML=`<div class="cap"><div><h3>${name(j)}</h3><small>${when(j.time)} · ${visibility(j)}</small></div>
     <div class="row"><button data-review>Review &amp; share</button><a download class="button" href="${media(j,'download')}">${ic('download')} Download MP4</a>
-    ${edit&&(!j.assembled||j.editSource!=null)?'<button data-cut class="primary">'+ic('film')+(j.assembled?' Open current edit':' Edit video')+'</button>':''}</div></div>
+    ${edit&&editLabel(j)?'<button data-cut class="primary">'+ic('film')+' '+editLabel(j)+'</button>':''}</div></div>
     <video class="viewer" controls playsinline preload="metadata" src="${media(j,'movie')}"></video>
     <div class="jumps"></div>`
   const v=playing=target.querySelector('video')
@@ -94,6 +92,7 @@ export function scenarioVideos({api,root,signal,media,edit,review}){
    v.ontimeupdate()
   }catch(e){jumps.textContent=e.message}
  }
+ let refreshRequested=false
  async function refresh(older=false){
   if(loading||signal.aborted||document.hidden)return
   loading=true
@@ -123,13 +122,20 @@ export function scenarioVideos({api,root,signal,media,edit,review}){
   }catch(e){
    failed=true
    if(!signal.aborted&&host?.isConnected){if(!rows.length)show();notify(e.message)}
-  }finally{loading=false}
+  }finally{
+   loading=false
+   if(refreshRequested){refreshRequested=false;void refresh()}
+  }
  }
  const timer=setInterval(()=>{if(!document.querySelector('dialog[open]'))refresh()},8000)
  root.ownerDocument.querySelector('#assembly')?.addEventListener('close',()=>refresh(),{signal})
  signal.addEventListener('abort',()=>{clearInterval(timer);playing?.pause()})
  document.addEventListener('visibilitychange',()=>refresh(),{signal})
  return {
+  recordingReady(){
+   if(loading)refreshRequested=true
+   else void refresh()
+  },
   get count(){return total??'…'},
   mount(node,start){
    if(host!==node)playing?.pause()

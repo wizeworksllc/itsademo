@@ -149,7 +149,7 @@ try {
   await phone.screenshot({path:join(folder,'mobile.png'),fullPage:true})
   await phone.click('[data-ed=video]')
   await submit(phone)
-  await phone.waitForSelector('#bar h1:has-text("Production queue")')
+  await phone.waitForSelector('#take-status:has-text("Cloud browser")')
   const home=page=>async()=> (await post(page,'workspace',{},ws)).json()
   await state(home(phone),'recording')
   await phone.screenshot({path:join(folder,'recording.png'),fullPage:true})
@@ -276,7 +276,8 @@ try {
     await desktop.waitForSelector('#prompt [name=device]')
     assert.equal(await desktop.inputValue('#prompt [name=device]'),link.id)
     await submit(desktop)
-    await desktop.waitForSelector('#bar h1:has-text("Production queue")')
+    await desktop.waitForSelector('#take-status:has-text("Paired computer")')
+    await nav(desktop,'Queue')
   }
   await cliTake()
   await cancelJob(desktop,(await state(home(desktop),'recording')).id)

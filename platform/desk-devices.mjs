@@ -1,4 +1,4 @@
-import {esc,ic,btn,tag,ask,notify,options} from './desk-ui.mjs'
+import {esc,ic,btn,tag,ask,notify} from './desk-ui.mjs'
 
 export function recordingDevices({api,space,project,find}){
  let available=false,installed=false,local={},devices=[],seq=0
@@ -41,15 +41,18 @@ export function recordingDevices({api,space,project,find}){
   const names=devices.filter(d=>d.online).map(d=>esc(d.name)+(d===here()?' · this browser':''))
   const request=here()?.request
   return `<section class="panel deviceStrip row">${ic('screen')}<div><strong>${request?'Recording requested':names.length?'Available to record':'Recording devices'}</strong>
-   <small>${request?esc(find(request.project)?.name):names.join('  /  ')||(available?'Pair this browser to receive requests from your other devices.':'Record on a paired browser or bring a screen recording from this device.')}</small></div>
+   <small>${request?esc(find(request.project)?.name):names.join('  /  ')||(available?'Pair this browser to receive requests from your other devices.':'Connect a browser or upload a screen recording from this device.')}</small></div>
    ${request?btn('device:open','Review request','play','primary'):''}
    ${btn('nav:Devices','Devices','arrow')}</section>`
  }
+ function installation(){
+  return `<details class="deviceInstall"><summary>Set up Chrome or Edge on a computer</summary>
+   <p>${location.hostname==='studio.itsademo.app'?'<a href="/recorder.zip" download>Download the extension</a> and extract the ZIP.':'Use the extension folder in your local checkout.'} On the Extensions page, enable Developer mode, choose Load unpacked and select the folder with manifest.json. To update, replace the files in the same folder and choose Reload. Refresh Workspace to record in this browser. To receive requests from other devices, choose Devices → Pair this browser.</p></details>`
+ }
  function view(){
   return `<section class="panel"><div class="cap"><h3>Paired browsers</h3>${available&&!here()?btn('device:pair','Pair this browser','plus','primary'):''}</div>
-    <p class="deviceNote">${available?'Choose a device when you run a scenario. Requests expire after 10 minutes and require approval in the selected browser.':'Pair a browser to receive requests. You can send requests or upload screen recordings from this device.'}</p>
-    ${available?'':`<details class="deviceInstall"><summary>Set up Chrome or Edge on a computer</summary>
-      <p>${location.hostname==='studio.itsademo.app'?'<a href="/recorder.zip" download>Download the extension</a> and extract the ZIP.':'Use the extension folder in your local checkout.'} On the Extensions page, enable Developer mode, choose Load unpacked and select the folder with manifest.json. To update, replace the files in the same folder and choose Reload. Refresh this page, then select Pair this browser.</p></details>`}
+    <p class="deviceNote">${available?'Choose a browser when recording a video. Approve the request in that browser within 10 minutes.':'Install the extension on a computer to record in your signed-in browser. You can send requests from any device.'}</p>
+    ${available?'':installation()}
     ${devices.map(d=>{
      const r=d.request,self=d===here()
      const current=r&&find(r.project)?.version===r.version
@@ -60,7 +63,7 @@ export function recordingDevices({api,space,project,find}){
       ${r&&self&&current?btn('device:open','Review request','play','primary'):''}
       ${r?btn('device:cancel:'+d.id,self?'Decline':'Cancel request'):''}
       ${btn('device:revoke:'+d.id,'Unpair','','plain')}</div>`
-    }).join('')||'<div class="empty">No browsers paired yet.</div>'}
+    }).join('')|| (available?'<div class="empty">Pair this browser to make it available on your other devices.</div>':'')}
    </section>`
  }
  async function action(command,id){
@@ -86,13 +89,29 @@ export function recordingDevices({api,space,project,find}){
   await refresh()
  }
  async function choose(item){
-  await refresh()
+  const [w]=await Promise.all([api('workspace',{},item.id),refresh()])
+  if(w.selected.version!==item.version)throw Error('The scenario changed. Refresh before recording.')
   const online=devices.filter(d=>d.online&&!d.request&&d!==here())
-  const choices=[...(installed?[['local','This browser · extension']]:[]),...online.map(d=>[d.id,d.name+' · request approval']),
-   ['cloud','Cloud browser'],['file','Screen recording from this device'],['setup','Paired CLI computer']]
-  const decision=await ask('Record video',`<p>${esc(item.name)} · v${item.version}</p>
-    <label>Recording device<select name="destination">${options(choices,choices[0][0])}</select></label>
-    <small>Paired browsers ask for approval on that device. You can also upload a video made with your phone or tablet’s screen recorder.</small>`,'Continue')
+  const runnable=w.revision&&!w.requiresTab
+  const managed=runnable&&(!w.selected.custom||w.live||w.siteCopy)&&w.runners.some(r=>r.target==='managed'&&r.online)
+  const computer=runnable&&w.runners.some(r=>r.target==='device'&&r.online)
+  const choices=[
+   ...(installed?[['local','screen','This browser','Use your existing sign-in. Choose the tab in the extension.','Link browser']]:[]),
+   ...online.map(d=>[d.id,'screen',d.name,'Approve the recording in the extension on that device.','Send request']),
+   ...(managed?[['cloud','server','Cloud browser',w.live?'Start signed out or sign in privately before recording.':'Record a private copy of the site without signing in.','Choose settings']]:[]),
+   ...(computer?[['setup','screen','Paired computer','Choose a CLI computer and where to save the video.','Choose computer']]:[]),
+   ['file','upload','Upload a screen recording','Add a video from this device to edit privately in Workspace.','Choose file'],
+   ...(!managed&&runnable?[['options','settings','Recording setup','Check cloud availability or pair a computer.','View options']]:[])
+  ]
+  const selection=ask('Record video',`<strong>${esc(item.name)} · v${item.version}</strong>
+   ${!runnable?'<small>'+esc(w.requiresTab?'This scenario needs the browser extension for private sign-in.':w.issue||'Finish the scenario before running it in the cloud.')+'</small>':''}
+   <div class="recordChoices" role="radiogroup" aria-label="Recording device">${choices.map(([id,icon,title,note],index)=>`
+     <label><input type="radio" name="destination" value="${esc(id)}" ${index?'':'checked'}>${ic(icon)}
+     <span><strong>${esc(title)}</strong><small>${esc(note)}</small></span></label>`).join('')}</div>
+   ${installed?'':installation()}`,choices[0][4])
+  const form=document.querySelector('#prompt form')
+  form.onchange=()=>{form.querySelector('.primary').textContent=choices.find(c=>c[0]===form.elements.destination.value)[4]}
+  const decision=await selection
   if(!decision)return
   const target=online.find(d=>d.id===decision.destination)
   if(!target)return decision.destination

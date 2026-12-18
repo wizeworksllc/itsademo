@@ -34,6 +34,12 @@ if (window===top && location.pathname==='/workspace' &&
   chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     if(sender.id!==chrome.runtime.id||message.channel!=='tab-upload'||!current||message.id!==current)return
     const {action,job,data,workspace,project}=message
+    const submitted=id=>deliver({op:'submitted',id:message.id,workspace,project,job:id,focus:action==='return'})
+    if(action==='return'){
+      submitted(job)
+      respond({ok:true})
+      return
+    }
     if(!['begin','part','finish','cancel'].includes(action))return
     async function transfer(){
       try{
@@ -45,6 +51,7 @@ if (window===top && location.pathname==='/workspace' &&
         const response=await fetch('/v1/tab-video/'+action,{method:'POST',credentials:'same-origin',redirect:'error',
           headers,signal:AbortSignal.timeout(60000),body:binary?Uint8Array.from(atob(data.chunk),c=>c.charCodeAt(0)):JSON.stringify(data)})
         const result=await response.json()
+        if(response.ok&&(action==='finish'||action==='begin'&&result.queued))submitted(action==='begin'?result.id:job)
         return response.ok?result:{error:result.error||'Upload declined. Check Workspace.'}
       }catch{return {error:'Transfer interrupted. Check Workspace and retry.'}}
     }
@@ -153,6 +160,7 @@ if (window===top && location.pathname==='/workspace' &&
   })
   chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     if(sender.id!==chrome.runtime.id||message.id!==current||message.channel!=='studio')return
+    if(message.op==='linked'){respond(true);return}
     deliver(message)
     if(message.op==='ended'){approval?.close();current=null}
     respond(true)

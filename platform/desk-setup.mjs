@@ -16,13 +16,14 @@ const usage=w=>{
   (!u.available&&u.availableAt?' · Next start '+when(u.availableAt):'')
 }
 
-export function workspaceSetup({api,workspace,changes,refresh,go,find,present}){
+export function workspaceSetup({api,workspace,changes,refresh,go,find,present,track}){
  const settings=()=>{
   const w=workspace()
   const waiting=w.cloudUsage?.waiting
   const other=waiting&&waiting.workspace!==w.active.id&&w.spaces.find(s=>s.id===waiting.workspace)
   return panel('Workspace',
-   row('layers',w.active.name,'Switch workspaces from the sidebar.',btn('newSpace','New workspace','plus'))+
+   row('layers',w.active.name,'Switch workspaces in the navigation menu.',btn('newSpace','New workspace','plus'))+
+   (w.active.role==='owner'?row('frame','Brand library','Manage logos, colors and recording defaults. Choose a brand in a scenario’s Style tab.',btn('brands','Manage brands')):'')+
    row('screen','Recording devices','Pair a browser or connect a computer running the CLI.',btn('nav:Devices','Devices','arrow'))+
    row('server','Cloud browser',usage(w),btn('nav:Queue','View queue','arrow'))+
    (other?row('clock','Waiting in '+other.name,'A queued recording has reserved a cloud start.',
@@ -36,7 +37,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present}){
    computers(w).map(c=>row('server',c.name,'CLI · '+c.id.slice(0,8)+(c.dispatch?' · Can request browser recordings':'')+
      (c.online?'':' · Start itsademo device run to record.'),tag(c.online?'Online':'Offline')+
       (w.active.role==='owner'?btn('revoke:'+c.id,'Revoke access','','plain'):''))).join('')||
-   '<p class="deviceNote">Use the CLI on a computer to record internal websites and apps on your network.</p>',
+   '<p class="deviceNote">Pair a computer running the CLI to record internal websites and apps on your network.</p>',
    w.active.role==='owner'?btn('pair','Pair computer','plus'):'')
  }
  async function pair(){
@@ -100,7 +101,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present}){
   }
   const p=w.plan
   const form=await ask('Record on a computer',`<p><strong>${esc(w.selected.name)}</strong> · ${esc(p?.site||'Forma sample')}</p>
-    <p>The browser runs on the selected computer. Follow progress in the production queue.</p>
+    <p>The browser runs on the selected computer. Follow progress here in Workspace.</p>
     <label>Computer<select name="device">${options(list.map(r=>[r.id,r.name+' · '+r.id.slice(0,8)]))}</select></label>
     ${p?`<label>Browser<select name="session"><option value="fresh">Fresh browser</option>${p.site.startsWith('https://')?'<option value="profile">Dedicated Chrome profile for this site</option>':''}</select></label>
     <label>Save video and report<select name="storage"><option value="local">On the paired computer only</option><option value="workspace" ${w.storageFull?'disabled':''}>Privately in this workspace</option></select></label>
@@ -109,8 +110,9 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present}){
   if(!form)return
   const body={target:'device',device:form.device,request:crypto.randomUUID(),revision:w.revision}
   if(p)Object.assign(body,{profile:form.session==='profile',storage:form.storage})
-  await api('jobs',body,id)
-  await go('Queue')
+  const job=await api('jobs',body,id)
+  track(id,job.id,'computer')
+  await go('Queue',id)
   if(p)notify('Approve the recording in the terminal within two minutes.')
  }
  const approval=p=>`<label class="check"><input type="checkbox" required> I approve the ${p.inputs} clicks or inputs on ${esc(p.site)}, including any account changes, submissions or publishing.</label>`
@@ -156,8 +158,8 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present}){
   const live=w.live,p=w.plan,copy=w.siteCopy
   const form=ask('Record in the cloud',`<p><strong>${esc(w.selected.name)}</strong> · ${esc(p?.site||'Forma sample')}${copy?' · Offline copy':''}</p>
    <small>${esc(usage(w))} This uses one cloud start.${queue?.running?' The cloud browser will start after the current recording finishes.':''}</small>
-   ${p?`<small>${p.steps} steps · Revision ${esc(w.revision.slice(0,12))}</small>`:''}
-   ${live?`<label>Start in a fresh browser<select name="start">${options([['fresh','Record signed out'],['private','Sign in before recording'],...(w.microsoft?[['microsoft','Microsoft work or school']]:[])],mode==='private'?'private':'fresh')}</select></label>
+   ${p?`<small>${p.steps} steps · Version ${w.selected.version}</small>`:''}
+   ${live?`<label>Sign-in<select name="start">${options([['fresh','Record signed out'],['private','Sign in before recording'],...(w.microsoft?[['microsoft','Microsoft work or school']]:[])],mode==='private'?'private':'fresh')}</select></label>
     ${live.origins.length>1?'<small>Also connects to '+esc(live.origins.slice(1).join(', '))+'</small>':''}
     ${w.manageResources?'<button type="button" id="manage-sites">Manage site connections</button>':''}`:''}
    <label>Who can watch?<select name="visibility"><option value="private">Private · Workspace only</option><option value="public">Public · Anyone with the link</option></select></label>
@@ -183,6 +185,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present}){
     ...(copy?{snapshot:copy.sha256}:{}),...(live?{live:provider?.id||live.id}:{}),...(session?{controller:session.publicKey}:{})}
   const post=(path,data)=>api(path,data,id)
   const job=await post('jobs',body)
+  track(id,job.id,'cloud')
   if(session){
    const approve=()=>!p.inputs||confirm('Run '+p.inputs+' clicks or inputs on '+p.site+'? These actions may change accounts, publish content or submit forms.')
    let sites
@@ -190,7 +193,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present}){
    catch{notify('Private browser disconnected. Check the queue before retrying.')}
    if(sites)return connect(id,w,sites)
   }
-  await go('Queue')
+  await go('Queue',id)
  }
  return {settings,runners,pair,revoke,create,logout,storage,recording,site}
 }
