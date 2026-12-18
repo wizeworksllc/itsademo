@@ -12,7 +12,7 @@ The four supplied references establish the visual direction. Use the brand mark 
 | Applications | Manage site addresses and environments | Choose an application to inspect its scenarios or start another |
 | Scenarios | Find, inspect, edit and run saved demonstrations | Compare versions and review past executions |
 | Scenario editor | Edit steps or capture actions in Editor, edit the same definition in Script and review history in Runs | Validate, inspect, test a step, review runs or choose Brand and export |
-| Recordings | Play or save a completed video | Open the existing review player for visibility, masks and assembly |
+| Recordings | Play or save a completed video | Use Videos on a scenario or Recordings across the workspace. Open the timeline directly with Edit video |
 
 ## Visual rules
 
@@ -32,7 +32,7 @@ External clicks, selections and text can change real accounts. Require an explic
 
 ## Current implementation
 
-Sign-in opens `/workspace` directly. The root page handles account access only. `/studio` redirects to Workspace and preserves old scenario, assembly and review bookmarks. Workspace loads the shared video and brand dialogs on `/workspace/tools`. The separate loopback website also uses `/workspace`, with its own local library. Existing project JSON, API contracts, browser storage keys and the hosted origin are unchanged.
+Sign-in opens `/workspace` directly. The root page handles account access only. `/studio` redirects to Workspace and preserves old scenario, assembly and review bookmarks. Workspace loads the timeline, player and mask editor directly. Brand management and scenario file downloads remain on `/workspace/tools`. The separate loopback website also uses `/workspace`, with its own local library. Existing project JSON, API contracts, browser storage keys and the hosted origin are unchanged.
 
 The first edit in a session or after an explicit save preserves the previous version. Subsequent autosaves update the draft without retaining every intermediate edit. History covers a 20-version window. A conflicting edit can be kept as a copy. Script text stays in the editor until applied and restored versions require an explicit save. The catalog covers the latest 500 non-trashed jobs.
 
@@ -65,4 +65,4 @@ After building the recorder, `npm run test:editor --prefix platform` checks priv
 
 The offline review is built by `node design/workspace/build.mjs` and checked by `node design/workspace/check.mjs`. Open [Workspace.html](../platform/.local/workspace/Workspace.html) locally. It uses fictional fixtures, sample stills and in-memory state, and makes no external requests. It is separate from the authenticated application.
 
-For the signed-in checks, start the platform's Compose services and run `node platform/desk-check.mjs` from the repository root. The check uses a disposable database for workspace creation, pairing, recording, storage and recovery. It simulates the public website and private cloud preview without entering credentials or sending live actions. If Windows reserves port 55432, set `ITSADEMO_LOCAL_PG_PORT` to the same free loopback port for Compose, migration, tests and local development. Apply all numbered migrations through 021 before using these controls against a persistent database.
+For the signed-in checks, start the platform's Compose services and run `node platform/desk-check.mjs` from the repository root. The check uses a disposable database for workspace creation, pairing, recording, storage and recovery. It simulates the public website and private cloud preview without entering credentials or sending live actions. If Windows reserves port 55432, set `ITSADEMO_LOCAL_PG_PORT` to the same free loopback port for Compose, migration, tests and local development. Apply all numbered migrations through 022 before using these controls against a persistent database.

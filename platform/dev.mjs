@@ -36,7 +36,7 @@ import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
   ['/workspace/tools','desk-tools.html'],['/desk-tools.mjs','desk-tools.mjs'],['/desk-tools.css','desk-tools.css'],
-  ['/workspace','desk.html'],...['desk.css','desk.mjs','desk-devices.mjs','desk-setup.mjs','desk-handoff.mjs','desk-screen.mjs','desk-review.mjs','review-markers.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
+  ['/workspace','desk.html'],...['desk.css','desk.mjs','desk-devices.mjs','desk-setup.mjs','desk-handoff.mjs','desk-screen.mjs','desk-review.mjs','scenario-videos.mjs','scenario-videos.css','review-markers.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
   ['/watch','watch.html'],['/watch.mjs','watch.mjs'],
   ['/watch-access.mjs','watch-access.mjs'],
   ['/site-connections','../web/public/site-connections.html'],
@@ -47,7 +47,7 @@ const assets=new Map([
   ['/','index.html'],['/app.mjs','app.mjs'],['/access.mjs','access.mjs'],['/style.css','style.css'],
   ['/logo.png','../images/logo-full.png'],['/favicon.png','../images/favicon-128.png'],
   ['/record.mjs','workspace-media.mjs'],['/workspace-cuts.mjs','workspace-cuts.mjs'],
-  ['/workspace-cuts.css','workspace-cuts.css'],['/mark.png','../images/logo-mark.png'],
+  ['/mark.png','../images/logo-mark.png'],
   ...['base.css','ui.mjs','site-connections.css','site-connections.mjs','forma.html','frame-1.png','frame-6.png','frame-11.png','showcase.mp4',
     'assembly.mjs','mix-plan.mjs','captions.mjs','caption-plan.mjs','cut-plan.mjs','annotation-plan.mjs',
     'camera-plan.mjs','mixer.mjs','annotations.mjs','camera.mjs','evidence.mjs','masks.mjs','mask-plan.mjs','brand-kit.mjs',
@@ -64,8 +64,8 @@ for (const name of ['inter-400','inter-500','inter-700','montserrat-700','montse
 const types={html:'text/html; charset=utf-8',mjs:'text/javascript',css:'text/css',png:'image/png',woff2:'font/woff2',mp4:'video/mp4'}
 const token=()=>randomBytes(32).toString('hex')
 
-async function read(req,binary,bodyLimit=4096) {
-  const limit=binary?blockSize:bodyLimit
+async function read(req,binary,bodyLimit=4096,binaryLimit=blockSize) {
+  const limit=binary?binaryLimit:bodyLimit
   requireThat(req.headers['content-type']===(binary?'application/octet-stream':'application/json'),415)
   const chunks=[]
   let length=0
@@ -144,7 +144,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     return await cache.run(client=>client.get(cache.name('scaler',fingerprint))).catch(()=>null)==='1'
   }
   const brands=brandService(db,media)
-  const assembly=assemblyService(db,jobs,brands)
+  const assembly=assemblyService(db,jobs,brands,media)
   const renderers=new Map(),renderChildren=new Set()
   let closing=false
   function renderer(id,key) {
@@ -189,7 +189,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     function reply(data,status=200,type='application/json') {
       res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
         'Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"+
-          (path==='/workspace/tools'?"; img-src 'self' data: blob:":'')+
+          (path==='/workspace'||path==='/workspace/tools'?"; img-src 'self' data: blob:":'')+
           (path==='/forma.html'?"; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'":'')})
       res.end(Buffer.isBuffer(data)?data:JSON.stringify(data))
     }
@@ -235,7 +235,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
           return res.end()
         }
         const file=assets.get(path)
-        if(path==='/workspace/tools'){
+        if(path==='/workspace/tools'||path==='/workspace'){
           // Reuse just the editing dialogs shared with standalone projects.
           const dialogs=await readFile(new URL('../web/public/production-dialogs.html',import.meta.url),'utf8')
           const shell=await readFile(new URL(file,import.meta.url),'utf8')
@@ -407,7 +407,8 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       const limit=path==='/v1/projects/create'?11_010_000:path==='/v1/brands/save'?9_010_000:
         writing || path.startsWith('/v1/assembly/')?2_010_000:path.endsWith('/control') || path==='/v1/projects/resources'?16384:4096
       const tabUpload=/^\/v1\/tab-video\/(begin|part|finish|cancel)$/.exec(path)
-      const body=await read(req,tabUpload?.[1]==='part',tabUpload?256*1024:limit)
+      const assetUpload=/^\/v1\/assembly\/import-(audio|image)$/.exec(path)
+      const body=assetUpload?{}:await read(req,tabUpload?.[1]==='part',tabUpload?256*1024:limit)
       const workspace=req.headers['x-workspace'],project=req.headers['x-project']
       if (path!=='/v1/workspace') requireThat(workspace && project,400,'Choose a workspace and project.')
       const scope=await library.resolve(account,workspace,project)
@@ -437,9 +438,12 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       }
       if (path.startsWith('/v1/assembly/')) {
         requireThat(active.role==='owner',403)
+        if(assetUpload)return reply(await assembly.assets.put(user,assetUpload[1],
+          await read(req,true,0,(assetUpload[1]==='audio'?32:4)*1024**2)))
+        if(path==='/v1/assembly/image')return reply(await assembly.assets.get(user,'image',body.digest),200,'image/png')
         const controller=new AbortController()
         res.once('close',()=>{if (!res.writableFinished) controller.abort()})
-        if (path==='/v1/assembly/library') return reply(await assembly.library(user))
+        if (path==='/v1/assembly/library') return reply(await assembly.library(user,body))
         if (path==='/v1/assembly/info') return reply(await assembly.info(user,body,controller.signal))
         if (path==='/v1/assembly/save') return reply(await assembly.save(user,body))
         if (path==='/v1/assembly/create') return reply(await assembly.create(user,body),202)

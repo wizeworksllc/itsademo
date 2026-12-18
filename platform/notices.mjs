@@ -45,7 +45,7 @@ export function notices(db,deliver,origin,{now=Date.now,picture=async()=>null,in
       return job.export?send('ready',shared):send('recording',{...shared,studio})
     }
     if (job.export) return send('failed',{...data,job:job.id,url:studio,
-      reason:job.media_full?'storage':job.state,retry:job.media_full?workspace+'/recordings':origin+'/workspace/tools'+path+'/assemble'})
+      reason:job.media_full?'storage':job.state,retry:job.media_full?workspace+'/recordings':workspace+'/assemble'+(job.edit_source?'/'+job.edit_source:'')})
     return send('recordingFailed',{...data,job:job.id,live:job.live,url:job.media_full?workspace+'/recordings':studio,
       reason:job.media_full?'storage':job.blocked?'blocked':job.state})
   }
@@ -54,7 +54,7 @@ export function notices(db,deliver,origin,{now=Date.now,picture=async()=>null,in
         SELECT id FROM jobs WHERE NOT notified AND state=ANY($1)
           AND (assembly IS NOT NULL OR (target='managed' AND (controller IS NULL OR state='completed')))
         ORDER BY ordinal LIMIT 25 FOR UPDATE SKIP LOCKED)
-      RETURNING id,workspace,project_id,author,state,seconds,media_full,updated::float8,
+      RETURNING id,workspace,project_id,author,state,seconds,media_full,edit_source,updated::float8,
         assembly IS NOT NULL AS export,controller IS NOT NULL AS private_start,share_id IS NOT NULL AS shared,
         (site_blocked OR live_blocked) AS blocked,live IS NOT NULL AS live`,[ended])
     for (const job of rows.sort((a,b)=>a.updated-b.updated)) {

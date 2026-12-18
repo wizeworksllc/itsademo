@@ -7,7 +7,7 @@ import { hashFile } from '../src/evidence.js'
 // One message per pipe. A 4-byte header size precedes UTF-8 JSON and the
 // exact file bytes in header order. Only the host chooses output paths.
 const maxHeader=256*1024,maxFile=1024**3
-const input=/^(?:[a-f0-9]{64}\.mp4|(?:assembly|mix|captions|style)\.json|(?:logo|mark)\.png)$/
+const input=/^(?:[a-f0-9]{64}\.(?:mp4|pcm|png)|(?:assembly|mix|captions|style)\.json|(?:logo|mark)\.png)$/
 function check(ok) {
   if (!ok) throw Error('Invalid render stream.')
 }
@@ -49,7 +49,7 @@ async function reader(stream) {
 }
 
 function validate({kind,files}) {
-  check(['probe','preview','export','mask','browser'].includes(kind) && Array.isArray(files) && files.length<=30)
+  check(['probe','preview','export','mask','browser'].includes(kind) && Array.isArray(files) && files.length<=46)
   const names=new Set()
   let total=0
   for (const [name,size] of files) {

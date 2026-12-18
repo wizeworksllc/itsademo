@@ -1,4 +1,5 @@
-export const annotationTypes=['text','arrow','callout','highlight']
+export const annotationTypes=['text','arrow','callout','highlight','image']
+export const overlayImages=new Map()
 export const maxAnnotations=8
 export const hasText=type=>type==='text' || type==='callout'
 export const activeAt=(mark,frame)=>mark.first<=frame && mark.last>=frame
@@ -25,7 +26,8 @@ export function checkedAnnotations(clip) {
       throw Error('Check annotation position, style and timing.')
     if (hasText(type) && (typeof text!=='string' || text.length>100 || !text.trim() || /[\x00-\x1f\x7f]/.test(text)))
       throw Error('Give each text label and callout up to 100 characters.')
-    return {type,first,last,x,y,u,v,size,color,...(hasText(type)?{text}:{})}
+    if(type==='image'&&(typeof m.asset!=='string'||!/^[a-f0-9]{64}$/.test(m.asset)))throw Error('Choose a valid image.')
+    return {type,first,last,x,y,u,v,size,color,...(hasText(type)?{text}:type==='image'?{asset:m.asset}:{})}
   })}
 }
 
@@ -67,7 +69,14 @@ export function paintMark(ctx,m,w,h,server=false) {
     ctx.beginPath()
     ctx.roundRect(left,top,width,height,Math.min(radius,width/2,height/2))
   }
-  if (type==='highlight') {
+  if (type==='image'){
+    const image=overlayImages.get(m.asset)
+    if(!image)throw Error('Missing overlay image.')
+    const ratio=Math.min(w/image.width,h/image.height)*.32*m.size/100
+    const width=image.width*ratio,height=image.height*ratio
+    bounds={x:clamp(x-width/2,0,w-width),y:clamp(y-height/2,0,h-height),w:width,h:height}
+    ctx.drawImage(image,bounds.x,bounds.y,width,height)
+  } else if (type==='highlight') {
     box(x,y,u-x,v-y,12*scale)
     ctx.fillStyle=color+'24'
     ctx.fill()

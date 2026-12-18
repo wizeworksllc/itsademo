@@ -4,7 +4,7 @@ import { offsetAt,dragFrames } from './cut-plan.mjs'
 
 const $=id=>document.getElementById('ann-'+id)
 const stage=$('stage'),video=document.getElementById('cut-video')
-const symbols={arrow:'northeast',text:'type',callout:'callout',highlight:'outline'}
+const symbols={arrow:'northeast',text:'type',callout:'callout',highlight:'outline',image:'frame'}
 const tools=[...$('tools').querySelectorAll('[data-mark]')]
 const defaults={
   text:{x:.5,y:.82,u:.5,v:.82,text:'Add a label'},
@@ -18,7 +18,7 @@ const inBox=(x,y,b)=>x>=b.x && x<=b.x+b.w && y>=b.y && y<=b.y+b.h
 // Drag a whole shape, the tail or tip of an arrow, a callout pin, or a corner.
 function shifted(m,part,dx,dy) {
   let {x,y,u,v}=m
-  if (part==='body' && hasText(m.type)) {
+  if (part==='body' && (hasText(m.type)||m.type==='image')) {
     x=limit(x+dx)
     y=limit(y+dy)
   } else if (part==='body') {
@@ -116,6 +116,7 @@ export function setupAnnotations({commit,seek,focus,returnToSource,brand}) {
     if (!canEdit()) return
     const disabled=!inRange() || marks().length>=maxAnnotations
     for (const button of tools) button.disabled=disabled
+    if($('image'))$('image').disabled=disabled
     $('in').disabled=$('out').disabled=!inRange()
     $('jump').disabled=current()?.first===frame
     const help=!inRange()?'Seek inside the selected trim to add an annotation.':
@@ -152,6 +153,7 @@ export function setupAnnotations({commit,seek,focus,returnToSource,brand}) {
     }
     if (mark) {
       $('label').hidden=!hasText(mark.type)
+      $('color').closest('label').hidden=mark.type==='image'
       if ($('text').value!==(mark.text || '')) $('text').value=mark.text || ''
       $('color').value=mark.color
       $('size').value=mark.size
@@ -263,6 +265,13 @@ export function setupAnnotations({commit,seek,focus,returnToSource,brand}) {
     refresh()
   }
   return {panel,draw,clock,busy:()=>!!drag,
+    image(asset){
+      if(!inRange()||marks().length>=maxAnnotations)throw Error('Select a frame inside the clip with space for another overlay.')
+      const list=clip.annotations??=[]
+      selected=list.length
+      list.push({type:'image',asset,x:.5,y:.5,u:.5,v:.5,size:100,color:'#5963bc',first:frame,last:local(frame+89)})
+      commit()
+    },
     async choose(i,j,value) {
       await focus(i,j,value)
       if (!canEdit() || !marks()[j]) return
@@ -281,6 +290,7 @@ export function drawAnnotationLanes(clips,layout,choose) {
     if (!container.children[j]) container.append(document.createElement('div'))
     const bar=document.createElement('button')
     bar.className='ann-bar'
+    bar.dataset.kind=mark.type
     bar.style.setProperty('--mark',mark.color)
     bar.innerHTML='<i data-edge="first"></i><span></span><i data-edge="last"></i>'
     bar.querySelector('span').textContent=labelOf(mark)

@@ -3,33 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Scenario tools · ItsaDemo!</title>
+<title>Brand and export · ItsaDemo!</title>
 <link rel="icon" href="/favicon.png">
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/brands.css">
-<link rel="stylesheet" href="/masks.css">
-<link rel="stylesheet" href="/assembly.css">
-<link rel="stylesheet" href="/saved-cuts.css">
-<link rel="stylesheet" href="/replacement.css">
-<link rel="stylesheet" href="/sequence.css">
-<link rel="stylesheet" href="/mixer.css">
-<link rel="stylesheet" href="/annotations.css">
-<link rel="stylesheet" href="/camera.css">
-<link rel="stylesheet" href="/captions.css">
 <link rel="stylesheet" href="/desk-tools.css">
 <script type="module" src="/desk-tools.mjs"></script>
 </head>
 <body class="workspace-editor">
 <header class="tools-nav"><a href="/workspace"><img src="/logo.png" alt="ItsaDemo!"></a>
-<a href="/workspace" id="workspace-name">Workspace</a><span>›</span>Scenario tools</header>
+<a href="/workspace" id="workspace-name">Workspace</a><span>›</span>Brand and export</header>
 <main class="tools-main">
   <p role="status" id="status">Opening scenario…</p>
   <div hidden id="tools">
     <div><h1></h1><a class="btn secondary" id="record"><i data-icon="back"></i> Back to scenario</a></div>
-    <section><h2>Video</h2><p>Combine clips, trim scenes and add captions. The original recordings stay available.</p>
-      <div><button id="assemble" class="btn primary" hidden><i data-icon="film"></i>Assemble video</button>
-      <button class="review-link btn secondary" hidden><i data-icon="play"></i>Review and mask</button></div>
-    </section>
     <section><h2>Brand</h2><p id="brand-name"></p>
       <div><button id="brand-library" class="btn secondary"><i data-icon="frame"></i>Manage brands</button>
       <button id="detach" class="btn secondary">Remove from scenario</button></div>

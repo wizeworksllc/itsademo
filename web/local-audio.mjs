@@ -40,6 +40,11 @@ export async function importAudio() {
 }
 
 async function verifiedFile(track) {
+  if(track.id===track.sha256){
+    const path=track.id+'.pcm'
+    if((await stat(path)).size!==track.samples*bytesPerSample||await hashFile(path)!==track.sha256)throw Error('audio')
+    return path
+  }
   const dir=new URL('./.local/takes/'+track.id+'/',import.meta.url)
   const path=fileURLToPath(new URL(pcm,dir))
   const report=JSON.parse(await readFile(new URL('report.json',dir),'utf8'))

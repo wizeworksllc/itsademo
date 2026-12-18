@@ -2,7 +2,6 @@ import {setupBrands} from './brands.mjs'
 import {bundle,loadKit,useWorkspaceBrands} from './brand-kit.mjs'
 import {readEditable,toScenario} from './model.mjs'
 import {download} from './download.mjs'
-import {workspaceCuts} from './workspace-cuts.mjs'
 
 const $=id=>document.getElementById(id)
 const status=message=>{$('status').textContent=message}
@@ -18,7 +17,8 @@ window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 
 async function mount(){
  if(!link)throw Error('Open a scenario from Workspace to choose its videos and brand.')
- const [,space,project,route,jobId]=link
+ const [,space,project,route]=link
+ if(route==='review'||route==='assemble')return location.replace('/workspace'+location.hash)
  const base='/workspace#'+space+'/'+project
  async function post(path,body={}){
   const res=await fetch('/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json',
@@ -98,14 +98,5 @@ async function mount(){
  showBrand()
  status('')
  $('tools').hidden=false
- await workspaceCuts({space,project,projectDraft:()=>structuredClone(data.draft),
-  route:route==='tools'?null:route,jobId,closed:()=>closed,leave,
-  flush:async()=>{
-   if(saving||data.version!==(await post('projects/version')).version){
-    status('The scenario changed. Reload this page before continuing.')
-    return false
-   }
-   return true
-  },afterExport:()=>location.assign(base+'/queue')})
 }
 mount().catch(e=>status(e.message))

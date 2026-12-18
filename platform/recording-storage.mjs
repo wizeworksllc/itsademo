@@ -11,7 +11,7 @@ async function protectSources(client,workspace,project,id) {
   const saved=await row(client,`SELECT 1 FROM project_cuts c,
     json_array_elements(c.plan->'clips') clip WHERE c.workspace=$1 AND c.project=$2
     AND clip->>'take'=$3 LIMIT 1`,workspace,project,take)
-  requireThat(!saved,409,'This recording is in the saved assembly. Remove it in Assemble and save the changes first.')
+  requireThat(!saved,409,'This recording is in a saved assembly or video edit. Remove it from the timeline and save the changes first.')
   const used=await row(client,`SELECT j.state FROM jobs j,
     json_array_elements(j.assembly->'clips') clip WHERE j.workspace=$1 AND j.project_id=$2
     AND j.assembly IS NOT NULL AND (j.state IN ('completed','trashed','queued') OR j.lease IS NOT NULL)

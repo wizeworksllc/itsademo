@@ -56,6 +56,33 @@ export function setupSequence({pauseSource,select,move,trim,inspect,lock,known,h
   let clips=[],active,meta,src,kit,art,ready=false,zoom=1,layout=[],position=0,drag
   let job,url,signature,animation,follow,decoding,thumbnails=new WeakMap()
   const total=()=>totalFrames(clips)
+  const labels=document.getElementById('track-labels')
+  function labelTracks(){
+    if(!labels)return
+    const origin=labels.getBoundingClientRect().top
+    const entries=[]
+    function add(row,text,key,tab){
+      if(!row?.offsetHeight)return
+      const button=document.createElement('button')
+      button.innerHTML=icon(key)
+      button.append(text)
+      button.title=text
+      button.style.top=row.getBoundingClientRect().top-origin+'px'
+      button.style.height=row.offsetHeight+'px'
+      button.onclick=()=>document.getElementById(tab).click()
+      entries.push(button)
+    }
+    add(rail,'Video','film','mix-chapters')
+    add(document.getElementById('cam-lane'),'Camera','zoom','cam-tab')
+    for(const lane of document.querySelectorAll('#ann-lanes>div')){
+      const image=lane.querySelector('[data-kind=image]')&&!lane.querySelector(':not([data-kind=image]).ann-bar')
+      add(lane,image?'Image':'Overlay',image?'frame':'annotate','ann-tab')
+    }
+    add(document.getElementById('cap-lane'),'Captions','captions','cap-tab')
+    add($('audio').querySelector('.voice'),'Voiceover','voice','mix-tab')
+    add($('audio').querySelector('.music'),'Music','music','mix-tab')
+    labels.replaceChildren(...entries)
+  }
   const indexAt=n=>Math.max(0,layout.findLastIndex(p=>p.start<=n))
   const atX=x=>Math.max(0,layout.findLastIndex(p=>p.left<=x))
   const localX=e=>e.clientX-rail.getBoundingClientRect().left
@@ -451,6 +478,7 @@ export function setupSequence({pauseSource,select,move,trim,inspect,lock,known,h
       return cell
     }))
     follow=null
+    labelTracks()
     cursor(position)
     const signal=decoding.signal
     setTimeout(()=>fillMissing(signal),180)

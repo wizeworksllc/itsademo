@@ -17,7 +17,7 @@ export const samples={
   ready:{...common,project:'Onboarding walkthrough',seconds:134,finished:Date.UTC(2026,11,16,17,42),url:studio+'/review/'+job,
     image:origin+'/preview/sample-poster-sample-poster-sample-poster-12.jpg'},
   failed:{...common,project:'Onboarding walkthrough',job,reason:'interrupted',finished:Date.UTC(2026,11,16,17,42),
-    retry:origin+'/workspace/tools#'+space+'/'+project+'/assemble',url:studio+'/review/'+job},
+    retry:studio+'/assemble',url:studio+'/edit'},
   recording:{...common,project:'Onboarding walkthrough',seconds:12.7,finished:Date.UTC(2026,11,16,17,42),
     url:studio+'/review/'+job,studio:studio+'/edit',image:origin+'/preview/sample-poster-sample-poster-sample-poster-12.jpg'},
   recordingFailed:{...common,project:'Onboarding walkthrough',job,reason:'failed',live:true,

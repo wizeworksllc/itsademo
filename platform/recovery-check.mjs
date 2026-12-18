@@ -135,7 +135,7 @@ try {
   assert.notEqual(desktop.url(),bookmark)
   const other=await desktop.context().newPage()
   await other.goto(old+'/assemble')
-  await other.waitForURL(bookmark.replace('/workspace#','/workspace/tools#').replace(/\/edit$/,'/assemble'))
+  await other.waitForURL(bookmark.split('#')[0])
   await other.waitForSelector('#assembly[open]')
   await other.goto(bookmark)
   await saved(other)

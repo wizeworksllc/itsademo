@@ -30,6 +30,23 @@ export async function catalog(db,scope,action,body) {
     requireThat(result,404,'Version unavailable.')
     return result
   }
+  if(action==='videos'){
+    const {before=null}=body
+    requireThat(before===null||typeof before==='string'&&/^\d{1,19}$/.test(before))
+    const result=await row(db,`WITH videos AS (
+      SELECT id,ordinal,project_id AS project,updated::float8 AS time,seconds,checksum,
+        assembly IS NOT NULL AS assembled,edit_source AS "editSource",share_id IS NOT NULL AS shared
+      FROM jobs WHERE workspace=$1 AND project_id=$2 AND state='completed'
+    ) SELECT count(*)::int AS total,
+      (SELECT count(*)::int FROM jobs WHERE workspace=$1 AND project_id=$2 AND state IN ('queued','rendering','recording','uploading')) AS pending,
+      (SELECT row_to_json(original) FROM (SELECT id,project,time,seconds,checksum,assembled,shared
+        FROM videos WHERE NOT assembled ORDER BY ordinal DESC LIMIT 1) original) AS latest,
+      (SELECT json_agg(page) FROM (SELECT id,project,time,seconds,checksum,assembled,"editSource",shared,ordinal::text AS cursor
+        FROM videos WHERE $3::bigint IS NULL OR ordinal<$3 ORDER BY ordinal DESC LIMIT 13) page) AS items
+      FROM videos`,space,selected.id,before)
+    const items=result.items||[]
+    return {...result,items:items.slice(0,12),more:items.length>12}
+  }
   requireThat(action==='list',404)
   const sites=(await db.query('SELECT origin,name,environment FROM studio_sites WHERE workspace=$1 ORDER BY name,environment',[space])).rows
   const items=(await db.query(`SELECT p.id,p.name,p.version,p.draft IS NULL AS sample,p.draft->>'url' AS url,
@@ -42,7 +59,7 @@ export async function catalog(db,scope,action,body) {
     delete item.url
   }
   const runs=(await db.query(`SELECT id,project_id AS project,updated::float8 AS time,seconds,scene,state,runner,
-    assembly IS NOT NULL AS assembled,share_id IS NOT NULL AS shared,checksum,target,storage,
+    assembly IS NOT NULL AS assembled,edit_source AS "editSource",share_id IS NOT NULL AS shared,checksum,target,storage,
     (site_blocked OR live_blocked) AS blocked,media_full AS "mediaFull",controller IS NOT NULL AS interactive,
     CASE WHEN state='uploading' THEN
       (SELECT (least(movie_bytes,cardinality(block_hashes)*block_size)::bigint*100/movie_bytes)::int

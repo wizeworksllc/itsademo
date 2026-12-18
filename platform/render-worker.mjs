@@ -13,7 +13,7 @@ import { captionRange } from '../web/public/caption-plan.mjs'
 import { tabTiming } from '../web/public/evidence.mjs'
 import { artwork } from '../web/local-takes.mjs'
 import { uploadRecording } from './runner.mjs'
-import { normalize } from './render-plan.mjs'
+import { normalize,assetsOf } from './render-plan.mjs'
 import { validatePlan } from '../web/public/mask-plan.mjs'
 import { createContainer,renderImage } from './docker-render.mjs'
 
@@ -80,6 +80,15 @@ async function prepare(dir,{kind,sources,kit,plan:input,masks},request,signal,im
     await write('browser',input)
   }else{
     if (!plan) return
+    for(const {kind,digest,size} of assetsOf(plan)){
+      const response=await request('asset',{digest})
+      const bytes=Number(response.headers.get('content-length'))
+      total+=bytes
+      check(Number.isSafeInteger(bytes)&&bytes>0&&(size?bytes===size:bytes<=4194304)&&total<2*maxBytes)
+      const path=join(dir,digest+(kind==='audio'?'.pcm':'.png'))
+      await pipeline(response.body,createWriteStream(path,{flags:'wx',mode:0o600}),{signal})
+      check(await hashFile(path)===digest)
+    }
     await write('assembly',plan.clips)
     if (plan.mix) await write('mix',plan.mix)
     const captions=captionRange(plan.captions,0,totalFrames(plan.clips))
