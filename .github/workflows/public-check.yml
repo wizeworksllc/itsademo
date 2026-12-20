@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Check public routes and Workspace assets
@@ -35,8 +35,10 @@ jobs:
           get https://mcp.itsademo.app/healthz 204
           target=$(curl -fsS --max-time 12 -o /dev/null -w '%{redirect_url}' https://itsademo.app/workspace)
           test "$target" = "$app/workspace"
-          get "$target"
-          grep -q /desk.mjs "$RUNNER_TEMP/body"
+          login=$(curl -fsS --max-time 12 -o /dev/null -w '%{response_code} %{redirect_url}' "$target")
+          test "$login" = "303 $app/?workspace"
+          get "$app/?workspace"
+          grep -q '<title>Sign in' "$RUNNER_TEMP/body"
           for file in desk.css desk.mjs desk-ui.mjs desk-devices.mjs tab-authoring.mjs; do
             get "$app/$file"
             test -s "$RUNNER_TEMP/body"
