@@ -138,6 +138,16 @@ try{
    }else if(['ready','absent'].includes(kind)){
     await devices()
     await state(kind)
+    if(kind==='absent'){
+     const setup=p.locator('.deviceInstall')
+     await setup.locator(':scope > summary').press('Enter')
+     const store=setup.getByRole('link',{name:'Chrome Web Store'})
+     await store.waitFor()
+     assert.equal(new URL(await store.getAttribute('href')).origin,'https://chromewebstore.google.com')
+     assert.doesNotMatch(await setup.innerText(),/Load unpacked/)
+     await setup.locator('details summary').press('Enter')
+     assert.match(await setup.innerText(),/Load unpacked/)
+    }
     await p.click('nav [data-act="nav:Home"]')
     await p.waitForSelector('.resume')
     assert.ok(await notice.isHidden())

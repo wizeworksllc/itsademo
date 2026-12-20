@@ -231,3 +231,7 @@ jobs:
             kubectl -n "$NAMESPACE" get deploy,svc,job 2>&1 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  public:
+    needs: deploy
+    uses: ./.github/workflows/public-check.yml

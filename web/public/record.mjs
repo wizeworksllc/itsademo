@@ -104,7 +104,7 @@ export function setupRecorder({draft,snapshot,entries,save,review,download,onFin
       const label = document.createElement('summary')
       label.innerHTML = '<span></span><b></b><small></small>'
       label.querySelector('b').textContent = scene.name
-      label.querySelector('small').textContent = scene.steps.length + (scene.steps.length===1?' step':' steps')
+      label.querySelector('small').textContent = scene.steps.length + (scene.steps.length===1?' instruction':' instructions')
       row.append(label)
       const list = document.createElement('ol')
       for (const step of scene.steps) {
@@ -136,7 +136,7 @@ export function setupRecorder({draft,snapshot,entries,save,review,download,onFin
     const editing = masked || assembled || imported
     const saved = mode.includes('profile')
     const windowed = ready ? $('include-window').checked : mode.endsWith('-window')
-    const total = item.script.scenes.reduce((n,scene)=> n+scene.steps.length,0)
+    const total = draft.scenes.reduce((n,scene)=> n+scene.steps.length,0)
     const summary = imported ? ['Imported MP4','30 fps',...(report ? [report.width+' × '+report.height,report.audio?'Audio on':'No audio']:[])] :
       assembled ? ['Assembly',...(report ? [report.clips.length+' chapters',
       report.width+' × '+report.height,report.audio?'Audio on':'No audio']:[])] :
@@ -144,7 +144,7 @@ export function setupRecorder({draft,snapshot,entries,save,review,download,onFin
       report.plan.ranges.length===1?'1 mask':report.plan.ranges.length+' masks'] : [])] :
       manual ? ['Supervised','1920 × 1080','Address bar visible'] : [
       ...(saved ? ['Saved profile'] : []), ...(windowed ? ['Address bar visible'] : []),
-      draft.scenes.length+(draft.scenes.length===1?' scene':' scenes'), total+' steps','1440 × 810',
+      draft.scenes.length+(draft.scenes.length===1?' scene':' scenes'), total+(total===1?' step':' steps'),'1440 × 810',
       draft.brand?.name || 'Default style',draft.voice ? 'Voice on' : 'Voice off'
     ]
     $('capture-summary').replaceChildren(...summary.map(text=>{const el=document.createElement('span'); el.textContent=text; return el}))
@@ -224,8 +224,8 @@ export function setupRecorder({draft,snapshot,entries,save,review,download,onFin
       ready ? 'Close other dedicated Chrome windows first. This take skips the script, branding and effects.' :
       end ? (movie ? 'Review every frame for personal details before sharing. ' : '')+'Close the dedicated Chrome window before another take.' :
       (phase === 'paused' && state.reason ? state.reason+' ' : '')+'Check the floating panel for live status. Keep this server running.') :
-      ready ? (saved ? 'Review every step. Chrome will perform real actions with this profile. Use Supervised for sign-in or provider popups.' :
-      'Expand scenes to review the steps. A fresh browser will perform real actions without a saved sign-in.')+
+      ready ? 'Expand scenes to review all instructions, including automatic navigation and narration. '+(saved ? 'Chrome will perform real actions with this profile. Use Supervised for sign-in or provider popups.' :
+      'A fresh browser will perform real actions without a saved sign-in.')+
       (windowed ? ' Keep private URLs out of view.' : '')+(draft.voice ? ' Voice can download a local speech model.' : '') :
       !end ? 'You can close this panel and keep editing. Leave the local server running.' :
       movie ? 'Saved on this computer. Open Review to verify the video or save a copy.' :

@@ -176,10 +176,10 @@ export function setupReview({versions, current, edit, save, download, approve, m
       return
     }
     const done = report.steps.filter(s => s.status === 'done').length
-    $('#summary').textContent = done + ' of ' + report.steps.length + ' done'
+    $('#summary').textContent = done + ' of ' + report.steps.length + (report.steps.length === 1 ? ' instruction completed' : ' instructions completed')
     $('#jump-hint').textContent = verified
-      ? 'Select a step to seek. Times are estimates based on action durations.'
-      : 'Step seeking requires an MP4 that matches the report.'
+      ? 'Select an instruction to jump to it. Times are estimates based on action durations.'
+      : 'To jump to an instruction, open the MP4 that matches the report.'
     if (verified) times = offsets(report,movie.duration)
     let previous
     for (const [i,s] of report.steps.entries()) {
