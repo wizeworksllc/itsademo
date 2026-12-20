@@ -30,6 +30,7 @@ import { recordingSlots,recordingPool } from './recording-supervisor.mjs'
 import { notices } from './notices.mjs'
 import { catalog } from './catalog.mjs'
 import { browserUploads } from './browser-upload.mjs'
+import { manageMcp,workspaceMcp } from './workspace-mcp.mjs'
 import { browserDevices,browserPulse,cliBrowsers } from './browser-devices.mjs'
 import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 
@@ -169,7 +170,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     if (!stopped) return
     await Promise.all([hints.drop(stopped.id),stopped.interactive && controls.drop(stopped.id)])
   }
-  let origin,identity,library,cleanupTimer,cleaning,noticeTimer,noticing
+  let origin,identity,library,mcp,cleanupTimer,cleaning,noticeTimer,noticing
   async function validate(revision,workspace) {
     const temp=await mkdtemp(join(folder,'validate-'))
     try {
@@ -202,6 +203,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       // In-cluster workers reach the API by its Service name. That host only serves worker routes.
       const internal=!!internalHost && req.headers.host===internalHost
       requireThat(origin && library && (internal?/^\/v1\/(render|runner)\//.test(path):req.headers.host===new URL(origin).host),403)
+      if (path==='/mcp' || path.startsWith('/mcp/videos/')) return await mcp(req,res)
       if(req.method==='GET'&&path==='/recorder-version.json'){
         const {version}=JSON.parse(await readFile(new URL('../extension/manifest.json',import.meta.url),'utf8'))
         // The downloadable recorder ships independently of store review.
@@ -424,6 +426,10 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       const scope=await library.resolve(account,workspace,project)
       const {spaces,projects,active,selected,revision}=scope
       const user={id:account.id,workspace:active.id,project:selected.id,version:selected.version}
+      if(path.startsWith('/v1/mcp/')){
+        requireThat(active.role==='owner',403)
+        return reply(await manageMcp(db,user,path.slice('/v1/mcp/'.length),body))
+      }
       if(path.startsWith('/v1/browsers/')){
         requireThat(active.role==='owner',403)
         return reply(await browserDevices(db,user,path.slice('/v1/browsers/'.length),body))
@@ -591,6 +597,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     identity=await accounts(db,origin,folder,authOptions)
     shares=sharing(db,identity.watchKey,origin)
     library=workspaces(db,origin,brands)
+    mcp=workspaceMcp({db,origin,library,jobs,validate,changed:(w,p)=>hints.changed(w,p)})
     const notify=notices(db,identity.deliver,origin,{inline:pictures.inline,picture:async(workspace,id)=>{
       const token=await pictures.create(workspace,id)
       return token && previewLink(origin,token)

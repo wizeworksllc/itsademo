@@ -170,11 +170,11 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
       for (const ref of rows) if (!await discard(ref)) failed++
       if (failed) console.warn('Recording files pending cleanup:',failed)
     },
-    async publish(workspace,revision) {
-      await db.query('INSERT INTO revisions(workspace,id,project,draft) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+    async publish(workspace,revision,tx=db) {
+      await tx.query('INSERT INTO revisions(workspace,id,project,draft) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
         [workspace,revision.id,revision.project,JSON.stringify(revision.draft)])
     },
-    async submit(user,input,plan,approved={}) {
+    async submit(user,input,plan,approved={},tx) {
       const shared=input.visibility==='public'
       requireThat(input.visibility===undefined || input.visibility==='private' || (shared && input.target==='managed'))
       const controller=input.controller??null
@@ -184,7 +184,7 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
       requireThat(typeof request==='string' && /^[0-9a-f-]{36}$/.test(request) &&
         typeof revision==='string' && (target==='managed' && device===null ||
           target==='device' && typeof device==='string' && device.length>0))
-      const id=await transaction(db,async client=>{
+      const enqueue=async client=>{
         if (target==='device') {
           const linked=await row(client,`SELECT last_seen::float8 FROM device_links
             WHERE workspace=$1 AND id=$2 AND token_hash IS NOT NULL FOR SHARE`,workspace,device)
@@ -226,7 +226,10 @@ export function queue(db,now=Date.now,media,limitSetting,storageSetting) {
           WHERE workspace=$1 AND author=$2 AND request=$3`,workspace,author,request)
         requireThat(!job.assembled && job.requested_public===shared && job.project_id===project && job.revision===revision && job.target===target && job.device===device && job.storage===storage && job.profile===profile && job.snapshot===snapshot && job.live===live && job.controller===controller,409,'Request already used for another recording.')
         return job.id
-      })
+      }
+      // An outer transaction can attach its request ID before the worker sees the job.
+      if (tx) return {id:await enqueue(tx)}
+      const id=await transaction(db,enqueue)
       return get(workspace,id)
     },
     async list(workspace,project=null) {

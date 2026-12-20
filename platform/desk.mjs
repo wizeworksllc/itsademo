@@ -522,7 +522,7 @@ async function go(next,id,restore,extra={}){
  if(next==='Editor'){
   frame()
   const x=find(id)
-  editor=scenarioEditor({data,restore,item:x,space,preview,track,sites:apps.flatMap(x=>x.sites),records:()=>records(find(id)||x),refreshRuns,
+  editor=scenarioEditor({data,restore,item:x,space,preview,track,request:extra.request,sites:apps.flatMap(x=>x.sites),records:()=>records(find(id)||x),refreshRuns,
    videos:preview?null:context=>scenarioVideos({...context,media,resume:extra.video,edit:ws.active.role==='owner'?editVideo:null,review:reviewTake,
     remember:video=>{
      // Chrome reports even a redundant replaceState as navigation to the
@@ -1004,6 +1004,7 @@ async function act(action){
   case 'newSpace':return setup.create()
   case 'logout':return setup.logout()
   case 'pair':return setup.pair()
+  case 'mcp':return setup.connectionsMcp()
   case 'revoke':return setup.revoke(id)
   case 'brands':return brands()
   case 'computers':{

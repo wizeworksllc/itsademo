@@ -22,9 +22,9 @@ export function brandService(db,media) {
       FROM brand_kits WHERE workspace=$1 AND listed),'[]') AS brands
       FROM workspaces WHERE id=$1`,workspace)
   }
-  async function lookup(workspace,id) {
+  async function lookup(workspace,id,client=db) {
     requireThat(digest(id))
-    const ref=await row(db,'SELECT workspace,id,name,backend,bytes FROM brand_kits WHERE workspace=$1 AND id=$2',workspace,id)
+    const ref=await row(client,'SELECT workspace,id,name,backend,bytes FROM brand_kits WHERE workspace=$1 AND id=$2',workspace,id)
     // Timelines made before a project chose a brand can pin the public template.
     if (!ref) {
       builtin??=await template()
@@ -80,8 +80,8 @@ export function brandService(db,media) {
   return {library,change,store,
     lookup,
     get:async(workspace,id)=>read(await lookup(workspace,id)),
-    async verify(workspace,brand) {
-      const ref=await lookup(workspace,brand.id)
+    async verify(workspace,brand,client=db) {
+      const ref=await lookup(workspace,brand.id,client)
       requireThat(ref.name===brand.name,422,'The brand name does not match its snapshot.')
     }
   }
