@@ -154,9 +154,10 @@ function frame(){
  const tools={Home:btn('new','New demo','plus','primary'),Scenarios:btn('new','New scenario','plus','primary'),Applications:btn('add','Add application','plus','primary'),Recordings:btn('new','New demo','plus','primary'),Queue:btn('refresh','Refresh','repeat')}
  if(starting())tools.Home=btn('skip',filter.start?'Back':'Skip for now','close')
  sidebar()
- $('#bar').innerHTML=`${menu()}<div class="pageHeading"><h1>${title}</h1>${ws.spaces.length>1?'<select aria-label="Switch workspace" id="quick-space">'+options(ws.spaces.map(s=>[s.id,s.name]),space)+'</select>':`<small title="${esc(ws.active.name)}">${esc(ws.active.name)}</small>`}</div>
+ $('#bar').innerHTML=`${menu()}<div class="pageHeading"><h1></h1>${ws.spaces.length>1?'<select aria-label="Switch workspace" id="quick-space">'+options(ws.spaces.map(s=>[s.id,s.name]),space)+'</select>':`<small title="${esc(ws.active.name)}">${esc(ws.active.name)}</small>`}</div>
  <div class="crumb">${btn('nav:Home','','home','plain','Home')}${ic('right')}${section()==='Scenarios'&&page!=='Scenarios'?btn('nav:Scenarios','Scenarios','','plain')+ic('right')+esc(find(activeId)?.name):esc(ws.active.name)}</div>
  ${preview?'<small class="demoNote">Offline preview</small>':page==='Scenarios'?btn('import','Import','upload','','Import scenario'):''}${tools[page]||''}`
+ $('#bar .pageHeading h1').textContent=title
  document.title=(currentView()?.querySelector('h2').textContent||title)+' · ItsaDemo!'
  document.body.classList.toggle('editing',page==='Editor')
  showTake()
