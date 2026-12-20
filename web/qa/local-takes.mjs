@@ -46,10 +46,21 @@ try {
   }
   await page.goto(origin+'/studio')
   console.log('Test folder',dir)
+  await page.waitForSelector('.local-note')
+  for(const mode of ['preview','script']){
+    await click('#'+mode)
+    await click('#expand-view')
+    await page.waitForSelector('#large-view '+(mode==='preview'?'video':'#json'))
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.work > #screen')
+  }
   await click('#brand-link')
   await page.waitForSelector('#brands .brand-layout:not([inert]) #logo-art[src]')
   await click('#apply-brand')
   await click('#record')
+  const authored=sample(origin).scenes.reduce((count,scene)=>count+scene.steps.length,0)
+  assert.ok((await page.innerText('#capture-summary')).includes(authored+' steps'))
+  assert.ok(await page.locator('#capture-scenes li').count()>authored)
   await screenshot('plan')
   assert.equal(requests.length,0)
   await click('#start-run')

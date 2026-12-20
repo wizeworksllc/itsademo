@@ -104,7 +104,7 @@ try {
     await click('#cut-saved')
   }
   const use=async()=>{
-    await click('#saved-list article > details > summary')
+    assert.equal(await page.locator('#saved-list article > details[open]').count(),0)
     await page.getByRole('button',{name:'Use chapter',exact:true}).click()
   }
   const apply=async()=>{

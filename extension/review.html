@@ -7,12 +7,15 @@
 <main>
   <header><img src="48.png" alt="">ItsaDemo<span>!</span></header>
   <h1>Preparing your recording</h1>
+  <strong id="elapsed" role="timer" hidden></strong>
+  <button id="sign-in-tab" hidden>Go to sign-in tab</button>
   <button id="return" hidden>Continue in Workspace</button>
   <p role="status">Keep this tab open. Your video stays on this device.</p>
+  <button id="jump-cloud" hidden>Review upload options ↓</button>
   <video hidden controls playsinline></video>
   <footer hidden><button id="discard">Discard</button><a id="download">Download video</a></footer>
   <section hidden id="cloud">
-    <h2>Render in Workspace</h2>
+    <h2 tabindex="-1">Render in Workspace</h2><button id="jump-video">Back to video ↑</button>
     <strong id="destination"></strong>
     <p>Workspace receives the full tab video, including the area under the watermark, plus step times and target positions. It places the mark after zooms and framing. The finished recording is private.</p>
     <details id="corner">

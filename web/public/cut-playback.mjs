@@ -21,7 +21,11 @@ function targetFrame(from,to) {
 }
 
 export function setupCutPlayback(unmasked) {
-  let sides=[],shown,job,options
+  let sides=[],shown,job,options,timer
+  function stopClock(){
+    clearInterval(timer)
+    $('elapsed').hidden=true
+  }
   function refresh() {
     if (!shown) return
     const n=frame(shown)
@@ -51,6 +55,7 @@ export function setupCutPlayback(unmasked) {
     for (const side of sides) side.movie.controls=!inspect.checked
   }
   function close() {
+    stopClock()
     job?.abort()
     shown=job=null
     for (const side of sides) {
@@ -71,8 +76,17 @@ export function setupCutPlayback(unmasked) {
   function message(text,label,retry) {
     $('use').hidden=true
     inspect.parentElement.hidden=true
+    $('start').hidden=true
     $('message').hidden=false
     $('state').textContent=text
+    stopClock()
+    if(!label){
+      const start=performance.now()
+      const update=()=>{$('elapsed').textContent=Math.floor((performance.now()-start)/1000)+' s elapsed · You can cancel without losing edits.'}
+      $('elapsed').hidden=false
+      update()
+      timer=setInterval(update,1000)
+    }
     $('message').querySelector('progress').hidden=!!label
     $('retry').hidden=!label
     $('retry').textContent=label || ''
@@ -92,6 +106,7 @@ export function setupCutPlayback(unmasked) {
     job?.abort()
     const task=job=new AbortController()
     const {movie,plan}=side
+    const preparing=!side.release
     const resume=!inspect.checked && shown && !shown.movie.paused && !shown.movie.ended
     if (shown) {
       shown.movie.pause()
@@ -110,6 +125,9 @@ export function setupCutPlayback(unmasked) {
     try {
       if (!side.release) {
         message('Preparing '+(side===sides[0]?'the '+options.label.toLowerCase():'your current edit')+' with effects and sound…')
+        const choice=$('start-chapter')
+        choice.replaceChildren(new Option('Original position',''),...plan.clips.map((clip,i)=>new Option((i+1)+' · '+clip.title,String(i))))
+        $('start').hidden=plan.clips.length<2
         const preview=await prepareCutPreview(plan,task.signal)
         if (job!==task) return
         side.release=attachPreview(movie,preview)
@@ -124,6 +142,7 @@ export function setupCutPlayback(unmasked) {
       shown=side
       movie.onerror=()=>{if (shown===side) failed(side,'This preview could not be played.')}
       $('chapter').replaceChildren(...plan.clips.map((clip,i)=>new Option((i+1)+' · '+clip.title,i)))
+      stopClock()
       $('message').hidden=true
       inspect.parentElement.hidden=false
       movie.hidden=$('transport').hidden=false
@@ -132,8 +151,11 @@ export function setupCutPlayback(unmasked) {
       $('hint').textContent=[hint,side.separate?'Separate captions are available.':'',
         !hint && sides.length>1?'Switch cuts to compare this moment.':''].filter(Boolean).join(' ') || 'Your draft is unchanged.'
       movie.ontimeupdate=movie.onseeked=refresh
-      seek(at)
-      if (resume && at<side.frames-1) {
+      const jump=preparing?$('start-chapter').value:''
+      const position=jump===''?at:side.starts[Number(jump)]
+      seek(position)
+      if(jump!=='')$('hint').textContent='Starting at chapter '+(Number(jump)+1)+'. Your draft is unchanged.'
+      if (resume && position<side.frames-1) {
         try {await movie.play()}
         catch {if (job===task && shown===side) $('hint').textContent='Press play to resume.'}
       }

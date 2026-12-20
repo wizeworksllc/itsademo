@@ -126,3 +126,19 @@ Evidence is local in recordings/personas/P07/. Screenshot sets use 1440 × 900 a
 | 04:21:13 | 4 | Saved teal as a separate library entry. Applied to the scenario. Gold.mp4 downloaded again byte-identical. | local evidence |
 | 04:24:03 | 5 | Exported 461 frames and downloaded a silent masked copy. Covered the field on 194–389 and gallery on 360–460. Checked 193/194, 359/360, 389/390 and final image. | local evidence |
 | 04:24:03 | 6 | Replayed original, narrated edit and silent mask independently. Caption at 3.2–6.5 s matches speech over music. Found no cohort label in the checked masked frames. | local evidence |
+
+## December 20 follow-up on the 8/8 screens
+
+The [screen retest](eight-by-eight.md) revisited these tasks in local browser checks. The original journey, elapsed times and delivery evidence above remain unchanged.
+
+- [Inspecting brand cards](issues/056-brand-magnification.md)
+- [Checking a masked copy](issues/057-mask-boundaries.md)
+
+### December 20, 2026 · [Shared screen retests](remaining-eights.md)
+
+- [Checking timing and edits before applying them](issues/069-timeline-inspection.md)
+- [Finding boundaries and matching brands](issues/070-mask-brand-navigation.md)
+
+### December 20, 2026 · [9/9 follow-up](nine-by-nine.md)
+
+- [Following account emails](issues/077-account-link-focus.md)

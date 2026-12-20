@@ -10,6 +10,7 @@ export function reviewRecording({job,title,post,media,edit,mask,changed,onClose,
  panel.setAttribute('aria-labelledby','review-title')
  panel.innerHTML=`<header>
    <div><h2 id="review-title">${esc(title)}</h2><small>${videoKind(job)} · ${when(job.time)} · ${videoDuration(job.seconds)}</small></div>
+   <button id="to-actions" hidden>Download &amp; share</button>
    <button class="plain" aria-label="Close review" autofocus>${ic('close')}</button>
   </header>
   <p role="status">Checking recording…</p>
@@ -27,7 +28,7 @@ export function reviewRecording({job,title,post,media,edit,mask,changed,onClose,
  const pick=selector=>panel.querySelector(selector)
  const video=pick('video'),status=pick('p')
  const access=watchAccess(pick('#sharing'),post,changed)
- pick('header button').onclick=()=>panel.close()
+ pick('header [autofocus]').onclick=()=>panel.close()
  panel.onclose=()=>{
   access.close()
   video.onerror=video.ontimeupdate=null
@@ -49,6 +50,11 @@ export function reviewRecording({job,title,post,media,edit,mask,changed,onClose,
   if(pick('#take-edit'))pick('#take-edit').onclick=()=>{panel.close();edit(job)}
   status.hidden=true
   pick('.review-body').hidden=pick('.review-actions').hidden=false
+  pick('#to-actions').hidden=false
+  pick('#to-actions').onclick=()=>{
+   pick('#take-download').focus()
+   pick('.review-actions').scrollIntoView({block:'center'})
+  }
   video.onerror=()=>{
    status.textContent='Playback unavailable. Download the MP4 or reopen the recording to retry.'
    status.hidden=false

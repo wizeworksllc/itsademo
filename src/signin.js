@@ -165,13 +165,16 @@ async function consentClip(provider, popup, step, state) {
   // recording. The trusted button decision and live screen still have to pass.
   let wake = new AbortController();
   await control.exposeFunction('notifyRecordRequest', () => wake.abort());
-  await control.evaluate(deadline => {
+  let follow = await control.evaluate(deadline => {
     document.body.dataset.until = String(deadline);
     document.querySelector('#phase').textContent = 'Recording paused';
     document.querySelector('#intro').hidden = document.querySelector('#start').hidden = true;
     document.querySelector('#details').hidden = document.querySelector('#private').hidden = false;
     document.querySelector('#resume').hidden = false;
+    const follow = document.querySelector('#follow').checked;
+    if (follow) document.querySelector('#return-tip').textContent = 'This tab will come forward once if the permissions screen is detected. You can also return here manually.'
     document.querySelectorAll('button').forEach(button => { button.disabled = false; });
+    return follow;
   }, deadline);
   await provider.bringToFront();
   const marker = locate(provider, step.readyWhen).filter({ visible: true }).first();
@@ -201,13 +204,20 @@ async function consentClip(provider, popup, step, state) {
         longestMatch = Math.max(longestMatch ?? 0, now - matchStart);
       } else matchStart = null;
       if (changed) {
-        // Signal the operator without taking focus from the private tab.
+        // Changing the title signals a possible match even without automatic return.
         await control.evaluate(matched => {
           document.title = matched ? 'ItsaDemo! · Review permissions' : 'ItsaDemo! · Paused';
           document.querySelector('#instruction').textContent = matched
             ? 'Review the permissions screen' : 'Sign in privately';
           if (matched) document.querySelector('#status').textContent = '';
         }, matched);
+      }
+      if (follow && matched && performance.now() - matchStart >= 1000) {
+        follow = false;
+        await control.evaluate(() => {
+          document.querySelector('#return-tip').textContent = 'Check the provider tab before recording. Sign-in is still private.';
+        });
+        await control.bringToFront().catch(() => {});
       }
       await sleep(200, undefined, { signal: wake.signal }).catch(err => {
         if (err.name !== 'AbortError') throw err;

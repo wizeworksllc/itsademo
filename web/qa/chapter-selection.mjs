@@ -75,6 +75,7 @@ try {
     await click('#cut-batch')
     await click('#batch-clear')
     assert.ok(await page.isDisabled('#batch-apply'))
+    assert.ok(await page.isDisabled('#batch-check'))
     await page.locator('#batch-list input').nth(0).check()
     await page.locator('#batch-list input').nth(2).check()
     await page.selectOption('#batch-mode',mode)

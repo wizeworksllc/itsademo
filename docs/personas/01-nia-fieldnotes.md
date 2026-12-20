@@ -141,3 +141,26 @@ Write each observation during the act. Include the first choice, exact UI wordin
 | 03:07:04 | 7 | Private review survived reload, fresh session and a browser clock moved one day forward. Signed out saw only login and sign-in returned to the edit review. Orchard search and private link exposed nothing. Two completed private jobs plus the untouched sample confirmed. | recordings/personas/P01 |
 | 03:08 PST | Regression | Replayed the stationary guide for 10.010 s after the frame-rate change. No upload. | fixedpreview |
 | 03:09 PST | Regression | 61 rejected, 10 accepted, reopened step in seconds. Onboarding, Workspace and recovery checks passed. | range, secondlabel |
+
+## December 20 follow-up on the 8/8 screens
+
+The [screen retest](eight-by-eight.md) revisited these tasks in local browser checks. The original journey, elapsed times and delivery evidence above remain unchanged.
+
+- [Missing website content](issues/045-missing-content.md)
+- [Sign-in and password reset](issues/046-account-entry.md)
+- [Capture status, review and upload](issues/050-capture-review.md)
+
+### December 20, 2026 · [Shared screen retests](remaining-eights.md)
+
+- [Finding instructions at the moment of need](issues/062-guide-navigation.md)
+- [Getting to the right field or control](issues/063-workspace-entry.md)
+- [Recovering the correct recording](issues/068-storage-recovery.md)
+- [Checking timing and edits before applying them](issues/069-timeline-inspection.md)
+
+### December 20, 2026 · [9/9 follow-up](nine-by-nine.md)
+
+- [Choosing a workspace, starting and replaying](issues/076-workspace-entry-points.md)
+- [Following account emails](issues/077-account-link-focus.md)
+- [Finding a recent take from Home or a scenario](issues/078-home-and-overview.md)
+- [Checking the URL and selected tab](issues/083-choose-tab.md)
+- [Checking an import, comparing versions and downloading](issues/086-editing-progress.md)

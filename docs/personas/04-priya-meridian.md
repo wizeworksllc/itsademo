@@ -126,3 +126,12 @@ Evidence is local in recordings/personas/P04/. Screenshot sets use 1440 × 900 a
 | 03:47:42 | 4 | The corrected dialog matched all 14 authored steps and still required approval for three inputs. Used Next field at 360 px, keyboard and the highlighted fields. Verified Products before accepting. Left the queue for Home during scene 1. | local evidence |
 | 03:48:34 | 5 | Returned from the local recording email. The embedded still and the first scene show Products. Signed out and reloaded in an isolated browser, which showed only sign-in. | local evidence |
 | 03:48:34 | 6 | Downloaded Meridian.mp4, watched to completion outside Workspace. Products → Onesie first → $9.99 Bike Light → catalog. No login or stale-session content. | local evidence |
+
+### December 20, 2026 · [Shared screen retests](remaining-eights.md)
+
+- [Reviewing a proposal or choosing an existing recording](issues/065-recording-review.md)
+- [Deciding whether to open a cloud or extension session](issues/067-recording-decisions.md)
+
+### December 20, 2026 · [9/9 follow-up](nine-by-nine.md)
+
+- [Checking a connection and returning to a field](issues/085-preview-controls.md)

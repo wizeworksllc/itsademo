@@ -23,6 +23,9 @@
   #resume,#start,#save{background:#c8282e;color:white;border-color:#c8282e}
   #resume:hover,#start:hover,#save:hover{background:#ab1e24}
   button:disabled{opacity:.55}
+  .follow{display:flex;align-items:start;gap:10px;border:1px solid #dedfe1;border-radius:8px;padding:12px;font-size:15px;line-height:1.4}
+  .follow input{flex:none;width:18px;height:18px;margin:2px 0;accent-color:#c8282e}
+  .follow small{display:block;margin:4px 0 0}
   @media(max-height:640px){
     body{padding:12px;font-size:16px;line-height:1.4}
     main{padding:20px 24px}
@@ -31,24 +34,35 @@
     footer{margin-top:14px;padding-top:14px}
     button{padding:10px 16px}
   }
+  ol{padding-left:22px;line-height:1.45}
+  li+li{margin-top:6px}
+  @media(max-width:500px){main{padding:16px}footer{flex-wrap:wrap;gap:8px}footer button{flex:auto;min-height:44px}h1{font-size:23px}p,li{font-size:15px}}
 </style>
 <main>
   <header><strong>ItsaDemo<b>!</b></strong><span id="phase">Ready to start</span></header>
   <section id="intro">
     <h1>Stop at the permissions screen</h1>
     <p>The walkthrough opens <strong id="site" style="font-size:inherit;letter-spacing:normal"></strong> in another tab or window. This can log a connection attempt. Recording pauses before sign-in.</p>
-    <p>Sign in privately. When the provider asks for access, <b>leave its buttons untouched.</b> Switch back to this tab and click <strong style="font-size:inherit;letter-spacing:normal">Record permissions</strong> here.</p>
-    <small>To find this tab in Chrome, press Ctrl + Shift + A and search for ItsaDemo.</small>
+    <ol>
+      <li>Choose <b>Start sign-in</b> here. Sign in privately in the other tab.</li>
+      <li>Stop when the provider asks for access. <b>Don’t click Allow or Continue.</b></li>
+      <li>Return here. Check for private details before choosing <b>Record permissions</b>.</li>
+    </ol>
+    <label class="follow"><input type="checkbox" id="follow"><span>Bring me back here when the permissions screen is detected
+      <small>Capture stays off until you choose Record permissions.</small></span></label>
+    <small>You can also find ItsaDemo in Chrome’s tab search.</small>
   </section>
   <section id="private" hidden>
     <h1 id="instruction">Sign in privately</h1>
+    <p><strong>Capture is off.</strong> Sign in on the provider tab.</p>
+    <p id="return-tip">Return here using Chrome’s tab search. Look for <b>ItsaDemo</b>.</p>
     <p>When the provider asks for access, leave that screen open. <b>Don’t click Continue or Allow on the permissions screen.</b></p>
     <p>Check for names, passwords, codes and other private details. If the screen is safe to show, click Record permissions here.</p>
   </section>
   <section id="stopped" hidden>
     <h1>ItsaDemo stopped the return</h1>
-    <p><span id="observation"></span> The return was blocked to prevent the app from completing the connection.</p>
-    <p>You can save the walkthrough up to sign-in as a separate <b>-app-only.mp4</b> file. It excludes sign-in and permissions.</p>
+    <p><b>Save app footage</b> keeps the walkthrough up to sign-in in a separate <b>-app-only.mp4</b> file. Sign-in and permissions are excluded.</p>
+    <p><span id="observation"></span> ItsaDemo blocked the return to prevent the app from completing the connection.</p>
     <p>Keep the return link private. Don’t open it in another browser.</p>
     <small>If you close this tab or the timer runs out, the recording is discarded.</small>
   </section>

@@ -2,7 +2,13 @@
 
 Start with [Nia’s first private walkthrough](01-nia-fieldnotes.md). Can a trainer with no extension, no paired computer and five minutes to spare get a useful video without asking for help?
 
-All ten fictional customers completed their local journeys on December 20, 2026. Each has a separate account, a run log and a playable video. The first pass uncovered 24 issues. Release testing caught [one more](issues/025-linked-tab.md). The [remaining 59 screens](remaining-screens.md) led to two additional fixes verified locally. The [screen register](rating.md) now covers 132 of 132 surfaces.
+All ten fictional customers completed their local journeys on December 20, 2026. Each has a separate account, a run log and a playable video. The first pass uncovered 24 issues. Release testing caught [one more](issues/025-linked-tab.md). The [remaining 59 screens](remaining-screens.md) led to two additional fixes merged in PR 33. The [lowest-rated screens](lowest-rated.md) pass covers 13 existing screens and one new expanded viewer. The [screen register](rating.md) now covers 134 surfaces including Add environment. The [above 9 follow-up](lowest-rated.md#above-9-for-both-design-and-ease) documents the checks behind the new target.
+
+The [55-screen retest](eight-by-eight.md) covers every screen previously at 8/8. It links each result to its original observation and local evidence.
+
+The [next 42 screens](remaining-eights.md) each had an 8 on at least one measure. After individual local retests, 18 more cleared the target, bringing the total to 55.
+
+The [40-screen retest](nine-by-nine.md) covers every screen then at 9/9. All 134 screens are at least 9 on both measures. The number at 10/10 rose to 74.
 
 ## Run order
 

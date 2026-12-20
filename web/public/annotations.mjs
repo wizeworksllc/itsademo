@@ -77,7 +77,7 @@ export function setupAnnotations({commit,seek,focus,returnToSource,brand}) {
     const ratio=w/Math.max(1,stage.clientWidth)
     for (const [x,y,part] of handles) {
       ctx.beginPath()
-      ctx.arc(x,y,5*ratio,0,2*Math.PI)
+      ctx.arc(x,y,(matchMedia('(pointer:coarse)').matches?8:5)*ratio,0,2*Math.PI)
       ctx.fillStyle='#fff'
       ctx.fill()
       ctx.lineWidth=2*ratio
@@ -100,11 +100,15 @@ export function setupAnnotations({commit,seek,focus,returnToSource,brand}) {
   function hit(e) {
     const b=stage.getBoundingClientRect()
     const x=(e.clientX-b.left)*stage.width/b.width,y=(e.clientY-b.top)*stage.height/b.height
-    const near=14*stage.width/b.width
+    const near=(e.pointerType==='touch'?22:14)*stage.width/b.width
+    let handle,distance=near
     for (const item of [...boxes].reverse()) {
       const {m,box,i,part}=item
       if (part) {
-        if (Math.hypot(x-item.x,y-item.y)<near) return item
+        const delta=Math.hypot(x-item.x,y-item.y)
+        if(delta<distance){handle=item;distance=delta}
+      } else if(handle) {
+        return handle
       } else if (m.type==='arrow') {
         const dx=box.w,dy=box.h,t=limit(((x-box.x)*dx+(y-box.y)*dy)/(dx*dx+dy*dy))
         if (Math.hypot(x-box.x-t*dx,y-box.y-t*dy)<near) return {i,part:'body'}
@@ -119,6 +123,7 @@ export function setupAnnotations({commit,seek,focus,returnToSource,brand}) {
     if($('image'))$('image').disabled=disabled
     $('in').disabled=$('out').disabled=!inRange()
     $('jump').disabled=current()?.first===frame
+    for(const button of $('adjust').querySelectorAll('button'))button.disabled=!current()||!activeAt(current(),frame)
     const help=!inRange()?'Seek inside the selected trim to add an annotation.':
       !marks().length?'Choose a tool to add a mark at this frame.':
       current() && hasText(current().type) && !current().text.trim()?'Enter a label or remove this annotation to preview and export.':
@@ -244,6 +249,13 @@ export function setupAnnotations({commit,seek,focus,returnToSource,brand}) {
     drag=null
     if (e.type==='pointerup' && current()===d.original) change(d.value)
     else paint()
+  }
+  for(const button of $('adjust').querySelectorAll('button')){
+    button.onclick=()=>{
+      if(!current()||!activeAt(current(),frame)||drag||!canEdit())return
+      const [x,y]=button.dataset.offset.split(',').map(Number)
+      change(shifted(current(),'body',x/meta.width,y/meta.height))
+    }
   }
   stage.onkeydown=e=>{
     const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]

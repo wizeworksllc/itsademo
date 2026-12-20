@@ -126,3 +126,23 @@ Evidence is local in recordings/personas/P03/. Screenshot sets use 1440 × 900 a
 | 03:35:28 | 4 | Replaced a high-to-low label with Price (low to high). Confirm and run changed the catalog to low first with one step. Run from here completed 2 of 2 on the $9.99 light. No purchase or video. | local evidence |
 | 03:41:49 | 5 | The first review check closed too early. A second take proved a missing final hold (#008). Discarded short results. Reviewed the corrected 11.307 s file before approving one private render. Eight steps passed, cart count zero. | local evidence |
 | 03:41:49 | 6 | Reopened Videos and navigated to Select by keyboard and Click by touch. The private render decoded and played independently. No login, picker or editor pixels seen. | local evidence |
+
+## December 20 follow-up on the 8/8 screens
+
+The [screen retest](eight-by-eight.md) revisited these tasks in local browser checks. The original journey, elapsed times and delivery evidence above remain unchanged.
+
+- [Linked tab capture and replay](issues/048-linked-steps.md)
+- [Toolbar state and next action](issues/049-toolbar-state.md)
+- [Capture status, review and upload](issues/050-capture-review.md)
+
+### December 20, 2026 · [Shared screen retests](remaining-eights.md)
+
+- [Getting back to the linked tab without resuming capture](issues/064-linked-tab-return.md)
+- [Reviewing a proposal or choosing an existing recording](issues/065-recording-review.md)
+- [Deciding whether to open a cloud or extension session](issues/067-recording-decisions.md)
+
+### December 20, 2026 · [9/9 follow-up](nine-by-nine.md)
+
+- [Linking the intended site and completing a capture](issues/080-captured-inputs.md)
+- [Returning to a linked tab and keeping capture paused](issues/081-private-tab-controls.md)
+- [Starting a private batch, assembling footage and adding a scene](issues/084-scenario-choices.md)

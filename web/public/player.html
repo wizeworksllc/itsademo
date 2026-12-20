@@ -29,7 +29,9 @@
     </div>
     <div id="view-layout">
       <div>
-        <video id="player" playsinline controls preload="metadata"></video>
+        <div class="movie-window"><video id="player" playsinline controls preload="metadata"></video></div>
+        <button id="magnify" hidden aria-pressed="false" aria-controls="player">Zoom 2×</button>
+        <button class="btn secondary" id="write-note" hidden>Note this moment</button>
         <nav id="chapters" aria-label="Video chapters" hidden></nav>
       </div>
       <aside id="transcript" aria-label="Transcript" hidden>
@@ -44,6 +46,7 @@
   <section id="feedback" hidden>
     <div class="heading">
       <h2>Review notes</h2>
+      <button class="btn secondary" id="back-video">Back to video</button>
       <button id="export-notes" class="btn secondary" disabled>Export notes</button>
     </div>
     <form id="note-form">

@@ -127,3 +127,13 @@ Evidence is local in recordings/personas/P05/. Screenshot sets use 1440 × 900 a
 | 04:06:56 | 4 | 04:05:09 sent v1 to the paired Chromium test profile. Keyboard Review request → Open website → Link for playback or video → private automatic upload. Confirmed at 04:05:15. One 8 s wait, ready at 04:05:31. | local evidence |
 | 04:06:56 | 5 | Both reviews were the same private v1 take at 0:10. Used Videos → Review & share on mobile. Played and downloaded Cedar.mp4, then replayed independently. | local evidence |
 | 04:06:56 | 6 | Unpair removed Oak desk from phone recording options. Annex remained empty. The original private review reopened at 04:06:37. | local evidence |
+
+### December 20, 2026 · [Shared screen retests](remaining-eights.md)
+
+- [Reviewing a proposal or choosing an existing recording](issues/065-recording-review.md)
+
+### December 20, 2026 · [9/9 follow-up](nine-by-nine.md)
+
+- [Finding a recent take from Home or a scenario](issues/078-home-and-overview.md)
+- [Linking the intended site and completing a capture](issues/080-captured-inputs.md)
+- [Checking the URL and selected tab](issues/083-choose-tab.md)

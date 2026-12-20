@@ -30,6 +30,36 @@ const cardName = {opening:'Opening',divider:'Divider',closing:'Closing'}
 const transitions = [...$('transitions').querySelectorAll('button')]
 const types = [...$('cards').querySelectorAll('[data-card]')]
 export function setupAssembly({entry,projectDraft,save,recorder,listTakes,present=panel=>panel.showModal()}) {
+  const viewport=dialog.querySelector('.cut-viewport'),pan=$('pan').querySelector('input')
+  const narrow=matchMedia('(max-width:1000px)')
+  function positionPreview(){
+    viewport.scrollLeft=(viewport.scrollWidth-viewport.clientWidth)*Number(pan.value)/100
+  }
+  function enlarge(on){
+    viewport.classList.toggle('enlarged',on)
+    $('enlarge').setAttribute('aria-pressed',String(on))
+    $('enlarge').textContent=on?'Fit preview':'Enlarge preview'
+    $('pan').hidden=!on
+    pan.value=50
+    positionPreview()
+  }
+  $('enlarge').onclick=()=>enlarge(!viewport.classList.contains('enlarged'))
+  pan.oninput=positionPreview
+  narrow.onchange=()=>enlarge(false)
+  dialog.addEventListener('close',()=>enlarge(false))
+  $('current-chapter').onclick=()=>{
+    const chapter=$('list').querySelector('[aria-pressed=true]')
+    chapter?.focus({preventScroll:true})
+    chapter?.scrollIntoView({block:'center'})
+  }
+  $('controls').onclick=()=>{
+    dialog.querySelector('.mix-tabs [aria-pressed=true]').focus({preventScroll:true})
+    dialog.querySelector('.cut-side').scrollIntoView({block:'start'})
+  }
+  $('to-preview').onclick=()=>{
+    $('enlarge').focus({preventScroll:true})
+    viewport.scrollIntoView({block:'center'})
+  }
   const saving=recorder.workspace?'Saving…':'Saved locally'
   let project,clips,items,active,meta,objectURL,session=0,playing=false,raf,frame
   let kit,art,id,currentBrand,preview,loading=0
@@ -538,6 +568,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes,presen
     camera.clock(frame)
     sequence.sourceFrame(frame)
     $('scrub').value=frame
+    if(document.activeElement!==$('seconds-at'))$('seconds-at').value=Number((frame/30).toFixed(3))
     if (document.activeElement!==$('frame')) $('frame').value=frame
     $('prev').disabled=frame===0
     $('next').disabled=frame===meta.frames-1
@@ -610,6 +641,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes,presen
       if (meta) bounds()
     }
     let offset=0
+    $('current-chapter').hidden=clips.length<2
     $('list').replaceChildren(...clips.map((clip,i)=>{
       const row=document.createElement('div')
       row.className='cut-row'
@@ -790,7 +822,16 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes,presen
     $('import-status').textContent=recorder.workspace?'Preparing and uploading media to your workspace. Keep this window open.':track?'Preparing and checking the audio on this computer. Keep this window open.':
       'Preparing and checking a 30 fps editing copy on this computer. Keep this window open.'
     $('cancel-import').textContent='Cancel import'
-    $('importing').querySelector('progress').hidden=false
+    const progress=$('importing').querySelector('progress')
+    progress.hidden=false
+    progress.removeAttribute('value')
+    const began=performance.now()
+    const elapsed=()=>{
+      $('import-time').textContent=(file.size/1048576).toFixed(2)+' MiB · '+Math.floor((performance.now()-began)/1000)+' s elapsed'
+    }
+    elapsed()
+    const timer=setInterval(elapsed,1000)
+    job.signal.addEventListener('abort',()=>clearInterval(timer),{once:true})
     $('importing').showModal()
     try {
       if(track==='image'){
@@ -807,7 +848,12 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes,presen
         cancelImport()
         return
       }
-      const result=await recorder.importMovie(file,job.signal)
+      const result=await recorder.importMovie(file,job.signal,(stage,message)=>{
+        if(importing!==job)return
+        progress.max=3
+        progress.value=stage-1
+        $('import-status').textContent='Step '+stage+' of 3 · '+message
+      })
       if (job!==importing) return
       loadSources()
       const index=items.findIndex(item=>item.run.take===result.id)
@@ -823,7 +869,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes,presen
       $('import-status').textContent=e.message
       $('importing').querySelector('progress').hidden=true
       $('cancel-import').textContent='Close'
-    }
+    } finally {clearInterval(timer)}
   }
   const replacement=setupReplacement({
     readSource,name,items:()=>items,importFile:file=>addFile(file,null,true),
@@ -975,6 +1021,11 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes,presen
     selected().first=0
     trim('last',meta.frames-1)
     seek(0)
+  }
+  $('seconds-at').onchange=()=>{
+    const field=$('seconds-at')
+    if(meta&&Number.isFinite(field.valueAsNumber))seek(field.valueAsNumber*30)
+    field.value=Number((frame/30).toFixed(3))
   }
   $('frame').onchange=()=>seek(+$('frame').value)
   $('prev').onclick=()=>seek(frame-1)

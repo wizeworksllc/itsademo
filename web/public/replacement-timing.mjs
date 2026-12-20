@@ -100,19 +100,26 @@ export function setupReplacementTiming({kit,stop,update}) {
   $('back').onclick=dismiss
   screen.oncancel=e=>{e.preventDefault();dismiss()}
   $('restart').onclick=replay
+  $('quick').onclick=()=>{
+    dismiss()
+    $('play').focus()
+    $('play').click()
+  }
   $('preview').onclick=async()=>{
     if (!proposal || job) return
     stop()
     const active=job=new AbortController()
     const status=$('screen-status')
     movie.hidden=$('restart').hidden=true
-    status.textContent='Preparing the full cut with effects and sound…'
+    $('quick').hidden=false
+    status.textContent='Preparing the full cut with effects and sound… You can skip the wait to check just the replacement without effects.'
     $('back').textContent='Cancel preview'
     screen.showModal()
     try {
       const clips=plan.clips.map((c,i)=>i===index?proposal.clip:c)
       const preview=await prepareCutPreview({...proposal,clips},active.signal,kit)
       if (job!==active) return
+      $('quick').hidden=true
       release=attachPreview(movie,preview)
       status.textContent='Chapter '+(index+1)+' starts at '+stamp(start)+'. '+
         (preview.text?'Separate captions are visible here. The MP4 stays clean.':'Your draft is unchanged.')

@@ -32,7 +32,7 @@ for(const [,route,file] of app('dev.mjs').matchAll(/\['(\/[^']*)',\s*'([^']+\.ht
 for(const [,mode,label] of match(app('access.mjs'),/const modes=\{([^}]+)\}/).matchAll(/(\w+):\['([^']+)'/g))
   add('Account','4175/ · '+mode,label)
 const routes=match(desk,/const routes=\{([^}]+)\}/)
-const labels=new Map([...desk.matchAll(/page==='(\w+)'\?'([^']+)'/g)].filter(x=>x[2].includes(' ')).map(x=>x.slice(1)))
+const labels=new Map([...match(desk,/const title=(page===.+)/).matchAll(/page==='(\w+)'\?'([^']+)'/g)].filter(x=>x[2].includes(' ')).map(x=>x.slice(1)))
 for(const [,page] of routes.matchAll(/(\w+):'/g))add('Sidebar','/workspace · '+page,labels.get(page)||page)
 const library=match(desk,/tabs\('tab',app\?(.+?),detail\)/)
 for(const [i,part] of library.split(':').entries()){
@@ -113,7 +113,8 @@ for(const line of previous.split(marker)[1].split('\n')){
 const missing=[...scores.keys()].filter(key=>!rows.has(key))
 assert(!missing.length,'Review removed keys and archive their history before updating: '+missing.join(', '))
 const groups=Object.groupBy([...rows],([,row])=>row.group)
-let scored=0
+let scored=0,aboveTarget=0
+const pending=[]
 const sections=[]
 for(const [name,items] of Object.entries(groups)){
   sections.push('','### '+name+' · '+items.length,'','| Screen | Key | Design | Ease | Gap to 10 | Persona |','| --- | --- | --- | --- | --- | --- |')
@@ -124,12 +125,21 @@ for(const [name,items] of Object.entries(groups)){
       const valid=/^(?:[1-9]|10)(?: → (?:[1-9]|10))*$/
       assert(valid.test(design)&&valid.test(ease)&&gap&&gap!=='—'&&/P\d\d/.test(who),'Incomplete rating for '+key)
       scored++
+      const [d,e]=[design,ease].map(cell=>Number(cell.split(' → ').at(-1)))
+      if(Math.min(d,e)>9)aboveTarget++
+      else pending.push({key,d,e,gap})
     }
     sections.push('| '+[title,key,...cells].join(' | ')+' |')
   }
 }
 const head=previous.split(marker)[0].replace(/Scored so far: \d+ of \d+ screens/,'Scored so far: '+scored+' of '+rows.size+' screens')
+  .replace(/Above 9 on both axes: \d+ of \d+ screens/,'Above 9 on both axes: '+aboveTarget+' of '+rows.size+' screens')
 const next=head+marker+'\n'+sections.join('\n')+'\n'
 if(process.argv.includes('--write'))writeFileSync(path,next)
 else assert.equal(previous===next,true,'Screen register changed. Review, then regenerate with --write.')
 console.log(scored+' of '+rows.size+' screens across '+sections.filter(x=>x.startsWith('### ')).length+' groups')
+console.log(aboveTarget+' above 9 for both design and ease, '+pending.length+' below target, '+(rows.size-scored)+' unscored')
+if(process.argv.includes('--below-target')){
+  pending.sort((a,b)=>Math.min(a.d,a.e)-Math.min(b.d,b.e)||a.d+a.e-b.d-b.e)
+  for(const {key,d,e,gap} of pending)console.log(d+'/'+e+'  '+key+'  '+gap)
+}

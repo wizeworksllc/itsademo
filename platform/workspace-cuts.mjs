@@ -17,14 +17,23 @@ function privateCopy(post,present) {
   result.innerHTML=`<h2 id="masked-title">Masked copy</h2>
     <p role="status"></p>
     <video controls playsinline hidden aria-label="Silent masked copy"></video>
+    <label hidden>Check mask boundaries<select aria-label="Check mask boundaries"></select></label>
     <div><button class="btn secondary">Cancel</button>
       <a class="btn primary" hidden download>Save masked MP4</a></div>`
   document.body.append(result)
   const video=result.querySelector('video'),link=result.querySelector('a')
   const back=result.querySelector('button'),status=result.querySelector('p')
+  const boundaries=result.querySelector('select')
+  boundaries.onchange=()=>{
+    if(!boundaries.value)return
+    video.pause()
+    video.currentTime=(Number(boundaries.value)+.5)/30
+  }
   let controller,url
   back.onclick=()=>result.close()
   result.onclose=()=>{
+    boundaries.parentElement.hidden=true
+    boundaries.replaceChildren()
     controller?.abort()
     video.pause()
     video.removeAttribute('src')
@@ -51,6 +60,10 @@ function privateCopy(post,present) {
         video.onloadeddata=()=>{
           if (!current()) return
           status.textContent='Check that the masks cover every private detail. This copy has no audio. Your original is unchanged.'
+          boundaries.replaceChildren(new Option('Jump to a frame',''),...plan.ranges.flatMap(({first,last},i)=>[
+            new Option('Mask '+(i+1)+' · Start · frame '+first,String(first)),
+            new Option('Mask '+(i+1)+' · End · frame '+last,String(last))]))
+          boundaries.parentElement.hidden=false
           link.href=url
           link.download='masked-'+id.slice(0,8)+'.mp4'
           link.hidden=false

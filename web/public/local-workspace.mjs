@@ -78,6 +78,10 @@ const backups=setupBackup({
     return index
   }
 })
+if(location.origin==='http://127.0.0.1:4174')$('#account-desk').href='http://127.0.0.1:4175/workspace'
+$('#move-export').onclick=()=>$('#project-file').click()
+$('#share-current').onclick=()=>$('#share-links').click()
+$('#reset-find').onclick=()=>{$('#find').value='';renderLibrary();$('#find').focus()}
 function renderLibrary() {
   $('#list').replaceChildren(...library.projects.map((p, i) => {
     const row = document.createElement('div')
@@ -85,7 +89,8 @@ function renderLibrary() {
     const last = meta.versions.at(-1)
     const current = last && same(last.draft,p)
     const run = current && last.runs.at(-1)
-    row.hidden = !p.name.toLowerCase().includes($('#find').value.toLowerCase().trim())
+    const query=$('#find').value.toLowerCase().trim()
+    row.hidden = ![p.name,p.brand?.name,p.url].some(value=>value?.toLowerCase().includes(query))
     const item = document.createElement('button')
     const cover = document.createElement('span')
     cover.className = 'cover'
@@ -153,7 +158,9 @@ function renderLibrary() {
     row.append(item,backup,historyButton,remove)
     return row
   }))
-  $('#empty').hidden = !!$('#list>div:not([hidden])')
+  const found=document.querySelectorAll('#list>div:not([hidden])').length
+  $('#matches-local').textContent=found+' of '+library.projects.length+(library.projects.length===1?' project':' projects')
+  $('#empty').hidden = found>0
 }
 function dashboard() {
   $('video').pause()

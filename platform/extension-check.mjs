@@ -58,6 +58,18 @@ try{
  if(pairing){
   await act('nav:Devices')
   await act('device:pair')
+  assert.match(await page.innerText('#device-name-hint'),/Start with a letter/)
+  if(!native){
+   for(const width of [360,1440]){
+    await page.setViewportSize({width,height:width===360?780:900})
+    for(const colorScheme of ['light','dark']){
+     await page.emulateMedia({colorScheme})
+     assert.ok(await page.locator('#prompt').evaluate(el=>el.scrollWidth<=el.clientWidth&&el.scrollHeight<=el.clientHeight))
+     await page.locator('#prompt').screenshot({path:folder+'/pair-'+width+'-'+colorScheme+'.png'})
+    }
+   }
+   await page.emulateMedia({colorScheme:null})
+  }
   await page.fill('#prompt [name=name]','!Oak')
   await page.click('#prompt .primary')
   assert.match(await page.innerText('#prompt .error'),/Start with a letter/)
@@ -98,6 +110,7 @@ try{
  await page.selectOption('[data-field=browser]','tab')
  await edit('capture')
  await page.waitForSelector('.tabAuthor:has-text("Choose Capture actions")')
+ assert.equal(await page.locator('.tabGuide li').count(),3)
  assert.ok(await page.isDisabled('[data-ed=video]'))
  await edit('ext:stop')
  assert.equal(requests,0)
@@ -171,6 +184,7 @@ try{
    await wait(80)
   }
   if(!text?.includes(label))throw Error('Expected '+label+' in '+text)
+  if(label==='Capture actions')assert.match(text,/This tab matches\. Link to run saved steps, or capture actions/)
   await evaluate('setTimeout(()=>Array.from(document.querySelectorAll("button")).find(el=>el.textContent==='+JSON.stringify(label)+').click(),10)')
   for(let n=0;n<40;n++){
    await wait(65)
@@ -211,7 +225,11 @@ try{
  assert.equal(site.url(),'https://shop.example/next')
  await press('Finish in Workspace')
  await page.waitForSelector('[data-ed="ext:insert"]')
+ assert.match(await page.locator('.tabAuthor ol strong').first().innerText(),/name/)
+ assert.ok(!(await page.locator('.tabAuthor').innerText()).includes(secret))
  await page.screenshot({path:'platform/.local/extension-review.png'})
+ await edit('ext:missing')
+ assert.equal(await page.locator('[data-test-text]:focus').count(),1)
  await edit('ext:insert')
  await page.waitForSelector('[data-test-text][aria-invalid=true]')
  await page.fill('[data-test-text]','Demo text')
@@ -337,6 +355,11 @@ try{
    .catch(async e=>{console.log(await page.locator('.tabAuthor').innerText(),errors);throw e})
  await checkPrivate()
  assert.ok(reviewTab())
+ await reviewTab().waitForSelector('#elapsed[hidden]',{state:'attached',timeout:4000})
+ await reviewTab().bringToFront()
+ await reviewTab().locator('#sign-in-tab').click()
+ await site.waitForFunction(()=>document.visibilityState==='visible')
+ await checkPrivate()
  const capturing=()=>worker.evaluate(async()=> (await chrome.tabCapture.getCapturedTabs()).some(t=>t.status==='active'))
  assert.equal(await capturing(),false)
  await site.route('https://auth.example/**',r=>r.fulfill({contentType:'text/html',body:'<body style="background:red"><input type="password">'}))
@@ -350,6 +373,7 @@ try{
  assert.equal(await site.innerText('#favorite'),'Clicked')
  const review=reviewTab()
  await review.waitForSelector('video:visible')
+ assert.ok(await review.isHidden('#elapsed'))
  await review.waitForFunction(()=>document.querySelector('video').readyState>=2,null,{timeout:8000})
  await review.screenshot({path:'platform/.local/extension-video.png'})
  const download=review.waitForEvent('download',{timeout:5000})

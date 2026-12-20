@@ -63,6 +63,71 @@ export function setupEditor({persist,checkpoint,portable,bundle}) {
   }
   $('#preview').onclick = () => mode(false)
   $('#script').onclick = () => mode(true)
+  const large=$('#large-view'), screen=$('#screen')
+  const zoom=$('#sample-size input')
+  zoom.oninput=()=>{
+    const size=zoom.value+'%'
+    $('#sample-size output').value=size
+    screen.style.setProperty('--sample-size',size)
+    screen.scrollLeft=(screen.scrollWidth-screen.clientWidth)/2
+  }
+  $('#expand-view').onclick=()=>{
+    $('#large-title').textContent=scriptMode?'Generated CLI script':'Original Forma sample'
+    $('#sample-size').hidden=scriptMode
+    $('#fit-sample').hidden=scriptMode
+    $('#script-nav').hidden=!scriptMode||$('#json').classList.contains('invalid')
+    if(!$('#script-nav').hidden){
+      const select=$('#script-jump'),json=$('#json')
+      select.replaceChildren(new Option('Start of script',''),...project.scenes.map((s,i)=>new Option((i+1)+' · '+s.name,String(i))))
+      select.onchange=()=>{
+        // Jump to a scene header, never to a name embedded in typed text.
+        const line=select.value===''?0:json.textContent.split('\n').reduce((rows,s,i)=>{
+          if(/^      "name":/.test(s))rows.push(i)
+          return rows
+        },[])[Number(select.value)]
+        const offset=json.textContent.split('\n').slice(0,line||0).join('\n').length
+        const range=document.createRange()
+        range.setStart(json.firstChild,offset?offset+1:0)
+        range.collapse(true)
+        json.scrollTop+=range.getBoundingClientRect().top-json.getBoundingClientRect().top-20
+      }
+    }
+    large.append(screen)
+    large.showModal()
+    screen.scrollTop=0
+    if(scriptMode)$('#json').scrollTop=0
+    if(!scriptMode){
+      zoom.value='100'
+      zoom.oninput()
+    }
+  }
+  $('#fit-sample').onclick=()=>{zoom.value='100';zoom.oninput();screen.scrollTop=0}
+  $('#jump-feedback').onclick=()=>{
+    const tab=$('#show-inbox')
+    tab.click()
+    tab.focus({preventScroll:true})
+    tab.scrollIntoView({block:'start'})
+  }
+  for(const [button,target] of [['jump-details','.run-panel'],['jump-player','#movie'],['jump-notes','#note']]){
+    $('#'+button).onclick=()=>{
+      const destination=$(target)
+      destination.focus({preventScroll:true})
+      destination.scrollIntoView({block:'start'})
+    }
+  }
+  for(const control of document.querySelectorAll('#handoff .terminal-line button')){
+    const label=control.textContent
+    control.onclick=async()=>{
+      try{await navigator.clipboard.writeText(control.previousElementSibling.textContent);control.textContent='Copied'}
+      catch{const selection=window.getSelection();selection.selectAllChildren(control.previousElementSibling);control.textContent='Select and copy'}
+      setTimeout(()=>control.textContent=label,2000)
+    }
+  }
+  $('#exit-view').onclick=()=>large.close()
+  large.onclose=()=>{
+    $('.viewer-caption').before(screen)
+    screen.scrollLeft=0
+  }
 
   function sorting(items, index, kind) {
     const group = document.createElement('div')

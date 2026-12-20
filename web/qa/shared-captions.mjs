@@ -46,6 +46,7 @@ try {
     await page.waitForSelector('#approve:enabled')
   }
   const create=async()=>{
+    await page.locator('#title-setting:not([open]) summary').click()
     await page.fill('#share-title','Your first project in Forma')
     await click('#share-create')
     await page.waitForSelector('#share-url:visible')

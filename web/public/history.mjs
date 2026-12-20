@@ -111,7 +111,7 @@ export function setupHistory({entry,project,save,refresh,restore,recorder,restor
     refresh()
     show('Approval cleared. The recording is still available.')
   }
-  function compare() {
+  function compare(index) {
     const versions = entry().versions
     const choices = [...versions.map((v,i)=>({label:title(v,i),draft:v.draft})),{label:'Current draft',draft:project()}]
     const left = $('compare-from'), right = $('compare-to')
@@ -127,6 +127,13 @@ export function setupHistory({entry,project,save,refresh,restore,recorder,restor
         row.append(text('b',field),text('span',from || '—'),text('span',to || '—'))
         return row
       }))
+    }
+    if(Number.isInteger(index)){left.selectedIndex=index;right.selectedIndex=versions.length}
+    $('reverse-compare').onclick=()=>{
+      const prior=left.selectedIndex
+      left.selectedIndex=right.selectedIndex
+      right.selectedIndex=prior
+      render()
     }
     left.onchange = right.onchange = render
     render()
@@ -187,7 +194,8 @@ export function setupHistory({entry,project,save,refresh,restore,recorder,restor
       },'rerun')
       rerun.insertAdjacentHTML('afterbegin',icon('repeat')+' ')
       rerun.disabled = recorder.running()
-      head.append(caption,copy,edit,rerun)
+      caption.lastElementChild.append(' · '+version.runs.length+(version.runs.length===1?' take':' takes'))
+      head.append(caption,action('Compare with draft',()=>compare(i)),copy,edit,rerun)
       row.append(head)
       for (const run of [...version.runs].reverse()) {
         const line = document.createElement('p')
@@ -215,6 +223,17 @@ export function setupHistory({entry,project,save,refresh,restore,recorder,restor
       }
       return row
     }).reverse())
+    const choice=$('version-choice')
+    const multiple=versions.some(v=>v.runs.length>1)
+    $('version-filter').hidden=versions.length<2&&!multiple
+    choice.replaceChildren(new Option('All versions and takes',''),...(multiple?[new Option('Latest take per version','latest')]:[]),
+      ...versions.map((v,i)=>new Option(title(v,i),String(i))).reverse())
+    choice.onchange=()=>{
+      for(const [index,row] of [...$('records').children].entries()){
+        row.hidden=!['','latest'].includes(choice.value)&&versions.length-1-index!==Number(choice.value)
+        row.querySelectorAll('p').forEach((take,i)=>{take.hidden=choice.value==='latest'&&i>0})
+      }
+    }
     loadFeedbackCounts(counters)
     if (!versions.length) $('records').textContent = 'Save your first version to compare changes or rerun it later.'
     if (!modal.open) modal.showModal()

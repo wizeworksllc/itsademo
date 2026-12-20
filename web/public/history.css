@@ -58,3 +58,5 @@
   #changes>div{font-size:13px;column-gap:7px}
   #changes span{padding:8px}
 }
+#version-filter{display:flex;align-items:center;gap:10px;margin-top:14px}
+#version-choice{min-width:0;max-width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:white;color:inherit}

@@ -94,6 +94,10 @@ export function setupCamera({commit,focus,seek,returnToSource}) {
     $('frame').textContent='Frame '+frame
     $('zoom').disabled=$('wide').disabled=!ok
     $('focus').disabled=!ok || current().zoom>=3
+    const move=$('adjust'),label=move.querySelector('small')
+    const instruction=current().zoom===1?'Zoom 2× and move 1 px':'Move 1 px'
+    if(label.textContent!==instruction)label.textContent=instruction
+    for(const button of move.querySelectorAll('button'))button.disabled=!ok
     $('hold').disabled=!ok || !prior()
     const help=!inside(clip,n)?'Seek inside the clip to add a keyframe.':
       !ok?'Remove a keyframe to add another.':
@@ -218,10 +222,16 @@ export function setupCamera({commit,focus,seek,returnToSource}) {
       const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]
       if (!delta || !enabled()) return
       e.preventDefault()
-      const view=current(),step=e.shiftKey?10:1
-      save(shot(view.zoom===1?2:view.zoom,view.x+step*delta[0]/meta.width,view.y+step*delta[1]/meta.height))
+      adjust(delta,e.shiftKey?10:1)
     }
   }
+  function adjust(delta,step){
+    if(!enabled()||drag)return
+    const view=current()
+    save(shot(view.zoom===1?2:view.zoom,view.x+step*delta[0]/meta.width,view.y+step*delta[1]/meta.height))
+  }
+  for(const button of $('adjust').querySelectorAll('button'))
+    button.onclick=()=>adjust(button.dataset.offset.split(',').map(Number),1)
   return {
     clock,busy:()=>!!drag,
     draw(c,source,n) {

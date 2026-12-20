@@ -3,6 +3,7 @@
 function createMovie(tab,cloud){
   const key=crypto.randomUUID(),url=chrome.runtime.getURL('review.html#'+key)
   let port,pending,closed=false,heartbeat,reviewId
+  let paused=false
   const fail=()=>Error('The recorder disconnected. No video was saved. Check tab access and try again.')
   function close(){
     if(closed)return
@@ -16,7 +17,11 @@ function createMovie(tab,cloud){
     if(p.name!=='movie:'+key||p.sender?.url!==url||p.sender.frameId!==0||port)return
     port=p
     p.onDisconnect.addListener(close)
-    p.onMessage.addListener(m=>{if(m.op===pending?.op)pending.resolve()})
+    p.onMessage.addListener(m=>{
+      if(m.op==='focus-private'&&paused&&!closed&&p.sender.tab?.id===reviewId){
+        void chrome.tabs.update(tab,{active:true}).catch(()=>{})
+      }else if(m.op===pending?.op)pending.resolve()
+    })
   }
   async function wait(op,send){
     if(closed)throw fail()
@@ -43,14 +48,19 @@ function createMovie(tab,cloud){
     close,
     check(){if(closed)throw fail()},
     async start(viewport){
+      paused=false
       if(!port)await open()
       const id=await chrome.tabCapture.getMediaStreamId({targetTabId:tab,consumerTabId:reviewId})
       await wait('start',()=>port.postMessage({op:'start',id,viewport,cloud}))
     },
     async pause(){
-      if(port)await wait('private',()=>port.postMessage({op:'private'}))
+      if(port){
+        await wait('private',()=>port.postMessage({op:'private'}))
+        paused=true
+      }
     },
     async finish(cloud){
+      paused=false
       if(!port)throw Error('The scenario needs a step to record after sign-in.')
       await wait('finish',()=>port.postMessage({op:'finish',cloud}))
       close()

@@ -123,3 +123,6 @@ footer .inline{margin:auto 0 auto auto}
   dialog{padding:22px}
 }
 @media(max-width:370px){.links .btn .icon{display:none}.actions .btn{padding-inline:10px}.logo{width:114px}}
+.cli-command{display:flex;align-items:center;gap:8px;margin:8px 0;background:var(--ink);border-radius:9px;padding-right:8px}
+#guide .cli-command pre{flex:1;min-width:0;margin:0;padding:10px}
+.cli-command button{color:white;border:1px solid #ffffff60;border-radius:6px;min-height:36px;padding:6px 10px}

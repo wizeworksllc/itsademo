@@ -126,3 +126,27 @@ Evidence is local in recordings/personas/P09/. Screenshot sets use 1440 × 900 a
 | 04:36:29 | 4 | Keyboard selection of two, reviewed 2 and 4 clicks or inputs on the same origin. Escape left no active job. | local evidence |
 | 04:36:29 | 5 | Confirmed both at 04:33:27. Queued together, Locate first. Both finished. Reload lost queue (#019) then preserved both rows after repair. | local evidence |
 | 04:36:29 | 6 | Both private reviews downloaded. Only one source per scenario in Combine videos (#020). Joined the ordered lesson locally. HTTP 200 and changing UUID visible in response. | local evidence |
+
+## December 20 follow-up on the 8/8 screens
+
+The [screen retest](eight-by-eight.md) revisited these tasks in local browser checks. The original journey, elapsed times and delivery evidence above remain unchanged.
+
+- [Missing website content](issues/045-missing-content.md)
+- [Scenario timing, effects and step creation](issues/047-scenario-input.md)
+- [Choosing a recording method](issues/052-recording-route.md)
+- [Private field visibility after resizing](issues/053-private-focus.md)
+
+### December 20, 2026 · [Shared screen retests](remaining-eights.md)
+
+- [Getting to the right field or control](issues/063-workspace-entry.md)
+- [Reviewing a proposal or choosing an existing recording](issues/065-recording-review.md)
+- [Knowing where a recording goes and how to return](issues/066-recording-recovery.md)
+- [Deciding whether to open a cloud or extension session](issues/067-recording-decisions.md)
+
+### December 20, 2026 · [9/9 follow-up](nine-by-nine.md)
+
+- [Finding a recent take from Home or a scenario](issues/078-home-and-overview.md)
+- [Reviewing changes and finding a scene](issues/079-long-comparisons.md)
+- [Choosing the right setup command](issues/082-terminal-pairing.md)
+- [Starting a private batch, assembling footage and adding a scene](issues/084-scenario-choices.md)
+- [Checking a connection and returning to a field](issues/085-preview-controls.md)

@@ -10,10 +10,11 @@ export async function privatePanel(post,job,session,site,provider,manageResource
   const on=(el,type,handler)=>el.addEventListener(type,handler,{signal:events.signal})
   let channel,after=0,ready=null,waiting=0,starting=false,complete=false,epoch
   const ring=$('ring'),field=$('field'),navigation=[...panel.querySelectorAll('[data-key],[data-scroll]')]
-  let blocked=[],review,selected,follow=false
+  let blocked=[],review,selected,follow=false,manualZoom=false
   const clearField=()=>{
     selected=undefined
     ring.hidden=true
+    $('locate').hidden=true
     text.value=''
     text.disabled=$('send').disabled=true
     field.textContent='No field selected'
@@ -29,6 +30,11 @@ export async function privatePanel(post,job,session,site,provider,manageResource
     Object.assign(ring.style,{left:100*x/canvas.width+'%',top:100*y/canvas.height+'%',
       width:100*width/canvas.width+'%',height:100*height/canvas.height+'%'})
     ring.hidden=false
+    $('locate').hidden=!editable
+    if (editable && changed && !manualZoom && view.clientWidth<600) {
+      view.classList.add('zoomed')
+      $('zoom').textContent='Fit screen'
+    }
     if (changed && view.classList.contains('zoomed')) centerRing()
     if (editable) {
       text.disabled=$('send').disabled=false
@@ -42,6 +48,11 @@ export async function privatePanel(post,job,session,site,provider,manageResource
     view.scrollLeft=ring.offsetLeft+(ring.offsetWidth-view.clientWidth)/2
     view.scrollTop=ring.offsetTop+(ring.offsetHeight-view.clientHeight)/2
   }
+  // Rotation or a window resize changes the scale of the browser image.
+  const viewportObserver=new ResizeObserver(()=>{
+    if(view.classList.contains('zoomed')) centerRing()
+  })
+  viewportObserver.observe(view)
   const hide=()=>{
     canvas.hidden=true
     canvas.width=0
@@ -84,7 +95,13 @@ export async function privatePanel(post,job,session,site,provider,manageResource
     send({type:'click',x:Math.floor((event.clientX-rect.left)*canvas.width/rect.width),
       y:Math.floor((event.clientY-rect.top)*canvas.height/rect.height)})
   })
+  on($('locate'),'click',()=>{
+    centerRing()
+    view.scrollIntoView({block:'center'})
+    if(!text.disabled)text.focus({preventScroll:true})
+  })
   on($('zoom'),'click',()=>{
+    manualZoom=true
     $('zoom').textContent=view.classList.toggle('zoomed')?'Fit screen':'Zoom in'
     centerRing()
   })
@@ -176,6 +193,7 @@ export async function privatePanel(post,job,session,site,provider,manageResource
       await wait(220)
     }
   } finally {
+    viewportObserver.disconnect()
     events.abort()
     queue.length=0
     hide()

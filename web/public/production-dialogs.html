@@ -13,7 +13,7 @@
   <div class="cut-work">
     <section class="cut-main">
       <div class="cut-line"><h3 id="cut-heading">Source preview</h3><span id="cut-meta"></span><h3 id="seq-heading">Sequence preview</h3></div>
-      <div class="cut-screen">
+      <div class="cut-viewport"><div class="cut-screen">
         <video id="cut-video" playsinline controls preload="auto" aria-label="Source recording" hidden></video>
         <canvas id="ann-stage" hidden aria-label="Position annotation with arrow keys" tabindex="-1"></canvas>
         <canvas id="cam-stage" hidden aria-label="Camera view. Click to zoom or drag to pan. Use arrow keys to move the camera."></canvas>
@@ -29,6 +29,11 @@
             <button id="cut-import-first" class="btn secondary"><i data-icon="upload"></i>Import MP4</button>
           </div>
         </div>
+      </div></div>
+      <div class="cut-jumps">
+        <button id="cut-enlarge" aria-pressed="false">Enlarge preview</button>
+        <button id="cut-controls">Edit controls ↓</button>
+        <label id="cut-pan" hidden>View position<input type="range" min="0" max="100" value="50"></label>
       </div>
       <section id="revision-panel" aria-label="Feedback on the reviewed video" hidden>
         <div class="revision-tools">
@@ -113,6 +118,7 @@
           <button id="cut-play"><i data-icon="play"></i> Play trim</button>
           <button id="cut-prev" aria-label="Previous frame">‹</button>
           <button id="cut-next" aria-label="Next frame">›</button>
+          <label>Source seconds <input id="cut-seconds-at" type="number" min="0" step="any" inputmode="decimal"></label>
           <label>Frame <input id="cut-frame" type="number" min="0"></label>
           <small id="cut-end"></small>
         </div>
@@ -145,6 +151,7 @@
       <p id="cut-error" role="alert" hidden></p>
     </section>
     <section class="cut-side">
+      <button id="cut-to-preview">Back to preview ↑</button>
       <div class="cut-line">
         <div class="mix-tabs" role="group" aria-label="Assembly controls">
           <button id="mix-chapters" aria-pressed="true" aria-controls="cut-chapters">Chapters</button>
@@ -196,6 +203,7 @@
           <p id="cam-help"></p>
           <div id="cam-controls">
             <div class="cam-map"><canvas id="cam-map" tabindex="0" aria-label="Choose camera center on full recording. Use arrow keys to adjust."></canvas></div>
+            <div id="cam-adjust" class="fineAdjust" role="group" aria-label="Move camera"><small>Move 1 px</small><button type="button" data-offset="-1,0" aria-label="Move camera left">←</button><button type="button" data-offset="0,-1" aria-label="Move camera up">↑</button><button type="button" data-offset="0,1" aria-label="Move camera down">↓</button><button type="button" data-offset="1,0" aria-label="Move camera right">→</button></div>
             <div class="cut-line cam-level"><label for="cam-zoom">Zoom</label><output id="cam-value" for="cam-zoom"></output></div>
             <input id="cam-zoom" type="range" min="100" max="300" step="1">
             <div class="cam-tools">
@@ -223,6 +231,7 @@
           <p id="ann-help"></p>
           <div id="ann-list" aria-label="Annotations on this clip"></div>
           <div id="ann-fields" hidden>
+            <div id="ann-adjust" class="fineAdjust" role="group" aria-label="Move overlay"><small>Move 1 px</small><button type="button" data-offset="-1,0" aria-label="Move overlay left">←</button><button type="button" data-offset="0,-1" aria-label="Move overlay up">↑</button><button type="button" data-offset="0,1" aria-label="Move overlay down">↓</button><button type="button" data-offset="1,0" aria-label="Move overlay right">→</button></div>
             <label id="ann-label">Label<input id="ann-text" maxlength="100" autocomplete="off"></label>
             <div class="cut-line ann-format">
               <label>Color<input type="color" id="ann-color"></label>
@@ -269,6 +278,7 @@
         <b>Chapter order</b>
         <button id="cut-batch" aria-controls="chapter-selection" aria-haspopup="dialog"><i data-icon="film"></i>Edit chapters</button>
       </div>
+      <button id="cut-current-chapter" class="btn secondary">Find selected chapter</button>
       <div id="cut-list" aria-label="Chapter order"></div>
       <div id="cut-details" hidden>
         <label id="cut-name-field">Chapter name<input id="cut-title" maxlength="80"></label>
@@ -308,12 +318,14 @@
       <input type="range" id="swap-scrub" aria-label="Compare source frames">
       <output id="swap-time"></output>
     </div>
+    <button id="swap-to-time" class="btn secondary">Adjust timing ↓</button>
     <p>Compare muted source footage before effects. Scrub to align the two ranges.</p>
-    <div class="swap-range">
+    <div class="swap-range" tabindex="-1">
       <label>Use<select id="swap-range"></select></label>
       <div><label>First frame<input id="swap-first" type="number" min="0" step="1"></label><button id="swap-in">Start here</button></div>
       <div><label>Last frame<input id="swap-last" type="number" min="0" step="1"></label><button id="swap-out">End here</button></div>
     </div>
+    <button id="swap-to-source" class="btn secondary">Back to frames ↑</button>
     <div class="swap-settings">
       <label><input id="swap-mute" type="checkbox"> Mute clip</label>
       <label id="swap-effects-label"><input id="swap-effects" type="checkbox"> Keep camera and annotations</label>
@@ -345,6 +357,7 @@
   <p id="swap-screen-status" role="status"></p>
   <video id="swap-movie" controls playsinline aria-label="Proposed edit" hidden></video>
   <div class="swap-actions">
+    <button class="btn secondary" id="swap-quick">Play replacement only</button>
     <button class="btn secondary" id="swap-restart" hidden>Replay change</button>
     <button class="btn primary" id="swap-back">Back to replacement</button>
   </div>
@@ -382,12 +395,14 @@
       <option value="time">Keep timestamp</option>
     </select>
   </div>
+  <p id="playback-hint" role="status"></p>
   <div id="playback-stage">
     <video id="playback-a" controls playsinline aria-label="Saved cut preview" hidden></video>
     <video id="playback-b" controls playsinline aria-label="Current edit preview" hidden></video>
     <div id="playback-message">
       <progress aria-label="Preparing preview"></progress>
-      <p id="playback-state" role="status"></p>
+      <p id="playback-state" role="status"></p><small id="playback-elapsed" hidden></small>
+      <label id="playback-start" hidden>Start preview at <select id="playback-start-chapter"></select></label>
       <button id="playback-retry" class="btn secondary" hidden>Retry</button>
     </div>
   </div>
@@ -399,7 +414,7 @@
       <button id="playback-next" aria-label="Next frame" title="Next frame"><i data-icon="arrow"></i></button>
     </div>
   </div>
-  <p id="playback-hint" role="status"></p>
+
   <div id="playback-footer">
     <button id="playback-back" class="btn secondary">Back to saved cuts</button>
     <label hidden><input type="checkbox" id="playback-inspect"> Inspect frame</label>
@@ -424,6 +439,7 @@
     <span id="batch-count" role="status"></span>
     <button id="batch-all">Select all</button>
     <button id="batch-clear">Clear</button>
+    <button id="batch-check" aria-controls="batch-result">Review order ↓</button>
   </div>
   <div id="batch-list" role="group" aria-label="Chapters in the current edit"></div>
   <div id="batch-tracks">
@@ -431,7 +447,7 @@
     <label>Voiceover<select id="batch-voice"></select></label>
     <label>Music<select id="batch-music"></select></label>
   </div>
-  <div id="batch-result" role="status" hidden>
+  <div id="batch-result" role="status" tabindex="-1" hidden>
     <strong id="batch-total"></strong>
     <ol id="batch-order" aria-label="Resulting chapter order"></ol>
     <p id="batch-note" hidden></p>
@@ -469,6 +485,7 @@
     <label><span id="reuse-destination">In the current edit</span><select id="reuse-target"></select></label>
     <label id="reuse-range" hidden>Through<select id="reuse-through"></select></label>
   </div>
+  <p id="reuse-route" role="status"></p>
   <label id="reuse-lines">Captions<select id="reuse-captions">
     <option value="fixed">Keep current times</option>
     <option value="follow">Move current captions with the edit</option>
@@ -496,6 +513,7 @@
   <h2 id="cut-import-heading">Importing MP4</h2>
   <progress aria-label="Preparing editing copy"></progress>
   <p id="cut-import-status" role="status"></p>
+  <small id="cut-import-time" role="timer"></small>
   <button class="btn secondary" id="cut-cancel-import">Cancel import</button>
 </dialog>
 <dialog id="masks" aria-labelledby="masks-heading">
@@ -536,6 +554,9 @@
           <label>Last<input id="mask-last" type="number" min="0"></label>
           <button id="mask-in">Start here</button><button id="mask-out">End here</button>
         </div>
+        <div class="mask-checks"><button id="mask-see-first">View first frame</button><button id="mask-see-last">View last frame</button></div>
+      <button id="mask-split" disabled>Split mask at current frame</button>
+        <small id="mask-split-hint">Seek inside the mask, then split to move it from that frame onward.</small>
         <div class="mask-top"><b>Position &amp; size</b><label>Fill <input type="color" id="mask-color"></label></div>
         <div class="mask-grid">
           <label>X<input id="mask-x" type="number" min="0"></label>
@@ -562,11 +583,14 @@
     <section class="brand-shelf">
       <h3>Brand library</h3>
       <button id="new-brand" class="btn secondary"><i data-icon="plus"></i>New brand</button>
+      <input type="search" id="kit-filter" placeholder="Find a brand" aria-label="Find a brand">
+      <small id="kit-count" role="status"></small>
       <div id="kits"></div>
       <button id="import-brand" class="btn quiet"><i data-icon="folder"></i>Import brand</button>
       <input type="file" hidden id="kit-file" accept=".json">
     </section>
     <section class="brand-workspace">
+      <button id="brand-to-identity" class="brand-jump btn secondary">Edit brand identity ↓</button>
       <div class="brand-tools">
         <h3>Preview</h3>
         <div class="modes" role="group" aria-label="Preview card">
@@ -575,7 +599,8 @@
           <button data-view="outro" aria-pressed="false">Outro</button>
         </div>
       </div>
-      <div class="proof">
+      <button type="button" id="proof-zoom" aria-pressed="false">Enlarge card</button>
+      <div class="proof" tabindex="0" aria-label="Card preview. Scroll to inspect the enlarged card.">
         <canvas id="proof" width="1440" height="810" aria-label="Brand layout preview"></canvas>
       </div>
       <div class="brand-caption"><span id="proof-caption"></span><span>16:9</span></div>
@@ -593,6 +618,7 @@
       </div>
     </section>
     <section class="brand-inspector">
+      <button id="brand-to-preview" class="brand-jump btn secondary">Back to preview ↑</button>
       <h3>Identity</h3>
       <label class="field">Brand name<input id="kit-name" maxlength="64"></label>
       <div class="brand-art">

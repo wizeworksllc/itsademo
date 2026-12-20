@@ -100,6 +100,7 @@ export function setupReview({versions, current, edit, save, download, approve, m
   function renderSteps(verified) {
     const items = $('#run-steps')
     items.replaceChildren()
+    $('#fine-seek').hidden=true
     times = []
     $('#summary').textContent = ''
     if (!report) {
@@ -181,6 +182,13 @@ export function setupReview({versions, current, edit, save, download, approve, m
       ? 'Select an instruction to jump to it. Times are estimates based on action durations.'
       : 'To jump to an instruction, open the MP4 that matches the report.'
     if (verified) times = offsets(report,movie.duration)
+    $('#fine-seek').hidden=!verified
+    $('#fine-seek').onclick=event=>{
+      const delta=Number(event.target.dataset.nudge)
+      if(!verified||!delta)return
+      movie.pause()
+      movie.currentTime=Math.min(movie.duration,Math.max(0,movie.currentTime+delta))
+    }
     let previous
     for (const [i,s] of report.steps.entries()) {
       if (s.scene !== previous || s.step === 1) {

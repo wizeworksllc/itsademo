@@ -86,6 +86,14 @@ export function workspaces(db,origin,brands) {
     const {selected,active}=scope
     requireThat(active.role==='owner',403)
     let {name,example}=body,json=null,style=null
+    // Resolve the same presentation switches as the Style editor, without
+    // sending the kit's artwork to the new-demo form or storing it in drafts.
+    if ('brandId' in body) {
+      requireThat(!edit && !('kit' in body) && !body.draft?.brand)
+      const kit=await brands.get(active.id,body.brandId)
+      style={...presentation(kit),brand:{id:body.brandId,name:kit.name}}
+      if ('draft' in body) body.draft={...body.draft,...style}
+    }
     if ('draft' in body) {
       if ('kit' in body) {
         requireThat(!edit && body.draft && !body.draft.brand)

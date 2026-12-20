@@ -9,6 +9,18 @@ const time = seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).
 let grant,checking=false,stopped=false,timer,sending=false
 document.body.classList.toggle('embed',embedded)
 document.querySelector('header').hidden = embedded
+if(embedded){
+  const zoom=$('magnify'), viewport=player.parentElement
+  zoom.hidden=false
+  zoom.onclick=()=>{
+    const on=viewport.classList.toggle('zoomed')
+    zoom.setAttribute('aria-pressed',String(on))
+    zoom.textContent=on?'Fit video':'Zoom 2×'
+    viewport.scrollTo((viewport.scrollWidth-viewport.clientWidth)/2,(viewport.scrollHeight-viewport.clientHeight)/2)
+    if(on){viewport.tabIndex=0;viewport.focus({preventScroll:true})}
+    else viewport.removeAttribute('tabindex')
+  }
+}
 window.onhashchange = ()=>location.reload()
 
 let trackId,cues=[],rows=[],current=-1,track,blob
@@ -180,6 +192,7 @@ async function check() {
       document.title = grant.title+' • ItsaDemo!'
       $('until').textContent = grant.expires ? 'Expires '+new Date(grant.expires).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}) : ''
       $('feedback').hidden = !review
+      $('write-note').hidden=!review
       player.setAttribute('aria-label',grant.title)
       player.src = url+'/'+grant.revision+'.mp4'
       showChapters()
@@ -228,6 +241,8 @@ player.ontimeupdate = ()=>{
   markLine()
 }
 player.onseeked=()=>markLine()
+$('write-note').onclick=()=>{player.pause();$('note').focus()}
+$('back-video').onclick=()=>{player.focus();player.scrollIntoView({block:'center'})}
 $('note').onfocus = ()=>player.pause()
 $('note-form').onsubmit = event=>{
   event.preventDefault()

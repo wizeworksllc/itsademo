@@ -1,9 +1,9 @@
-import {esc,ic,notify,videoKind as name,videoAccess as visibility,editLabel,videoDuration} from './desk-ui.mjs'
+import {takeStamp,esc,ic,notify,videoKind as name,videoAccess as visibility,editLabel,videoDuration} from './desk-ui.mjs'
 import {checkReport} from './evidence.mjs'
 import {markers,downloadReport} from './review-markers.mjs'
 
 const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
-const when=t=>new Date(t).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})
+
 
 // Only refresh the list. Never replace a playing movie or paint over a draft.
 export function scenarioVideos({api,root,signal,media,edit,review,resume,remember}){
@@ -46,7 +46,7 @@ export function scenarioVideos({api,root,signal,media,edit,review,resume,remembe
   box.innerHTML=`<div class="cap"><h3>All videos (${total??0})</h3><small>${pending?pending+' in progress':'Newest first'}</small></div>`+
    visible.map(j=>`<button class="take" aria-pressed="${j.id===selected}" data-select="${j.id}">
     <span class="still"><video muted preload="metadata" playsinline src="${media(j,'movie')}#t=0.1"></video><time>${videoDuration(j.seconds)}</time></span>
-    <span><strong>${name(j)} ${j===rows[0]?'<em>Latest</em>':j===latest?'<em>Latest recording</em>':''}</strong><small>${when(j.time)}</small>
+    <span><strong>${name(j)} ${j===rows[0]?'<em>Latest</em>':j===latest?'<em>Latest recording</em>':''}</strong><small>${takeStamp(j)}</small>
     <small>${ic(j.shared?'link':'lock')} ${visibility(j)}</small></span></button>`).join('')+
    (more?'<button class="more">Load older videos</button>':'')
   box.scrollTop=y
@@ -63,7 +63,7 @@ export function scenarioVideos({api,root,signal,media,edit,review,resume,remembe
    target.innerHTML=`<p class="empty">${failed?'Could not load videos.':total===undefined?'Checking recordings…':'Completed videos saved to Workspace will appear here. Choose Record video to make a take.'}</p>`
    return
   }
-  target.innerHTML=`<div class="cap"><div><h3>${name(j)}</h3><small>${when(j.time)} · <span data-access>${visibility(j)}</span></small></div>
+  target.innerHTML=`<div class="cap"><div><h3>${name(j)}</h3><small>${takeStamp(j)} · <span data-access>${visibility(j)}</span></small></div>
     <div class="row"><button data-review>Review &amp; share</button><a download class="button" href="${media(j,'download')}">${ic('download')} Download MP4</a>
     ${edit&&editLabel(j)?'<button data-cut class="primary">'+ic('film')+' '+editLabel(j)+'</button>':''}</div></div>
     <video class="viewer" controls playsinline preload="metadata" src="${media(j,'movie')}"></video>
@@ -93,6 +93,18 @@ export function scenarioVideos({api,root,signal,media,edit,review,resume,remembe
    jumps.innerHTML=`<div class="between"><strong>${points.length?j.assembled?'Chapters':'Jump to scene':'Video details'}</strong>
     <button class="plain">${ic('download')} Report</button></div><div class="jumpList"></div>`
    jumps.querySelector('button').onclick=()=>downloadReport(r,id)
+   if(points.length){
+    const select=document.createElement('select')
+    select.setAttribute('aria-label','Go to scene')
+    select.append(new Option('Go to scene…',''),...points.map(p=>new Option(clock(p.at)+' · '+p.name,String(p.at))))
+    select.onchange=()=>{
+     if(select.value==='')return
+     v.currentTime=Number(select.value)
+     select.value=''
+     v.play().catch(()=>{})
+    }
+    target.querySelector('.cap .row').append(select)
+   }
    const buttons=points.map(({at,name})=>{
     const b=document.createElement('button')
     b.innerHTML=`<small>${clock(at)}</small>${esc(name)}`

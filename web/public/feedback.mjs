@@ -195,7 +195,7 @@ export function setupFeedback({movie,download}) {
     clearTimeout(active?.timer)
     active = null
     select(false)
-    $('review-tabs').hidden = true
+    $('review-tabs').hidden = $('jump-feedback').hidden = true
     $('details-heading').hidden = false
     $('feedback-filter').value = 'all'
     $('feedback-count').textContent = ''
@@ -304,7 +304,7 @@ export function setupFeedback({movie,download}) {
   return {reset,open(take,sha256,editAt) {
     reset()
     active = {take,sha256,notes:[],sequence:0,editAt}
-    $('review-tabs').hidden = false
+    $('review-tabs').hidden = $('jump-feedback').hidden = false
     $('details-heading').hidden = true
     render()
     update()

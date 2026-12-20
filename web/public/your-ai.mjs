@@ -25,3 +25,13 @@ for (const [id, data, filename] of [['draft',draft,'demo.itsademo.json'],['scena
     setTimeout(() => URL.revokeObjectURL(link.href),30000)
   }
 }
+document.querySelector('#copy-example').onclick=async()=>{
+  const request=document.querySelector('.recipe blockquote'), status=document.querySelector('#copy-outcome')
+  try{
+    await navigator.clipboard.writeText(request.textContent.replace(/^“|”$/g,''))
+    status.textContent='Copied. Paste into your existing conversation.'
+  }catch{
+    getSelection().selectAllChildren(request)
+    status.textContent='Example selected. Use Copy to keep it.'
+  }
+}

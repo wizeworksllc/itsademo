@@ -33,6 +33,7 @@
       <p>Turn a browser workflow into a polished video. When your app changes, rerun the script and get a fresh demo.</p>
       <div class="actions">
         <a class="btn primary" href="/workspace">Create a demo <i data-icon="arrow"></i></a>
+        <a id="dev-workspace" class="inline" hidden>Account Workspace ↗</a>
         <button class="btn secondary" id="watch"><i data-icon="play"></i>Watch demo</button>
       </div>
     </div>
@@ -110,12 +111,13 @@
   <button class="close" aria-label="Close"><i data-icon="close"></i></button>
   <h2 id="guide-title">Record with the CLI</h2>
   <p>Use Node 22 or newer, Chrome or Edge, and FFmpeg with libx264. In a fresh ItsaDemo checkout, install dependencies and check the CLI.</p>
-  <pre>npm ci
-node bin/itsademo.js --help</pre>
-  <p>In Workspace, choose <b>Brand and export</b> and download your CLI script and save it as <code>demo.json</code> in the repository root. Keep this server running for the Forma example.</p>
-  <pre>node bin/itsademo.js validate demo.json
-node bin/itsademo.js record demo.json --out demo.mp4</pre>
-  <p>Recording performs the actions in a real browser. Check the target site and use a test account. Choose a new output filename for each run.</p>
+  <a class="inline" href="#verify-script" id="guide-skip">Already set up? Jump to validation ↓</a>
+  <pre>npm ci</pre>
+  <pre>node bin/itsademo.js --help</pre>
+  <p>Open the scenario in Workspace and choose <b>Script → Download CLI script</b>. Save it as <code>demo.json</code> in the repository root. For a branded scenario, extract the CLI bundle there instead. Private sign-in steps require the extension.</p>
+  <pre id="verify-script" tabindex="-1">node bin/itsademo.js validate demo.json</pre>
+  <p>Recording performs real actions. Check the site, use a test account and choose a new filename for each run.</p>
+  <pre>node bin/itsademo.js record demo.json --out demo.mp4</pre>
   <a class="btn primary" href="/workspace">Open Workspace <i data-icon="arrow"></i></a>
 </dialog>
 </body>

@@ -22,3 +22,6 @@ a{background:#cf222e;color:white;border-color:#cf222e;text-decoration:none}
 #cloud input{accent-color:#cf222e}
 #send{background:#cf222e;color:white}
 #send:disabled{opacity:.55;cursor:progress}
+#jump-cloud,#jump-video{margin-bottom:12px}
+#cloud h2{scroll-margin-top:16px}
+@media(max-width:560px){main{margin:0 auto}video{max-height:43vh}button,footer a{min-height:44px}}

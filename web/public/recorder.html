@@ -19,6 +19,7 @@
     <div>
       <p class="eyebrow">ItsaDemo! Scenario Recorder</p>
       <h1 id="title">Record a walkthrough<span>.</span></h1>
+      <nav class="guide-links" aria-label="On this page"><a href="#sample">Try a sample</a><a href="#steps">Capture actions</a><a href="#video">Make a video</a><a href="#help">Troubleshoot</a></nav>
       <p>Use your own browser to show how a website works. Start with a tab where you’re already signed in. Use a test account and hide anything private.</p>
       <a class="btn primary" href="https://studio.itsademo.app/workspace">Open Workspace <span>→</span></a>
     </div>
@@ -30,14 +31,14 @@
     </aside>
   </section>
   <section class="guide">
-    <h2>Try a sample</h2>
+    <h2 id="sample" tabindex="-1">Try a sample</h2>
     <div>
       <p><a href="/forma.itsademo.json" download>Download the Forma scenario</a> and choose <strong>Scenarios → Import</strong> in Workspace. Select the downloaded file, then follow “Make a video” below.</p>
       <p>The sample creates a project on our <a href="/forma.html" target="_blank" rel="noopener">practice page</a>. The project disappears when you refresh that page. Your imported scenario stays in Workspace.</p>
     </div>
   </section>
   <section class="guide">
-    <h2>Capture actions</h2>
+    <h2 id="steps" tabindex="-1">Capture actions</h2>
     <ol>
       <li>In <strong>Scenarios</strong>, open a scenario with a website address. Choose <strong>Browser extension</strong>, then <strong>Capture actions</strong>.</li>
       <li>Open the starting page. Click the recorder in your toolbar and choose <strong>Capture actions</strong>. Click through the flow. Pause before signing in or entering sensitive data.</li>
@@ -45,7 +46,7 @@
     </ol>
   </section>
   <section class="guide">
-    <h2>Make a video</h2>
+    <h2 id="video" tabindex="-1">Make a video</h2>
     <ol>
       <li>Choose <strong>Record video</strong> and <strong>This browser</strong>. If prompted, open the extension on the target tab and choose <strong>Link for playback or video</strong>.</li>
       <li>Check each action. Only approve steps you want to run. Leave automatic upload off to review your video locally before deciding whether to send it to Workspace.</li>
@@ -53,7 +54,7 @@
     </ol>
   </section>
   <section class="guide">
-    <h2>Need help?</h2>
+    <h2 id="help" tabindex="-1">Need help?</h2>
     <div>
       <details open><summary>Workspace can’t find the recorder</summary><p>Check that the extension is enabled in this browser profile. Refresh Workspace and select <strong>Devices → Check again</strong>. If you installed from a ZIP, keep Developer mode on. Avoid running two copies at once.</p></details>
       <details><summary>How do I update?</summary><p>For a store install, your browser handles updates. If Workspace offers <strong>Update and reload</strong>, you can request the update there. For a ZIP install, extract the download into your original folder first. Finish any upload, close the review tab, disconnect the linked tab and choose <strong>Reload recorder</strong>. Versions before 0.5.5 need one reload in Manage extensions. Then refresh Workspace.</p></details>

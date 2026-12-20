@@ -1,6 +1,16 @@
 import {esc,ic,verbs,ask,notify,recorderInstallGuide} from './desk-ui.mjs'
 import {step} from './model.mjs'
 
+// Derive the label entirely from the existing selector. Never collect page text.
+function capturedTarget({by,value}){
+  const id=by==='testId'?value:value.match(/^#([\w-]+)$/)?.[1]||value.match(/\[name="([\w-]+)"\]$/)?.[1]
+  if(id)return id.replace(/[_-]+/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2').trim()
+  const match=value.split(' > ').at(-1).match(/^([a-z]+)(?::nth-of-type\((\d+)\))?$/)
+  if(!match)return ''
+  const label=new Map([['a','link'],['input','field'],['textarea','text area'],['select','dropdown'],['button','button']]).get(match[1])
+  return label?label+(match[2]?' '+match[2]:''):''
+}
+
 // Captures stay in this editor tab until the author reviews and inserts them.
 // The extension receives reviewed actions, never Workspace credentials or a
 // workspace recording token. Local video bytes stay in the extension.
@@ -50,8 +60,9 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
       if(!Number.isInteger(offset)||!run?.labels[offset])return
       const passed=m.phase==='passed'
       run.completed=offset+Number(passed)
+      run.next=offset+1
       privateStep=m.phase==='private'
-      reason=privateStep?'Sign in on the linked tab. Return to this site and choose Continue after sign-in in the extension.':
+      reason=privateStep?'Sign in on the linked tab. When you’re back on the original website and private details are hidden, open ItsaDemo! there and choose Continue after sign-in.':
         m.phase==='opening'?'Opening the starting page…':'Step '+m.index+' · '+run.labels[offset]+(passed?' · Passed':' · Running…')
       if(passed)report(reason)
     }else if(m.op==='result'&&state==='running'){
@@ -86,39 +97,41 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
   function render(){
     if(state==='ready'||state==='running'){
       const running=state==='running'
-      return `<section class="tabAuthor">
+      return `<section class="tabAuthor" data-playback="${running}">
         <div class="tabTitle">${ic('screen')}<strong>${running?(privateStep?'Capture off · Private sign-in':filming?'Recording video':'Playing in your tab'):'Tab linked'}</strong></div>
-        <p>${esc(new URL(address).origin)} · Watch the site in your linked tab.</p>
+        <p>${esc(new URL(address).host)} · ${privateStep?'Use the extension to continue after sign-in.':running?'Watch the linked tab. Return here to stop.':'Ready in your browser'}</p>
         <p role="status">${esc(reason||(running?'Starting playback…':'Run scenario tests all steps from the starting page. Run step and Run from here use the current page.'))}</p>
         ${run&&(running||run.completed)?`<label class="tabProgress">${run.completed} of ${run.labels.length} ${run.labels.length===1?'step':'steps'} completed
           <progress max="${run.labels.length}" value="${run.completed}"></progress></label>`:''}
+        ${running&&!privateStep&&run&&run.next<run.labels.length?`<small>Next · ${esc(run.labels[run.next])}</small>`:''}
         ${running?'<p>Stopping skips remaining steps. Completed actions stay in effect.</p>':
           !video?'<p>Update the extension for video recording and private sign-in.</p>':
           !run?'<p>Save your steps before recording to enable private upload. You can add audio in the video editor.</p>':''}
-        <div class="row">${running?control('ext:cancel',filming?'Stop and discard video':'Stop playback','','primary'):
+        <div class="row tabActions">${running?control('ext:focus',privateStep?'Go to sign-in tab':'Watch in tab','northeast')+control('ext:cancel',filming?'Stop and discard video':'Stop playback','','primary'):
           control('ext:focus','Go to tab','northeast')+control('ext:disconnect','Disconnect')}</div>
       </section>`
     }
     const done=reviewing(),waiting=state==='waiting',paused=state==='paused'
     const title={opening:'Connecting…',waiting:'Choose a tab',paused:'Paused',recording:'Capturing actions in your tab',picking:'Pick an element',review:'Review captured steps',ended:'Review captured steps'}[state]
     const tip=done?(reason==='Capture stopped.'?(pending.length?'':'No steps captured.'):reason):waiting?
-      'Open the site or switch to its tab. Click the ItsaDemo! extension there. '+(intent==='capture'?'Choose Capture actions. Return here to review steps before adding them. No video is recorded.':
+      (intent==='capture'?'Choose Capture actions. Return here to review steps before adding them. No video is recorded.':
         intent==='run'&&video?'Choose Link for playback or video. Then select Run scenario here to review and approve the test.':
         intent==='video'&&video?'Choose Link for playback or video. You’ll return here to review the steps and approve the recording.':video?'Choose Link for playback or video, or Capture actions to build new steps.':playback?'Choose Use this tab for playback. Update the extension to record video.':'Choose Record this tab. Update the extension for playback.'):
-      paused?'Resume to keep capturing or finish to review.':state==='picking'?'Choose an element in the application to add a visibility check.':
+      paused?'Capture is off. Sign in privately on the site, then resume only when private details are hidden.':state==='picking'?'Choose Go to tab and select an element. This adds a visibility check without pressing it. Capture then pauses.':
       'Use the linked tab to interact with the site. Captured steps appear here. Pause before signing in.'
     const count=pending.length
-    const items=pending.map((s,i)=>`<li><div><strong>${esc(verbs[s.action])}</strong><small title="${esc(s.value)}">${esc(s.value)}</small>
+    const items=pending.map((s,i)=>`<li><div><strong>${esc(verbs[s.action])} ${esc(capturedTarget(s))}</strong>${s.value.length>48?`<details><summary>Show selector</summary><small>${esc(s.value)}</small></details>`:`<small>${esc(s.value)}</small>`}${s.value.includes(':nth-of-type(')?'<small>Matched by position. Verify the order before replay.</small>':''}
       ${s.action==='select'?`<small>${esc(s.input)}</small>`:''}
       ${s.action==='type'&&done?`<input data-test-text="${i}" aria-label="Test text for captured step ${i+1}" placeholder="Add test text" maxlength="2048" autocomplete="off" value="${esc(s.input)}">`:''}</div>
       ${done?control('ext:remove:'+i,'','close','plain','Remove captured step '+(i+1)):''}</li>`).join('')
-    return `<section class="tabAuthor">
+    return `<section class="tabAuthor" data-waiting="${waiting}">
      <div class="tabTitle">${ic('cursor')}<strong>${esc(title)}</strong><span>${count} captured</span></div>
-     ${tip?`<p>${esc(tip)}</p>`:''}
+     ${!done&&!waiting&&state!=='opening'?`<small>${esc(new URL(address).host)} · ${paused?'No actions captured while paused':state==='picking'?'Waiting for a selection':'Actions only · no video'}</small>`:''}
+     ${waiting?`<ol class="tabGuide"><li>Open <strong>${esc(new URL(address).host)}</strong> or switch to its tab.</li><li>On that site, open <strong>Extensions → ItsaDemo!</strong>. Pin it to keep Pause and Finish handy.</li><li>${esc(tip)}</li></ol>`:tip?`<p>${esc(tip)}</p>`:''}
      ${!done?`<div class="row">${waiting?`<a class="button primary" href="${esc(address)}" target="_blank" rel="noreferrer noopener">Open website ${ic('northeast')}</a>`:
-      state!=='opening'?control('ext:focus','Go to tab','northeast')+control(paused?'ext:resume':'ext:pause',paused?'Resume':'Pause'):''}
+      state!=='opening'?control('ext:focus','Go to tab','northeast',state==='picking'||state==='recording'?'primary':'')+control(paused?'ext:resume':'ext:pause',paused?'Resume':'Pause'):''}
       ${control('ext:stop',waiting?'Cancel':'Finish','',waiting?'':'accent')}</div>`:''}
-     ${done&&pending.some(s=>s.action==='type')?'<p>Supply test text below. Typed values stayed on the website.</p>':''}
+     ${done&&pending.some(s=>s.action==='type')?`<p>Supply test text below. Typed values stayed on the website.</p>${control('ext:missing','Find empty text field','','plain')}`:''}
      ${items?`<ol>${items}</ol>`:''}
      ${done?`<div class="row">${control('ext:discard',count?'Discard':'Back')}
       ${count?control('ext:insert','Add '+count+' step'+(count===1?'':'s')+' after selection','plus','primary'):''}</div>`:''}
@@ -127,8 +140,15 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
   async function action(op,index){
     if(op==='start'){
       if(!available){
-        await ask('Connect the browser extension',
-          recorderInstallGuide()+'<p>To continue without installing, choose the cloud browser when available.</p>','Got it')
+        const retry=await ask('Connect the browser extension',
+          recorderInstallGuide({retry:true}),'Check again')
+        if(retry&&!signal.aborted){
+          post('hello')
+          await new Promise(done=>setTimeout(done,900))
+          if(signal.aborted||id)return
+          if(available)return action('start',index)
+          report('The extension didn’t respond. Save your work and refresh Workspace to reconnect.',false)
+        }
         return
       }
       const url=URL.parse(getDraft().url)
@@ -146,6 +166,11 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
         available=false
         refresh()
       },5000)
+    }else if(op==='missing'&&reviewing()){
+      const empty=[...document.querySelectorAll('.tabAuthor [data-test-text]')].find(el=>!el.value.trim())
+      if(empty)empty.focus()
+      else report('All test text is filled in.')
+      return
     }else if(op==='insert'){
       if(!reviewing()||!pending.length)return
       if(getDraft().url!==address&&URL.parse(getDraft().url)?.href!==address)throw Error('Restore the original website address before adding these steps.')

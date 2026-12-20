@@ -32,15 +32,14 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
   const w=workspace()
   const waiting=w.cloudUsage?.waiting
   const other=waiting&&waiting.workspace!==w.active.id&&w.spaces.find(s=>s.id===waiting.workspace)
-  return panel('Workspace',
+  return panel('Account',row('lock',w.account.name,w.account.email,btn('logout','Sign out')))+panel('Workspace',
    row('layers',w.active.name,'Switch workspaces in the navigation menu.',btn('newSpace','New workspace','plus'))+
    (w.active.role==='owner'?row('frame','Brand library','Manage logos, colors and recording defaults. Choose a brand in a scenario’s Style tab.',btn('brands','Manage brands')):'')+
    row('screen','Recording devices','Pair a browser or connect a computer running the CLI.',btn('nav:Devices','Devices','arrow'))+
    row('server','Cloud browser',usage(w),btn('nav:Queue','View queue','arrow'))+
    (other?row('clock','Waiting in '+other.name,'A queued recording has reserved a cloud start.',
     `<a class="button" href="/workspace#${esc(other.id)}/${esc(waiting.project)}/queue">View waiting recording</a>`):'')+
-   (w.active.role==='owner'?row('recordings','Storage and trash',w.storageFull?'Storage is full. Free up space before saving more videos.':'Review storage usage, restore videos or set a recovery period.',btn('storage','Manage storage')):''))+
-   panel('Account',row('lock',w.account.name,w.account.email,btn('logout','Sign out')))
+   (w.active.role==='owner'?row('recordings','Storage and trash',w.storageFull?'Storage is full. Free up space before saving more videos.':'Review storage usage, restore videos or set a recovery period.',btn('storage','Manage storage')):''))
  }
  const runners=()=>{
   const w=workspace()
@@ -51,12 +50,32 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
    '<p class="deviceNote">Pair a computer running the CLI to record internal websites and apps on your network.</p>',
    w.active.role==='owner'?btn('pair','Pair computer','plus'):'')
  }
+ const command=text=>`<div class="pairCommand"><code>${esc(text)}</code><button type="button">Copy command</button></div>`
+ function copyCommand(form){
+  const button=form.querySelector('.pairCommand button')
+  button.onclick=async()=>{
+   const code=button.previousElementSibling
+   try{await navigator.clipboard.writeText(code.textContent);button.textContent='Copied'}
+   catch{getSelection().selectAllChildren(code);button.textContent='Copy selected text'}
+  }
+ }
  async function pair(){
   const w=workspace()
   const v=await ask('Pair a computer',`<p>Run this command in the terminal on the computer you want to pair.</p>
-   ${location.hostname==='127.0.0.1'?'<small>Set ITSADEMO_PREVIEW_ORIGIN to '+esc(location.origin)+' first.</small>':''}
-   <code>itsademo device pair "My computer"</code>
-   <label>Pairing code<input name="code" required maxlength="16" placeholder="XXXXX-XXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>`,'Review computer')
+   ${location.hostname==='127.0.0.1'?`<label>Local preview · terminal<select name="shell"><option value="ps">PowerShell</option><option value="sh">macOS or Linux</option></select></label>`:''}
+   ${command('itsademo device pair "My computer"')}
+   <label>Pairing code<input name="code" required maxlength="16" placeholder="XXXXX-XXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>`,'Review computer',undefined,form=>{
+    copyCommand(form)
+    const shell=form.elements.shell
+    if(shell){
+     shell.onchange=()=>{
+      const prefix=shell.value==='ps'?"$env:ITSADEMO_PREVIEW_ORIGIN='"+location.origin+"'; ":"export ITSADEMO_PREVIEW_ORIGIN='"+location.origin+"' && "
+      form.querySelector('.pairCommand code').textContent=prefix+'itsademo device pair "My computer"'
+      form.querySelector('.pairCommand button').textContent='Copy command'
+     }
+     shell.onchange()
+    }
+   })
   if(!v)return
   const c=await api('devices/review',{code:v.code})
   const choice=ask('Pair '+c.name+'?',`<p>Approve only if you started pairing this computer. It will connect to <strong>${esc(w.active.name)}</strong> · ${esc(w.active.id.slice(0,8))}.</p>
@@ -71,7 +90,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
   if(!approval&&!declined)return
   await api('devices/decide',{id:c.id,approve:!!approval,...(approval?.dispatch?{dispatch:true}:{})})
   if(!approval)return notify('Pairing declined.')
-  await ask('Finish in the terminal',`<p>Confirm ${esc(w.active.name)} in the terminal on ${esc(c.name)}. To receive recording jobs, run</p><code>itsademo device run</code>`,'Done')
+  await ask('Finish in the terminal',`<p>On <strong>${esc(c.name)}</strong>, confirm <strong>${esc(w.active.name)}</strong> in the terminal. Then run this command and leave it open to receive jobs.</p>${command('itsademo device run')}`,'Done',undefined,copyCommand)
   await refresh()
  }
  async function revoke(id){
@@ -82,7 +101,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
   notify('Computer access revoked.')
  }
  async function create(){
-  const v=await ask('New workspace','<label>Workspace name<input name="name" required maxlength="60"></label>','Create workspace',v=>{if(!v.name.trim())throw Error('Enter a name.')})
+  const v=await ask('New workspace','<label>Workspace name<input name="name" required maxlength="60" aria-describedby="space-hint"></label><small id="space-hint">Use up to 60 characters. Your existing scenarios and videos stay in their current workspace.</small>','Create workspace',v=>{if(!v.name.trim())throw Error('Enter a name.')})
   if(!v)return
   const result=await api('workspaces/create',{name:v.name.trim()})
   sessionStorage.setItem('space',result.workspace)
@@ -95,8 +114,13 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
   changes.postMessage('session')
   location.replace('/')
  }
- function storage(){
-  storagePanel(workspace().active,api,refresh,()=>workspace().active.id,present)
+ function storage(project){
+  const space=workspace().active.id
+  storagePanel(workspace().active,api,refresh,()=>workspace().active.id,present,project?()=>{
+   if(workspace().active.id!==space)return
+   if(!find(project))return notify('The saved scenario is no longer in this workspace.')
+   return go('Editor',project).catch(()=>notify('Could not reopen the saved scenario. Try again from Scenarios.'))
+  }:null)
  }
  async function load(id){
   const w=await api('workspace',{},id)
@@ -106,18 +130,30 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
  async function cli(id,w){
   const list=online(w)
   if(!list.length){
-   const ok=await ask('No computer online','<p>Pair a computer or start the CLI on one you already paired.</p><code>itsademo device run</code>','Open devices')
-   if(ok)await go('Devices')
+   if(!computers(w).length&&w.active.role!=='owner'){
+    notify('Ask the workspace owner to pair a computer in Recording devices.')
+    return
+   }
+   const paired=computers(w).length>0
+   const help=paired?
+    `<p><strong>Paired computer offline</strong></p><p>Run this command on a paired computer and leave the terminal open while recording.</p>${command('itsademo device run')}`:
+    '<p><strong>No paired computers yet</strong></p><p>Choose Pair a computer to see the setup command. Run it on the computer that will record your scenario.</p>'
+   const ok=await ask('No computer online',help,paired?'Open devices':'Pair a computer',undefined,paired?copyCommand:undefined)
+   if(ok)return paired?go('Devices'):pair()
    return
   }
   const p=w.plan
   const form=await ask('Record on a computer',`<p><strong>${esc(w.selected.name)}</strong> · ${esc(p?.site||'Forma sample')}</p>
-    <p>The browser runs on the selected computer. Follow progress here in Workspace.</p>
+    <div class="runSummary">The browser runs on the selected computer. Follow progress here in Workspace.</div>
     <label>Computer<select name="device">${options(list.map(r=>[r.id,r.name+' · '+r.id.slice(0,8)]))}</select></label>
     ${p?`<label>Browser<select name="session"><option value="fresh">Fresh browser</option>${p.site.startsWith('https://')?'<option value="profile">Dedicated Chrome profile for this site</option>':''}</select></label>
     <label>Save video and report<select name="storage"><option value="local">On the paired computer only</option><option value="workspace" ${w.storageFull?'disabled':''}>Privately in this workspace</option></select></label>
-    <small>Approve the take in the terminal within two minutes. Only job status returns here for a local recording.</small>
-    ${p.inputs?approval(p):''}`:'<p>The sample will run automatically and save a private video in this workspace.</p>'}`,'Request recording')
+    <strong class="approvalTime">Approve in the terminal within two minutes.</strong>
+    <small role="status" data-save-hint>Only job status returns here for a local recording.</small>
+    ${p.inputs?approval(p):''}`:'<p>The sample will run automatically and save a private video in this workspace.</p>'}`,'Request recording',undefined,form=>{
+    const storage=form.elements.storage
+    if(storage)storage.onchange=()=>{form.querySelector('[data-save-hint]').textContent=storage.value==='local'?'Only job status returns here for a local recording.':'Both the video and report will upload privately to this workspace.'}
+  })
   if(!form)return
   const body={target:'device',device:form.device,request:crypto.randomUUID(),revision:w.revision}
   if(p)Object.assign(body,{profile:form.session==='profile',storage:form.storage})
@@ -151,24 +187,42 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
   const full=queue&&queue.running+queue.waiting>=queue.limit
   if(website){
    if(w.storageFull){
-    if(await ask('Workspace storage is full','<p>Your scenario is saved. Free up space before recording or uploading a video.</p>','Manage storage'))storage()
+    if(await ask('Workspace storage is full',`<p>Your scenario is saved. Free up space before recording or uploading a video.</p><p>Return to <strong>${esc(w.selected.name)}</strong> from Storage &amp; trash.</p>`,'Manage storage'))storage(id)
     return
    }
    const reason=websiteBlock(w,full)
    if(reason)return manualWebsite(website,reason)
   }
   if(w.requiresTab||!w.revision){
-   if(await ask('Open scenario',`<p>${esc(w.requiresTab?'Use the browser extension for private sign-in steps.':w.issue||'Finish the scenario before recording.')}</p>`,'Open scenario'))await go('Editor',id)
+   const note=w.requiresTab?'Use the browser extension for private sign-in steps.':w.issue||'Finish the scenario before recording.'
+   if(document.querySelector('.editTop')){
+    const target=document.querySelector('[data-ed="ext:start"]')
+    const extension=w.requiresTab&&target?.offsetWidth&&getComputedStyle(target).visibility==='visible'
+    const back=await ask('Recording requirements',`<p><strong>${esc(w.selected.name)}</strong></p><p>${esc(note)}</p><small>No recording started. Your current edits stay open.</small>`,extension?'Show extension controls':'Back to editor')
+    if(back&&extension){
+     const start=document.querySelector('[data-ed="ext:start"]')
+     start?.focus({preventScroll:true})
+     start?.scrollIntoView({block:'center'})
+    }
+   }else{
+    await go('Editor',id)
+    notify(note)
+   }
    return
   }
   const cloud=(!w.selected.custom||w.live||w.siteCopy)&&w.runners.some(r=>r.target==='managed'&&r.online)
   if(mode==='setup'||mode==='cloud'&&!cloud){
-   const actions=[...(cloud?[['cloud','Cloud browser']]:[]),['cli','Paired CLI computer'],...(w.manageResources?[['connections','Manage site connections']]:[])]
+   const actions=[...(cloud?[['cloud','Cloud browser']]:[]),['cli','Paired CLI computer']]
+   let reviewSites=false
    const form=await ask('Recording options',`<p>${esc(w.selected.name)} · ${esc(w.plan?.site||'Forma sample')}</p>
     ${cloud?'':'<small>The cloud browser is unavailable for this scenario.</small>'}
-    <label>Choose an option<select name="method">${options(actions)}</select></label>`,'Continue')
+    <label>Record with<select name="method">${options(actions)}</select></label>
+    ${w.manageResources?'<button type="button" data-sites>Review sites for missing images or data</button>':''}`,'Continue',undefined,form=>{
+     const sites=form.querySelector('[data-sites]')
+     if(sites)sites.onclick=()=>{reviewSites=true;form.requestSubmit()}
+    })
    if(!form)return
-   mode=form.method
+   mode=reviewSites?'connections':form.method
   }
   if(mode==='connections')return connect(id,w)
   if(mode==='cli')return cli(id,w)
@@ -185,7 +239,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
    `<div class="websiteSummary">${ic('server')}<div><strong>${esc(p.site)}</strong><small>${website.seconds} ${website.seconds===1?'second':'seconds'} · No installation needed</small></div></div>
    <p>ItsaDemo will open this page in a separate browser and save the video to your workspace.</p>`:
    `<p><strong>${esc(w.selected.name)}</strong> · ${esc(p?.site||'Forma sample')}${copy?' · Offline copy':''}</p>`}
-   <small>${w.cloudUsage?esc(usage(w))+'. ':''}This uses one cloud start.${queue?.running?' The cloud browser will start after the current recording finishes.':''}</small>
+   <small class="runSummary">${w.cloudUsage?esc(usage(w))+'. ':''}This uses one cloud start.${queue?.running?' The cloud browser will start after the current recording finishes.':''}</small>
    ${p&&!website?`<small>${Number.isInteger(count)?count+(count===1?' step':' steps')+' · ':''}Version ${w.selected.version}</small>`:''}
    ${live?`<label>Sign-in<select name="start">${options([['fresh','Record signed out'],['private','Sign in before recording'],...(w.microsoft?[['microsoft','Microsoft work or school']]:[])],mode==='private'?'private':'fresh')}</select></label>
     ${live.origins.length>1?'<small>Also connects to '+esc(live.origins.slice(1).join(', '))+'</small>':''}

@@ -1,13 +1,27 @@
 // Only this extension page holds video bytes. Each sign-in releases the
 // source track. A fixed-size canvas keeps one movie across camera restarts.
 const port=chrome.runtime.connect({name:'movie:'+location.hash.slice(1)})
+const signInTab=document.getElementById('sign-in-tab')
+signInTab.onclick=()=>port.postMessage({op:'focus-private'})
 const title=document.querySelector('h1'),hint=document.querySelector('p')
+const elapsed=document.querySelector('#elapsed')
+let activeSince,activeMs=0
+function updateTimer(){
+  const seconds=Math.floor((activeMs+performance.now()-activeSince)/1000)
+  const label='Capture time · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
+  if(elapsed.textContent!==label)elapsed.textContent=label
+}
 const badge=new Image()
 badge.src=chrome.runtime.getURL('watermark.png')
 let stream,local,source,reader,tick,lastPing=Date.now(),finished=false
 const type=['video/mp4;codecs=avc1.42001f','video/mp4;codecs=avc1','video/webm;codecs=vp9'].find(t=>MediaRecorder.isTypeSupported(t))
 function release(){
   clearInterval(tick)
+  if(activeSince!==undefined){
+    activeMs+=performance.now()-activeSince
+    activeSince=undefined
+    elapsed.hidden=true
+  }
   stream?.getTracks().forEach(t=>t.stop())
   stream=null
   reader?.cancel().catch(()=>{})
@@ -109,6 +123,7 @@ async function frames(input){
   }
 }
 async function start(id,{width,height},cloud){
+  signInTab.hidden=true
   if(!type||stream||finished)throw Error()
   if(!local){
     await badge.decode()
@@ -139,12 +154,16 @@ async function start(id,{width,height},cloud){
   local.start()
   try{source?.start()}catch{source?.close();source=null}
   // Include still portions even on static websites.
-  tick=setInterval(()=>{local.repeat();source?.repeat()},125)
+  activeSince=performance.now()
+  updateTimer()
+  elapsed.hidden=false
+  tick=setInterval(()=>{local.repeat();source?.repeat();updateTimer()},125)
   frames(reader).catch(discard)
   title.textContent='Recording the linked tab'
-  hint.textContent='Use the extension on the application tab to stop and discard this take.'
+  hint.textContent='Recording is in progress. Keep this tab open. Review the video here when playback finishes. To stop and discard, open the extension on the application tab.'
 }
 async function review(cloud){
+  signInTab.hidden=true
   if(!local||finished)throw Error()
   release()
   const [movie,upload]=await Promise.all([local.finish(),source?.finish()])
@@ -160,7 +179,14 @@ async function review(cloud){
   document.querySelector('footer').hidden=false
   download.textContent=mp4?'Download MP4':'Download WebM'
   download.href=url
-  if(cloud&&upload)offerUpload(cloud,upload)
+  if(cloud&&upload){
+    offerUpload(cloud,upload)
+    const link=document.querySelector('#jump-cloud')
+    link.hidden=document.querySelector('#cloud').hidden
+    const jump=el=>{el.focus({preventScroll:true});el.scrollIntoView({block:'start'})}
+    link.onclick=()=>jump(document.querySelector('#cloud h2'))
+    document.querySelector('#jump-video').onclick=()=>jump(player)
+  }
   else if(cloud&&mp4)hint.textContent+=' Workspace rendering was unavailable for this take. Download your copy before closing this tab.'
   else hint.textContent+=' Save the scenario first and use an MP4-capable browser for cloud rendering.'
   download.download='ItsaDemo-'+new Date().toISOString().replace(/[:.]/g,'-')+(mp4?'.mp4':'.webm')
@@ -184,6 +210,7 @@ port.onMessage.addListener(async({op,id,cloud,viewport})=>{
       local?.pause()
       source?.pause()
       title.textContent='Capture off'
+      signInTab.hidden=false
       hint.textContent='Sign in on the application tab. Open the extension there to continue.'
     }else if(op==='finish')await review(cloud)
     else return discard()

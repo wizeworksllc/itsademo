@@ -26,6 +26,7 @@ export function setupMasks({save,download,mask,canLeave,copy,present=panel=>pane
     $('notice').hidden = !message
   }
   function paint() {
+    $('split').disabled=!!drag||!range()||plan.ranges.length>=maskLimit||frame<=range().first||frame>range().last
     surface.replaceChildren(...plan.ranges.flatMap(({first,last,boxes:[b]},i)=>{
       if (frame<first || frame>last) return []
       const el = document.createElement('div')
@@ -153,9 +154,27 @@ export function setupMasks({save,download,mask,canLeave,copy,present=panel=>pane
     commit()
   }
   for (const key of ['first','last']) $(key).onchange = ()=>boundary(key,Number($(key).value))
+  for(const edge of ['first','last'])$('see-'+edge).onclick=()=>{
+    if(!range()||drag)return
+    seek(range()[edge])
+    $('frame').focus({preventScroll:true})
+    $('video').scrollIntoView({block:'center'})
+  }
   $('in').onclick = ()=>boundary('first',frame)
   $('out').onclick = ()=>boundary('last',frame)
   $('full').onclick = ()=>{range().first=0; range().last=plan.frames-1; commit()}
+  $('split').onclick = ()=>{
+    video.pause()
+    const before=range()
+    if(!before||drag||plan.ranges.length>=maskLimit||frame<=before.first||frame>before.last)return
+    const after=structuredClone(before)
+    after.first=frame
+    before.last=frame-1
+    plan.ranges.splice(selected+1,0,after)
+    selected++
+    commit()
+    $('x').focus()
+  }
   $('frame').onchange = ()=>seek(+$('frame').value)
   $('prev').onclick = ()=>seek(frame-1)
   $('next').onclick = ()=>seek(frame+1)

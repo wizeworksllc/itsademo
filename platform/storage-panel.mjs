@@ -11,10 +11,31 @@ function element(tag,text) {
   return node
 }
 
-export function storagePanel(workspace,post,refresh,current,present) {
+export function storagePanel(workspace,post,refresh,current,present,returnToScenario) {
   const panel=$('storage-panel'),confirm=$('storage-confirm'),items=$('storage-items')
   const notice=$('storage-notice'),yes=$('storage-yes'),cancel=$('storage-cancel')
   const pages=[null]
+  const back=$('storage-return'),search=$('storage-search')
+  back.hidden=!returnToScenario
+  back.onclick=async()=>{
+    if(!valid()||loading||saving||!returnToScenario)return
+    panel.close()
+    await returnToScenario()
+  }
+  search.value=''
+  function filter(){
+    const term=search.value.trim().toLocaleLowerCase()
+    const rows=items.querySelectorAll('.storage-file')
+    let matches=0
+    for(const row of rows){
+      row.hidden=!row.firstChild.textContent.toLocaleLowerCase().includes(term)
+      if(row.hidden)row.querySelector('video')?.pause()
+      else matches++
+    }
+    $('storage-count').textContent=matches+' of '+rows.length+' on this page'
+    search.parentElement.hidden=!rows.length
+  }
+  search.oninput=filter
   let trash=false,data,loading=false,saving=false
   const valid=()=>panel.open && current()===workspace.id
   const call=(action,body)=>post('storage/'+action,body)
@@ -76,7 +97,9 @@ export function storagePanel(workspace,post,refresh,current,present) {
       const expired=item.deadline<=Date.now()
       title.append(element('small',expired?'Deletion pending':'Restore before '+date(item.deadline)))
       button('Restore','restore').disabled=expired
-      button('Delete forever','delete')
+      const danger=element('details','')
+      danger.append(element('summary','More actions'),button('Delete forever','delete'))
+      actions.append(danger)
     } else {
       const preview=button('Preview','preview')
       preview.onclick=()=>{
@@ -101,6 +124,9 @@ export function storagePanel(workspace,post,refresh,current,present) {
   }
   function draw() {
     $('storage-total').textContent=size(data.bytes)+(data.limit?' of '+size(data.limit):'')+' used'
+    const usage=$('storage-usage')
+    usage.hidden=!data.limit
+    if(data.limit){usage.max=data.limit;usage.value=data.bytes}
     $('storage-breakdown').textContent=size(data.bytes-data.trashBytes-data.pending)+' in videos and reports · '+
       size(data.trashBytes)+' in Trash'+(data.pending?' · '+size(data.pending)+' uploading or awaiting cleanup':'')
     $('storage-period').textContent='Keep new items in Trash for '+data.days+' days'
@@ -113,6 +139,8 @@ export function storagePanel(workspace,post,refresh,current,present) {
     $('storage-explain').textContent=trash?'Items count toward storage until deleted. Dates are shown in your local time.':
       'Recordings and exports from every project. Source videos used in saved assemblies or exports are protected.'
     items.replaceChildren(...data.items.map(file))
+    search.value=''
+    filter()
     if (!data.items.length) items.append(element('p',trash?'Trash is empty.':'No saved videos here.'))
     $('storage-next').hidden=!data.next
     $('storage-back').hidden=pages.length===1

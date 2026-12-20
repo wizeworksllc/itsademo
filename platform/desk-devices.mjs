@@ -172,7 +172,8 @@ export function recordingDevices({api,space,project,find,canRefresh}){
   const device=devices.find(d=>d.id===id)
   if(command==='pair'){
    const data=await ask('Pair this browser',`<p>Receive requests from this workspace while the browser is running. You approve each recording here, even when another device requests it.</p>
-    <label>Browser name<input name="name" required maxlength="40" placeholder="Office laptop"></label>`,'Pair browser',v=>{
+    <label>Browser name<input name="name" required maxlength="40" placeholder="Office laptop" aria-describedby="device-name-hint"></label>
+    <small id="device-name-hint">${esc(deviceNameHint)}</small>`,'Pair browser',v=>{
      if(!validDeviceName(v.name.trim()))throw Error(deviceNameHint)
     })
    if(!data)return
@@ -226,6 +227,7 @@ export function recordingDevices({api,space,project,find,canRefresh}){
    'A paired browser is online. You’ll approve the request there.'
   const selection=ask('Record video',`<strong>${esc(item.name)} · v${item.version}</strong>
    <small class="recordSuggestion">${esc(suggestion)}</small>
+   ${choices.length>2?'<button type="button" class="plain" data-jump-file>Use an existing video ↓</button>':''}
    ${needsAttention(state.kind)?`<div class="recorderHint"><strong>${esc(recorderMessage(state)[0])}</strong><small>${esc(recorderMessage(state)[1])}</small>${recorderActions(state)}${recorderHelp(state)}</div>`:''}
    ${!runnable?'<small>'+esc(w.requiresTab?'This scenario needs the browser extension for private sign-in.':w.issue||'Finish the scenario before running it in the cloud.')+'</small>':''}
    <div class="recordChoices" role="radiogroup" aria-label="Recording device">${choices.map(([id,icon,title,note],index)=>`
@@ -233,6 +235,13 @@ export function recordingDevices({api,space,project,find,canRefresh}){
      <span><strong>${esc(title)}</strong>${index===0&&first!=='file'&&!needsAttention(state.kind)?'<small class="suggested">Recommended</small>':''}<small>${esc(note)}</small></span></label>`).join('')}</div>
    ${installed?'':installation()}`,choices[0][4])
   const form=document.querySelector('#prompt form')
+  const jump=form.querySelector('[data-jump-file]')
+  if(jump)jump.onclick=()=>{
+    const file=form.querySelector('[value="file"]')
+    file.click()
+    file.focus()
+    file.closest('label').scrollIntoView({block:'center'})
+  }
   const reconnect=form.querySelector('[data-refresh-workspace]')
   if(reconnect)reconnect.onclick=()=>{form.closest('dialog').close();refreshWorkspace()}
   form.onchange=()=>{form.querySelector('.primary').textContent=choices.find(c=>c[0]===form.elements.destination.value)[4]}
