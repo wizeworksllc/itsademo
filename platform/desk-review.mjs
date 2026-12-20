@@ -1,5 +1,5 @@
 import { checkReport } from './evidence.mjs'
-import { esc,ic,when,videoKind,editLabel } from './desk-ui.mjs'
+import { esc,ic,when,videoKind,editLabel,videoDuration } from './desk-ui.mjs'
 import { watchAccess } from './watch-access.mjs'
 import { setMoments,downloadReport } from './review-markers.mjs'
 
@@ -9,7 +9,7 @@ export function reviewRecording({job,title,post,media,edit,mask,changed,onClose,
  panel.id='project-review'
  panel.setAttribute('aria-labelledby','review-title')
  panel.innerHTML=`<header>
-   <div><h2 id="review-title">${esc(title)}</h2><small>${videoKind(job)} · ${when(job.time)} · ${Number(job.seconds).toFixed(1)} s</small></div>
+   <div><h2 id="review-title">${esc(title)}</h2><small>${videoKind(job)} · ${when(job.time)} · ${videoDuration(job.seconds)}</small></div>
    <button class="plain" aria-label="Close review" autofocus>${ic('close')}</button>
   </header>
   <p role="status">Checking recording…</p>

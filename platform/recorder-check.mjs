@@ -18,6 +18,8 @@ assert.equal(recorderState(version,{...current,worker:undefined}).kind,'reload')
 assert.equal(recorderState(null,current).kind,'unknown')
 assert.equal(recorderState(version,{...current,files:'1.0.0'}).kind,'reload')
 assert.equal(recorderState(version,{...current,disconnected:true}).kind,'refresh')
+assert.equal(recorderState('9.0.0',{...current,maintenance:'store'},version).kind,'ready')
+assert.equal(recorderState('9.0.0',{...current,maintenance:'folder'},version).kind,'update')
 await mkdir('platform/.local',{recursive:true})
 const folder=await mkdtemp('platform/.local/recorder-')
 const db=await fixture()
@@ -204,8 +206,7 @@ try{
      await cp(extension,copy,{recursive:true})
      await root.send('Extensions.loadUnpacked',{path:copy})
      await p.reload()
-     await p.waitForSelector('.resume')
-     await devicesViaMenu()
+     await p.waitForSelector('.deviceNote')
     }
     await state('ready')
    }

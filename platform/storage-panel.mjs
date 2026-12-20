@@ -1,5 +1,7 @@
+import {videoDuration} from './desk-ui.mjs'
 const $=id=>document.getElementById(id)
-const date=value=>new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})
+const date=value=>new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'medium'})
+const details=item=>date(item.finished)+' · '+videoDuration(item.seconds)+' · '+size(item.bytes)
 const size=n=>n<1024?n+' B':n<1024**2?Math.ceil(n/1024)+' KB':
   n<1024**3?(n/1024**2).toFixed(1)+' MB':(n/1024**3).toFixed(2)+' GB'
 const label=item=>(item.assembled?'Export':'Recording')+' · '+item.name
@@ -28,7 +30,7 @@ export function storagePanel(workspace,post,refresh,current,present) {
     const deleting=action==='delete',restore=action==='restore'
     const title=deleting?'Delete forever':restore?'Restore video':'Move to trash'
     $('storage-question').textContent=title+'?'
-    $('storage-which').textContent=label(item)+' · '+date(item.finished)+' · '+size(item.bytes)
+    $('storage-which').textContent=label(item)+' · '+details(item)
     $('storage-effect').textContent=deleting?
       'The video and report will be permanently removed from this workspace. You can’t undo this. Downloaded copies stay on your devices.':
       restore?'The original project will get the video and report back. The video will be private.':
@@ -60,7 +62,7 @@ export function storagePanel(workspace,post,refresh,current,present) {
     entry.className='storage-file'
     entry.dataset.id=item.id
     actions.className='private-tools'
-    title.append(element('b',label(item)),element('small',date(item.finished)+' · '+Math.ceil(item.seconds)+'s · '+size(item.bytes)+' · '+(item.shared?'Public · Link only':'Private')))
+    title.append(element('b',label(item)),element('small',details(item)+' · '+(item.shared?'Public · Link only':'Private')))
     entry.append(title,actions)
     function button(text,action) {
       const button=element('button',text)

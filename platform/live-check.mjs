@@ -330,7 +330,7 @@ async function run() {
   const open=async(project=created.project,session=context)=>{
     const page=await session.newPage()
     page.on('dialog',dialog=>{
-      if(dialog.type()==='confirm' && dialog.message().startsWith('Run ') && dialog.message().includes(' clicks or inputs on '+new URL(draft.url).origin+'?'))return dialog.accept()
+      if(dialog.type()==='confirm' && /^Run (1 click or input|\d+ clicks or inputs) on /.test(dialog.message()) && dialog.message().includes(' on '+new URL(draft.url).origin+'?'))return dialog.accept()
       errors.push('Unexpected live confirmation')
       return dialog.dismiss()
     })

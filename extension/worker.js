@@ -3,7 +3,7 @@
 importScripts('playback.js','movie.js')
 // Keep independent of getManifest(). Chrome can load a new manifest while
 // continuing to run the previous background script.
-const recorderBuild='0.5.6'
+const recorderBuild='0.5.7'
 const trusted=new Set(['https://studio.itsademo.app','http://127.0.0.1:4175'])
 importScripts('devices.js')
 let playing

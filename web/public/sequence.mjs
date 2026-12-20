@@ -297,6 +297,7 @@ export function setupSequence({pauseSource,select,move,trim,inspect,lock,known,h
     }
     if (movie.hidden || movie.ended) movie.currentTime=0
     movie.hidden=false
+    movie.parentElement.scrollIntoView({block:'nearest'})
     button()
     cursor(movieFrame(),true)
     try { await movie.play() }

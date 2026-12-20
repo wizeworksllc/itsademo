@@ -128,6 +128,7 @@ nav button.on,.tabs button.on,.switch button.on{color:#cc1622;background:var(--t
 .resume>div+div button{width:100%;min-height:37px;font-size:15px}
 .poster,.poster:hover{display:grid;place-items:center;position:relative;border-radius:6px;padding:0;width:100%;min-width:0;overflow:hidden;background:#eff1f4;box-shadow:0 4px 12px #15192914;border:1px solid var(--line)}
 .poster img,.poster video{display:block;width:100%;height:100%;object-fit:cover;object-position:top;position:absolute}
+.poster video{object-fit:contain;object-position:center}
 .poster time{position:absolute;bottom:8px;right:8px;font-size:12px;font-weight:500;color:var(--paper);background:#17171cde;padding:2px 6px;border-radius:4px}
 .cover{display:grid;justify-items:center;font-weight:700;gap:10px}
 .cover .mark{width:46px;height:46px}
@@ -523,7 +524,7 @@ dialog p{overflow-wrap:anywhere}
 #project-review .review-actions a[target]{margin-left:auto}
 @media(max-width:760px){
  #project-review .review-body,#project-review .review-body:has(.moments:not([hidden])){display:block;height:auto}
- #project-review video{width:100%}
+ #project-review video{width:100%;aspect-ratio:auto 16/9;max-height:72dvh}
  #project-review .moments{height:25dvh;min-height:0}
  #project-review header,#project-review .review-actions,#project-review #sharing{padding:12px}
  #project-review .review-actions a[target]{margin-left:0}

@@ -1,5 +1,10 @@
 import {icon} from './ui.mjs'
 export const $=s=>document.querySelector(s)
+// Round total runtime like completion emails. Seek points keep their frame offsets.
+export function videoDuration(seconds){
+ const total=Math.max(1,Math.round(seconds))
+ return Math.floor(total/60)+':'+String(total%60).padStart(2,'0')
+}
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const more={
  home:'M2 11 12 2l10 9M5 9v12h5v-7h4v7h5V9',
@@ -39,7 +44,9 @@ export const mark=name=>{
 }
 export const flatten=d=>d.scenes.flatMap((scene,i)=>scene.steps.map((item,j)=>({scene,i,j,item})))
 export const verbs={click:'Click',type:'Enter text',select:'Select',hover:'Hover',assert:'Verify',focus:'Zoom in',highlight:'Highlight',wide:'Zoom out',pause:'Wait',signIn:'Sign in privately'}
-export const nameOf=s=>s.action==='pause'?`Wait ${s.duration} ms`:verbs[s.action]+(s.value?' '+s.value:'')
+export const nameOf=s=>s.action==='pause'?
+ (s.duration>=1000?`Wait ${s.duration/1000} ${s.duration===1000?'second':'seconds'}`:`Wait ${s.duration} ms`):
+ verbs[s.action]+(s.value?' '+s.value:'')
 let timeout
 export function notify(t) {
  clearTimeout(timeout)
@@ -53,6 +60,7 @@ export function ask(title,content,ok='Save',validate=()=>{}) {
  return new Promise(resolve=>{
   // Wait for close before opening a follow-up dialog in the same element.
   let selection=null
+  box.querySelector('form').oninput=()=>{box.querySelector('.error').textContent=''}
   box.querySelector('form').onsubmit=e=>{
    e.preventDefault()
    const data=Object.fromEntries(new FormData(e.target))

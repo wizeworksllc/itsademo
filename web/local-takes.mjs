@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { externalInputs } from './public/model.mjs'
 import { artwork,prepareScript } from './scripted-take.mjs'
@@ -147,8 +148,11 @@ export async function runScriptedTake(draft,signal,onProgress,onComplete,mode='s
   const {files}=prepare(draft,mode)
   const job={state:{phase:'starting',mode}}
   const cancel=()=>{job.cancelled=true;stop(job.child)}
-  await mkdir(root,{recursive:true})
-  const dir=await mkdtemp(join(root,'runner-'))
+  // A paired CLI can be installed read-only. Its scratch files are never
+  // part of the browser library, and each approved take gets its own folder.
+  const scratch=mode.startsWith('device')?tmpdir():root
+  await mkdir(scratch,{recursive:true})
+  const dir=await mkdtemp(join(scratch,'itsademo-runner-'))
   signal.addEventListener('abort',cancel)
   const timer=setInterval(()=>onProgress(job.state.phase,job.state.scene),150)
   try {
