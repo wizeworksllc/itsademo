@@ -1,5 +1,5 @@
 import {esc,ic,btn,tag,ask,notify} from './desk-ui.mjs'
-import {monitorRecorder} from './recorder-status.mjs'
+import {monitorRecorder,validDeviceName,deviceNameHint} from './recorder-status.mjs'
 
 function recorderMessage({kind,version,release,maintenance}){
  const latest=release?' '+release:''
@@ -172,7 +172,9 @@ export function recordingDevices({api,space,project,find,canRefresh}){
   const device=devices.find(d=>d.id===id)
   if(command==='pair'){
    const data=await ask('Pair this browser',`<p>Receive requests from this workspace while the browser is running. You approve each recording here, even when another device requests it.</p>
-    <label>Browser name<input name="name" required maxlength="40" placeholder="Office laptop"></label>`,'Pair browser')
+    <label>Browser name<input name="name" required maxlength="40" placeholder="Office laptop"></label>`,'Pair browser',v=>{
+     if(!validDeviceName(v.name.trim()))throw Error(deviceNameHint)
+    })
    if(!data)return
    await bridge('pair',{name:data.name.trim()})
   }else if(command==='manual'){

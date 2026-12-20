@@ -6,6 +6,8 @@ Check a box only after the stated test passes. Add the build, date, environment,
 
 ## 1. First visit and first video
 
+Use [the persona roster](personas/README.md) for repeatable customer journeys. Start with [Nia’s timed first download](personas/01-nia-fieldnotes.md). Attach the observed result before marking any item complete.
+
 - [x] A new account sees five starting points on Home. The practice scenario is clearly labeled. Dismissal, returning visits, workspace switching and direct links preserve the user's choice in the same browser.
 - [ ] Start at a website URL, capture actions, upload an existing recording, import a scenario and try the example. Exercise each path, including cancellation and invalid inputs. Opening a path never starts recording, uploads footage or executes site actions without approval.
 - [ ] Show available recording methods with the reason for the recommendation. Check an installed extension, a missing extension, a paired computer, a cloud browser and a phone with no paired device.

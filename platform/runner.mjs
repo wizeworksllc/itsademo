@@ -234,7 +234,9 @@ export async function listen({origin,token,agent,recorder,site,policies,publicSi
     } catch (error) {
       clearInterval(heartbeat)
       await pending
-      log(cancelling?'Recording cancelled.':'Recording stopped. Check the workspace for its status.')
+      log(cancelling?'Recording cancelled.':paired?
+        'Recording stopped on this computer. Check the browser, FFmpeg, available disk space and access to the site.':
+        'Recording stopped. Check the workspace for its status.')
       if (shutdown.aborted || (controller.signal.aborted && !cancelling)) return
       // If a cancellation raced the upload, acknowledge it after work stops.
       const blocked=!cancelling && (job.snapshot || job.live) && error.code==='SITE_BLOCKED'

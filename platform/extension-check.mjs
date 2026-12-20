@@ -58,11 +58,15 @@ try{
  if(pairing){
   await act('nav:Devices')
   await act('device:pair')
-  await page.fill('#prompt [name=name]','Test laptop')
+  await page.fill('#prompt [name=name]','!Oak')
+  await page.click('#prompt .primary')
+  assert.match(await page.innerText('#prompt .error'),/Start with a letter/)
+  assert.equal(await page.inputValue('#prompt [name=name]'),'!Oak')
+  await page.fill('#prompt [name=name]','Cedar · Oak desk')
   await submit()
   await page.waitForSelector('.deviceRow:has-text("This browser")')
   await page.reload()
-  await page.waitForSelector('.deviceStrip:has-text("Test laptop")')
+  await page.waitForSelector('.deviceRow:has-text("Cedar · Oak desk")')
   await db.db.query('UPDATE browser_devices SET last_seen=0')
   await worker.evaluate(()=>chrome.alarms.create('browser-presence',{when:Date.now()+1000,periodInMinutes:.5}))
   for(let n=0;n<25;n++){
@@ -104,11 +108,14 @@ try{
   mobile.setDefaultTimeout(8000)
   assert.ok((await mobile.request.post(origin+'/api/auth/sign-in/email',{headers:{origin},data:{email,password}})).ok())
   await mobile.goto(origin+'/workspace')
-  await mobile.waitForSelector('.deviceStrip:has-text("Test laptop")')
+  await mobile.waitForSelector('.deviceStrip:has-text("Cedar · Oak desk")')
   await mobile.locator('.resume [data-act^="run:"]').click()
   await mobile.waitForSelector('#prompt [name=destination]')
-  assert.match(await mobile.innerText('#prompt label:has([name=destination]:checked)'),/Test laptop/)
+  assert.match(await mobile.innerText('#prompt label:has([name=destination]:checked)'),/Cedar · Oak desk/)
   await mobile.click('#prompt .primary')
+  await mobile.waitForSelector('.deviceRow:has-text("Cancel request")')
+  assert.match(new URL(mobile.url()).hash,/^#devices\//)
+  await mobile.reload()
   await mobile.waitForSelector('.deviceRow:has-text("Cancel request")')
   await mobile.screenshot({path:'platform/.local/device-phone.png'})
   await page.bringToFront()
@@ -225,7 +232,11 @@ try{
  await edit('save')
  await page.waitForSelector('#saved:has-text("v2")')
  await edit('mode:Editor')
- const ready=()=>page.waitForSelector('[data-ed="ext:disconnect"]')
+ const ready=()=>page.waitForSelector('[data-ed="ext:disconnect"]').catch(async e=>{
+  console.log('After capture',await page.locator('.tabAuthor, #notice, .tabs, #saved').allInnerTexts(),errors)
+  await page.screenshot({path:folder+'/after-capture.png'})
+  throw e
+ })
  const play=async (key,n,accept=true,automatic=false)=>{
   await page.bringToFront()
   await page.waitForSelector('[data-ed=run]:enabled:has-text("Run scenario")')
@@ -547,7 +558,7 @@ try{
   }
  })
  const offline=JSON.parse(json)
- offline.scenes[0].steps=[{action:'pause',duration:600}]
+ offline.scenes[0].steps=[{action:'pause',duration:2800}]
  await page.fill('#json',JSON.stringify(offline))
  await edit('mode:Editor')
  await play('video',1)
@@ -563,6 +574,10 @@ try{
  checkLogo(savedPath)
  const vp=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',savedPath]))
  assert.equal(vp.streams[0].codec_name,'vp9')
+ // Static tab, 2.8 s scripted hold plus the player's 850 ms closing beat.
+ const stamps=execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','packet=pts_time',
+  '-of','csv=p=0',savedPath],{encoding:'utf8'}).trim().split(/\r?\n/).map(Number)
+ assert.ok(stamps.at(-1)-stamps[0]>=3.35,'The last static hold was cut short')
  console.log('Verified VP9 WebM watermark across all frames.')
  await only.close()
  await webmOnly.dispose()

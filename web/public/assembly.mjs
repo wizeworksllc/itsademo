@@ -676,6 +676,7 @@ export function setupAssembly({entry,projectDraft,save,recorder,listTakes,presen
   function showSource({details,file},offset) {
     const c=selected()
     meta=details
+    video.classList.toggle('portrait',meta.height>meta.width)
     $('meta').textContent=meta.width+' × '+meta.height+' · 30 fps · '+(meta.audio?'Audio':'Silent')
     $('placeholder').hidden=true
     $('edit').hidden=video.hidden=false

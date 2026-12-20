@@ -76,7 +76,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
  }
  async function revoke(id){
   const c=computers(workspace()).find(r=>r.id===id)
-  if(!c||!await ask('Revoke access for '+c.name+'?','<p>This stops active recordings and cancels queued jobs on this computer. Saved videos stay in the workspace.</p>','Revoke access'))return
+  if(!c||!await ask('Revoke access for '+c.name+'?','<p>This stops active recordings and cancels queued jobs on this computer. Local files stay on the computer. Uploaded videos stay in the workspace.</p>','Revoke access'))return
   await api('devices/revoke',{id})
   await refresh()
   notify('Computer access revoked.')
@@ -126,7 +126,8 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
   await go('Queue',id)
   if(p)notify('Approve the recording in the terminal within two minutes.')
  }
- const approval=p=>`<label class="check"><input type="checkbox" required> I approve the ${p.inputs} clicks or inputs on ${esc(p.site)}, including any account changes, submissions or publishing.</label>`
+ const actionCount=p=>p.inputs===1?'1 click or input':p.inputs+' clicks or inputs'
+ const approval=p=>`<label class="check"><input type="checkbox" required> I approve ${actionCount(p)} on ${esc(p.site)}, including any account changes, submissions or publishing.</label>`
  async function connect(id,w,sites=[],fromTake=false){
   if(!w.manageResources)throw Error('No editable site connections are available for this scenario.')
   let inspect=false,changed=false
@@ -176,12 +177,16 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
   if(w.cloudUsage&&!w.cloudUsage.available)throw Error(usage(w)+(w.cloudUsage.reserved?'. Cancel a waiting recording in the queue to free up a start.':''))
   if(full)throw Error('The cloud queue is full. Wait for a recording to finish or cancel a waiting recording.')
   const live=w.live,p=w.plan,copy=w.siteCopy
+  // The execution plan also counts navigation and generated caption actions.
+  // Only quote the editor count for the exact revision being approved.
+  const item=find(id)
+  const count=item?.version===w.selected.version?item.steps:undefined
   const form=ask('Record in the cloud',`${website?
    `<div class="websiteSummary">${ic('server')}<div><strong>${esc(p.site)}</strong><small>${website.seconds} ${website.seconds===1?'second':'seconds'} · No installation needed</small></div></div>
    <p>ItsaDemo will open this page in a separate browser and save the video to your workspace.</p>`:
    `<p><strong>${esc(w.selected.name)}</strong> · ${esc(p?.site||'Forma sample')}${copy?' · Offline copy':''}</p>`}
    <small>${w.cloudUsage?esc(usage(w))+'. ':''}This uses one cloud start.${queue?.running?' The cloud browser will start after the current recording finishes.':''}</small>
-   ${p&&!website?`<small>${p.steps} steps · Version ${w.selected.version}</small>`:''}
+   ${p&&!website?`<small>${Number.isInteger(count)?count+(count===1?' step':' steps')+' · ':''}Version ${w.selected.version}</small>`:''}
    ${live?`<label>Sign-in<select name="start">${options([['fresh','Record signed out'],['private','Sign in before recording'],...(w.microsoft?[['microsoft','Microsoft work or school']]:[])],mode==='private'?'private':'fresh')}</select></label>
     ${live.origins.length>1?'<small>Also connects to '+esc(live.origins.slice(1).join(', '))+'</small>':''}
     ${w.manageResources?'<button type="button" id="manage-sites">Manage site connections</button>':''}`:''}
@@ -214,7 +219,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
   const job=await post('jobs',body)
   track(id,job.id,'cloud')
   if(session){
-   const approve=()=>!p.inputs||confirm('Run '+p.inputs+' clicks or inputs on '+p.site+'? These actions may change accounts, publish content or submit forms.')
+   const approve=()=>!p.inputs||confirm('Run '+actionCount(p)+' on '+p.site+'? These actions may change accounts, publish content or submit forms.')
    let sites
    try{sites=await privatePanel(post,job,session,p.site,provider?.signin[0],w.manageResources,approve)}
    catch{notify('Private browser disconnected. Check the queue before retrying.')}

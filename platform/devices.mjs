@@ -1,3 +1,4 @@
+import {validDeviceName,deviceNameHint} from './recorder-status.mjs'
 import { randomBytes,randomInt,randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { row,transaction } from './database.mjs'
@@ -40,8 +41,7 @@ export function devices(db,now=Date.now) {
     },
     async start(name,peer='127.0.0.1') {
       await limit('start:'+(isIP(peer)?peer:'unknown'),12)
-      requireThat(typeof name==='string' && /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/u.test(name) && name===name.trim(),
-        400,'Use a computer name with 1 to 40 letters, numbers, spaces, dots, dashes or underscores.')
+      requireThat(validDeviceName(name),400,deviceNameHint)
       const code=Array.from({length:10},()=>letters[randomInt(letters.length)]).join('')
       const poll=randomBytes(32).toString('hex')
       await db.query('INSERT INTO device_links(id,name,code_hash,poll_hash,expires) VALUES($1,$2,$3,$4,$5)',

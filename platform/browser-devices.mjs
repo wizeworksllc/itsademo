@@ -1,3 +1,4 @@
+import {validDeviceName,deviceNameHint} from './recorder-status.mjs'
 import {randomUUID} from 'node:crypto'
 import {row,transaction} from './database.mjs'
 import {requireThat,sha} from './jobs.mjs'
@@ -50,8 +51,7 @@ export async function browserDevices(db,user,action,body,now=Date.now()){
   }
   if(action==='pair'){
     const {name,hash}=body
-    requireThat(valid(hash)&&typeof name==='string'&&/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/u.test(name)&&name===name.trim(),
-      400,'Name this browser using up to 40 letters, numbers, spaces, periods or dashes.')
+    requireThat(valid(hash)&&validDeviceName(name),400,deviceNameHint)
     return transaction(db,async client=>{
       await client.query('SELECT pg_advisory_xact_lock(7,hashtext($1))',[workspace])
       const existing=await row(client,'SELECT id FROM browser_devices WHERE workspace=$1 AND owner_id=$2 AND token_hash=$3',...scope,hash)

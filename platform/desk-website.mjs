@@ -32,7 +32,7 @@ export function manualWebsite({url,seconds},reason){
    <button class="primary" data-record>${ic('circle')} Record ${duration}</button>
   </div>
   <small role="status" aria-live="polite"></small>
-  <footer><button data-cancel>Cancel</button><button data-retry>${reason?'Check again':'Back to cloud'}</button></footer>
+  <footer><button data-cancel>Cancel</button><button data-change-tab hidden>Change tab</button><button data-retry>${reason?'Check again':'Back to cloud'}</button></footer>
  </div>`
  const el=key=>box.querySelector('[data-'+key+']')
  const status=box.querySelector('[role=status]'),preview=box.querySelector('video')
@@ -58,7 +58,7 @@ export function manualWebsite({url,seconds},reason){
   }
   function reset(message){
    release()
-   live.hidden=true
+   live.hidden=el('change-tab').hidden=true
    prepare.hidden=el('retry').hidden=false
    share.disabled=false
    record.textContent='Record '+duration
@@ -81,6 +81,11 @@ export function manualWebsite({url,seconds},reason){
   el('cancel').onclick=abandon
   el('file').onclick=()=>close('file')
   el('retry').onclick=()=>close('retry')
+  el('change-tab').onclick=()=>{
+   if(closed||recorder||!stream)return
+   reset('')
+   share.click()
+  }
   if(share)share.onclick=async()=>{
    share.disabled=true
    status.textContent='Waiting for you to choose a tab…'
@@ -99,9 +104,15 @@ export function manualWebsite({url,seconds},reason){
      if(recorder)stop()
      else reset('Sharing stopped. No video was recorded.')
     }
+    // Static tabs can drop to one frame a second. Keep the final hold in the MP4.
+    // Minimums may only be requested after the user has chosen a surface.
+    if(track.applyConstraints){
+     await track.applyConstraints({...track.getConstraints(),frameRate:{min:15,max:30}}).catch(()=>{})
+     if(stream!==selected)return
+    }
     preview.srcObject=stream
     prepare.hidden=el('retry').hidden=true
-    live.hidden=false
+    live.hidden=el('change-tab').hidden=false
     record.disabled=true
     status.textContent='Preview only. Recording is off.'
     previewTimeout=setTimeout(()=>reset('Preview timed out. Choose the tab again when ready.'),120000)
@@ -144,6 +155,7 @@ export function manualWebsite({url,seconds},reason){
      close(new File(chunks,'website.mp4',{type:'video/mp4'}))
     }
     active.start(1000)
+    el('change-tab').hidden=true
     el('cancel').textContent='Discard'
     status.textContent='Recording the selected tab. No audio.'
     const end=performance.now()+seconds*1000

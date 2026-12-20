@@ -5,6 +5,7 @@
 | What you need | Read |
 | --- | --- |
 | Customer journey, release checks and open launch decisions | [Launch readiness](LAUNCH-READINESS.md) |
+| Test ItsaDemo as a customer, from first visit to a playable download | [Persona tests](personas/README.md) and [screen ratings](personas/rating.md) |
 | First session, verified baseline, immediate priorities and open decisions | [Handoff](HANDOFF.md) |
 | Hosted Studio, mobile recording, managed workers and paired CLI devices | [Platform](PLATFORM.md) and [local runner preview](../platform/README.md) |
 | Product intent, identity, design assets and deferred broadcasting idea | [Product and brand](PRODUCT.md) |

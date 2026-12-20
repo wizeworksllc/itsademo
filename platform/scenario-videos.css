@@ -46,7 +46,8 @@
 #video-tools .mask-bar h2{flex:0 1 auto;min-width:0}
 #video-tools .cut-main,#video-tools .cut-side{background:white;border:1px solid var(--line);border-radius:8px;padding:14px}
 #video-tools #assembly .cut-screen,#video-tools #assembly:has(#seq-panel:not([hidden])) .cut-screen{max-height:clamp(235px,39dvh,590px);background:#202126}
-#video-tools #assembly .cut-screen :is(video,#cut-canvas){max-height:clamp(235px,39dvh,590px)}
+/* The sequence player overlays the entire source, including its letterbox. */
+#video-tools #assembly .cut-screen :is(#cut-video,#cut-canvas){max-height:clamp(235px,39dvh,590px)}
 #video-tools .cut-side{position:sticky;top:78px;max-height:calc(100dvh - 95px);overflow:auto}
 #video-tools .mix-tabs{flex-wrap:wrap}
 #video-tools .mix-tabs button[aria-pressed=true]{background:var(--tint);color:var(--red);border-color:var(--red)}
@@ -101,7 +102,11 @@
  .track-actions strong{width:100%}
  .scenarioVideos{display:flex;flex-direction:column}
  .watch{order:-1}
- .watch .viewer{width:100%;margin-top:0}
+ .watch .viewer{width:100%;margin-top:0;aspect-ratio:auto 16/9;max-height:68dvh;object-fit:contain}
+ #video-tools #assembly .cut-screen:has(#cut-video.portrait:not([hidden])){
+  aspect-ratio:9/16;max-height:62dvh
+ }
+ #video-tools #assembly .cut-screen #cut-video.portrait{max-height:none;object-fit:contain}
  .scenarioVideos .cap .row{flex-wrap:wrap}
  .takes .take{grid-template-columns:min(43%,175px) 1fr}
  .selectors .tabs button{padding-inline:3px;gap:1px;font-size:12px}

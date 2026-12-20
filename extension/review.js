@@ -65,7 +65,13 @@ function createOutput(width,height,marked){
       sink.requestFrame()
     },
     pause(){if(recorder.state==='recording')recorder.pause()},
-    repeat(){sink.requestFrame()},
+    repeat(){
+      // requestFrame alone cannot capture a clean canvas. Repaint one opaque
+      // pixel unchanged so even the last hold has real presentation timestamps.
+      if(recorder.state!=='recording')return
+      ctx.drawImage(canvas,0,0,1,1,0,0,1,1)
+      sink.requestFrame()
+    },
     async finish(){
       if(recorder.state==='inactive')return
       await new Promise(resolve=>{recorder.onstop=resolve;recorder.stop()})
@@ -122,6 +128,10 @@ async function start(id,{width,height},cloud){
   stream=media
   const [track]=media.getVideoTracks()
   track.onended=()=>{if(stream===media)discard()}
+  // The review page runs in the background, where timers can be throttled.
+  // Ask Chrome for regular frames directly from the linked tab as well.
+  await track.applyConstraints({frameRate:{min:15,max:30}}).catch(()=>{})
+  if(finished||stream!==media)return
   reader=new MediaStreamTrackProcessor({track}).readable.getReader()
   const {value}=await reader.read()
   if(!value||finished)throw Error()

@@ -16,8 +16,10 @@ export function watchAccess(controls,post,changed) {
     note.textContent=''
     try {
       const data=await post('jobs/'+id+'/visibility',{visibility})
-      if (reviewing!==request) return
       const shared=data.visibility==='public'
+      // A visibility change can finish after the reviewer closes the dialog.
+      if (visibility) await changed(id,shared)
+      if (reviewing!==request) return
       $('audience-label').textContent=shared?'Public · Anyone with the link':'Private · Workspace only'
       note.textContent=shared?'Anyone with the link can watch. The video is unlisted.':'Only members of this workspace can watch.'
       toggle.hidden=false
@@ -36,7 +38,6 @@ export function watchAccess(controls,post,changed) {
           note.textContent='Copy the selected link.'
         }
       }
-      if (visibility) await changed(id,shared)
     } catch {
       if (reviewing!==request) return
       $('audience-label').textContent='Access unconfirmed'

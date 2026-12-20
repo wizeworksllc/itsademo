@@ -1,3 +1,6 @@
+export const validDeviceName=name=>typeof name==='string'&&/^[\p{L}\p{N}][\p{L}\p{N} ._·-]{0,39}$/u.test(name)&&name===name.trim()
+export const deviceNameHint='Start with a letter or number. Use up to 40 letters, numbers, spaces, periods, middle dots (·), dashes or underscores.'
+
 const valid=v=>typeof v==='string'&&/^\d{1,5}(?:\.\d{1,5}){1,3}$/.test(v)
 function older(a,b){
  const left=a.split('.').map(Number),right=b.split('.').map(Number)
@@ -9,7 +12,8 @@ function older(a,b){
 }
 
 // The installed manifest alone doesn't identify the code Chrome is running.
-export function recorderState(latest,info){
+export function recorderState(latest,info,storeVersion=latest){
+ if(info?.maintenance==='store')latest=storeVersion
  const release=valid(latest)?latest:null
  if(!info)return {kind:'absent',release}
  if(info.legacy)return {kind:'legacy',release}
@@ -44,8 +48,8 @@ export function monitorRecorder(update){
   try{
    const response=await fetch('/recorder-version.json',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(5000)})
    if(response.ok){
-    const {version}=await response.json()
-    if(valid(version))return version
+    const {version,storeVersion}=await response.json()
+    if(valid(version))return {version,storeVersion}
    }
   }catch{/* A network failure cannot tell us an extension needs reloading. */}
  }
@@ -61,7 +65,7 @@ export function monitorRecorder(update){
   pending=Promise.all([status,refresh?release():latest]).then(([info,version])=>{
    latest=version
    if(refresh)fetched=Date.now()
-   update(recorderState(latest,info))
+   update(recorderState(latest?.version,info,latest?.storeVersion))
   }).finally(()=>{pending=null})
   return pending
  }

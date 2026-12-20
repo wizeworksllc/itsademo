@@ -5,6 +5,7 @@ import { systemStore } from './secrets.js';
 import { stat } from 'node:fs/promises';
 import { profilePath } from './profile.js';
 import { toScenario } from '../web/public/model.mjs';
+import { deviceNameHint } from '../platform/recorder-status.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const clean = value => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
@@ -45,7 +46,7 @@ export async function approveRecording(job, signal) {
     return false;
   }
   // Keep typed values, private links and selector contents out of terminal logs.
-  console.log('\nStudio request ' + job.id.slice(0, 8) + ' · Workspace ' + job.workspace.slice(0, 8));
+  console.log('\nRecording request ' + job.id.slice(0, 8) + ' · Workspace ' + job.workspace.slice(0, 8));
   console.log('Project ' + JSON.stringify(clean(script.name)) + ' · Revision ' + job.revision.slice(0, 12));
   for (const [index, scene] of script.scenes.entries()) {
     console.log('Scene ' + (index + 1) + '  ' + scene.steps.map(step => step.action).join(' → '));
@@ -82,7 +83,7 @@ export async function deviceCommand(action, name, {
     if (response.status === 403) return false;
     if (!response.ok) throw new Error(response.status === 409 ? 'The browser is busy or offline, or the scenario changed. Run itsademo browser list again.' :
       response.status === 429 ? 'Wait a minute before trying again.' :
-      response.status === 400 ? 'Use a short computer name with letters, numbers, spaces, dots, underscores or dashes.' :
+      response.status === 400 && path === 'start' ? deviceNameHint :
       'Device request failed. Check Workspace and try again.');
     return response.json();
   }

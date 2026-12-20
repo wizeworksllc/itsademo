@@ -101,8 +101,9 @@ function renderLibrary() {
     const description = document.createElement('small')
     description.textContent = (meta.restored?'Restored copy · ':'')+(p.brand ? p.brand.name + '  ·  ' : '') + p.scenes.length + (p.scenes.length === 1 ? ' scene' : ' scenes')
     try {
-      const count = toScenario(p).scenes.reduce((n,s) => n + s.steps.length,0)
-      description.textContent += '  ·  ' + count + ' steps'
+      toScenario(p) // Validate without counting generated navigation and narration.
+      const count = p.scenes.reduce((n,s) => n + s.steps.length,0)
+      description.textContent += '  ·  ' + count + (count === 1 ? ' step' : ' steps')
     } catch { description.textContent += '  ·  Incomplete' }
     text.append(title,description)
     const badge = document.createElement('span')
