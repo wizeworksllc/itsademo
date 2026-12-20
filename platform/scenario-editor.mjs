@@ -5,7 +5,7 @@ import { brandPreview,exportScenario } from './desk-tools.mjs'
 
 // This surface only handles authoring. A worker receives the validated
 // scenario definition, never the inspector, preview DOM or overlays.
-export function scenarioEditor({data,restore,item,space,sites,preview,records,refreshRuns,brands,initialMode='Editor',setup,recordVideo,history,save,api,videos,track}){
+export function scenarioEditor({data,restore,item,space,sites,preview,records,refreshRuns,brands,initialMode='Editor',setup,recordVideo,history,save,api,videos,track,request}){
  const root=$('#main'),controller=new AbortController(),sa=controller.signal
  const on=(node,event,handler)=>node.addEventListener(event,handler,{signal:sa})
  const library=videos?.({root,signal:sa,api})
@@ -102,7 +102,15 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
  const control=(k,t='',glyph='',cls='',tip='')=>btn(k,t,glyph,cls,tip).replace('data-act','data-ed')
  const tabs=preview?null:tabAuthoring({signal:sa,control,getDraft:()=>d,report:log,
   reviewRecording:()=>playInTab('all',true),
-  onSubmitted:m=>m.workspace===space&&m.project===item.id&&track(item.id,m.job,'extension',m.focus),
+  onSubmitted:m=>{
+    if(m.workspace!==space||m.project!==item.id||!track(item.id,m.job,'extension',m.focus))return false
+    if(request&&request.version===version){
+      const ticket=request.id
+      request=null
+      void api('mcp/submitted',{ticket,job:m.job}).catch(()=>notify('Video submitted. Check Recordings for its status.'))
+    }
+    return true
+  },
   refresh(){
    if(sa.aborted)return
    updateBar()

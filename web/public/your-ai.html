@@ -81,11 +81,13 @@ node bin/itsademo.js record demo.json --out tour.mp4</pre>
     </div>
   </section>
   <section id="mcp" class="wrap split">
-    <div><div class="kicker">Developer preview</div><h2>One connection for your assistant</h2></div>
+    <div><div class="kicker">Connect your assistant</div><h2>Choose what your assistant can do</h2></div>
     <div>
-      <p>The Model Context Protocol (MCP) gives your assistant a way to ask ItsaDemo for the script format and check a draft. It can use <code>demo_guide</code> to see an example and <code>compile_demo</code> to produce an editable project and CLI script.</p>
-      <p>For a public example, ask your assistant to use <code>prepare_browser_recording</code>. Open its link, check the proposed scenario and choose where to save it. Anyone with that link can read the whole draft. For private work, keep the project file on your computer and import it yourself.</p>
-      <p>The MCP server has no access to your browser session. You choose the recording device and approve the recording there. Handle sign-in privately on that device.</p>
+      <p>Open <b>Settings → AI assistant connections</b> in Workspace. Choose <b>Manage connections</b>, then <b>New connection</b>. Your assistant can read scenarios in this workspace. You decide whether it can also edit them, request recordings, or download videos, including private ones.</p>
+      <p>Use an assistant that supports MCP with a bearer token. Copy the server URL and key into its connection settings. Keep the key out of chat. You can revoke access in Workspace at any time.</p>
+      <p>Ask your assistant to show you the planned steps and available devices. Approve the recording on your chosen browser or computer. Choose private upload so your assistant can find the finished video.</p>
+      <p>For a public example, ask your assistant to use <code>prepare_browser_recording</code>. Open its link, check the proposed scenario and choose where to save it. Anyone with that link can read the whole draft. For private work, use a workspace connection or import a project file.</p>
+      <p>Your browser session stays on your device. Handle sign-in privately there.</p>
       <p><b>Prefer a completely model-free recording?</b> Leave Voice off. Captions work independently. Turning Voice on asks the separate CLI to synthesize speech with a local model, which may require a download.</p>
       <a href="/workspace#projects" class="btn primary">View scenarios <i data-icon="arrow"></i></a>
     </div>

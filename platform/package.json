@@ -31,6 +31,7 @@
     "test:recorder-status": "cd .. && node platform/recorder-check.mjs",
     "test:devices": "cd .. && node platform/extension-check.mjs --devices",
     "test:dispatch": "cd .. && node platform/dispatch-check.mjs",
+    "test:mcp": "cd .. && node mcp/check.mjs && node mcp/workspace-check.mjs",
     "test:connections": "cd .. && node platform/live-check.mjs --connections",
     "test:cache": "node --test cache.test.mjs",
     "test:live:shared": "cd .. && node platform/live-check.mjs --shared",

@@ -46,6 +46,10 @@ The API applies migrations through 015 on startup. Roll out the matching API and
 
 The optional API settings `ITSADEMO_CLOUD_STARTS_24H` and `ITSADEMO_WORKSPACE_MEDIA_BYTES` are unset by default. See [workspace storage](../platform/README.md#storage-and-trash) and [account starts](../platform/README.md#account-cloud-starts). The settings do not start a recording worker.
 
+## Workspace MCP
+
+The platform image also installs the locked MCP package. Deploy migration 023 before serving the new API. Keep `/mcp` and `/mcp/videos/{id}` on the Workspace host, preserve the Authorization header, and exclude those headers and request bodies from logs. The public MCP deployment remains anonymous and needs no new network access. Verify the private endpoint returns 401 without credentials, then test one disposable [Workspace connection](../mcp/README.md#connect-an-assistant-to-workspace) and revoke it.
+
 ## External recording rollout
 
 The API supports [on-demand recording workers](../platform/README.md#external-recording-workers). Keep the production environment variable `ITSADEMO_EXTERNAL_RECORDING` in GitHub Actions unset while the execution environment is being prepared. A normal release then leaves cloud recording disabled. Setting it to `true` makes the next release require `ITSADEMO-RUNNER-TOKEN` from Key Vault. The render deployment continues to receive only its own worker credential.

@@ -12,6 +12,8 @@ RUN node --input-type=commonjs -e "const pkg=require('./package.json'); for (con
     && npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY platform/package.json platform/package-lock.json platform/
 RUN npm ci --prefix platform --omit=dev --ignore-scripts --no-audit --no-fund
+COPY mcp/package.json mcp/package-lock.json mcp/
+RUN npm ci --prefix mcp --omit=dev --ignore-scripts --no-audit --no-fund
 
 FROM base AS recorder_extension
 RUN apt-get update && apt-get install -y --no-install-recommends zip
@@ -26,6 +28,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 WORKDIR /app
 COPY --from=packages /build/node_modules/ node_modules/
 COPY --from=packages /build/platform/node_modules/ platform/node_modules/
+COPY --from=packages /build/mcp/node_modules/ mcp/node_modules/
+COPY mcp/server.mjs mcp/guide.mjs mcp/
 COPY package.json ./
 COPY brands/ brands/
 COPY profiles/ profiles/

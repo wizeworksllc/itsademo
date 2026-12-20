@@ -4,7 +4,7 @@
 
 The website, Studio and review player belong on the web. A managed recording must be possible from a phone or tablet even when the author's computer is off. A local CLI remains useful for private applications, local development, automation, and sign-ins that need a trusted desktop. Installing Studio is unnecessary in the hosted design.
 
-The assistant stays with the author. The hosted MCP service can guide and compile drafts. It has no authority to run a draft, publish a video or retrieve a browser session. A future authenticated integration needs explicit workspace grants and an author-reviewed action plan. The recording platform itself needs no model calls.
+The assistant stays with the author. The public MCP service guides and compiles drafts. The [Workspace MCP endpoint](../mcp/README.md#connect-an-assistant-to-workspace) accepts revocable, expiring grants for one workspace. Optional permissions cover editing, requesting a recording on a paired device and downloading finished videos. Device approval stays local. Neither endpoint can retrieve browser sessions, publish videos or start a managed cloud browser. The recording platform itself needs no model calls.
 
 The [platform](../platform/README.md) serves [hosted Studio](https://studio.itsademo.app/) with Better Auth, PostgreSQL and private Azure Blob storage. [Live Studio verification](AKS-RECORDING.md#live-studio-verification) passed recording, playback and download with a paired CLI and with an authenticated public site on AKS. The signed-in cloud run completed with the CLI unpaired and the author tab closed. Signed-out HTTPBin recording also passed on AKS. Cloud capture remains gated. Physical phone testing, cold-start cancellation and eviction checks remain open.
 

@@ -82,8 +82,11 @@ export async function browserDevices(db,user,action,body,now=Date.now()){
     requireThat(typeof request==='string'&&request.length===36)
     const proof=action==='open'
     if(proof)requireThat(valid(body.key),403)
-    const result=await row(db,`UPDATE browser_devices SET ${clear} WHERE workspace=$1 AND owner_id=$2 AND id=$3
-      AND request_id=$4 AND expires>$5`+(proof?' AND token_hash=$6 AND project=$7 AND version=$8':'')+' RETURNING id',
+    const result=await row(db,`WITH changed AS (UPDATE browser_devices SET ${clear} WHERE workspace=$1 AND owner_id=$2 AND id=$3
+      AND request_id=$4 AND expires>$5`+(proof?' AND token_hash=$6 AND project=$7 AND version=$8':'')+` RETURNING id),
+      tracked AS (UPDATE mcp_requests SET ${proof?'opened=$5':'cancelled=true'}
+        WHERE ticket=$4 AND device IN (SELECT id FROM changed) AND workspace=$1)
+      SELECT id FROM changed`,
       ...scope,id,request,now,...(proof?[sha(body.key),project,version]:[]))
     requireThat(result,409,'Request expired, changed or opened elsewhere. Send it again if needed.')
     return result

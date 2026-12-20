@@ -1,0 +1,231 @@
+import {randomBytes,randomUUID} from 'node:crypto'
+import {row,transaction} from './database.mjs'
+import {requireThat,sha} from './jobs.mjs'
+import {browserDevices} from './browser-devices.mjs'
+import {sendVideo} from './video.mjs'
+import {readTabDraft} from '../web/public/model.mjs'
+
+const rights={
+  list_scenarios:'read',get_scenario:'read',create_scenario:'edit',update_scenario:'edit',
+  list_devices:'record',request_recording:'record',get_recording_status:'record',
+  list_recordings:'videos',get_recording:'videos'
+}
+const day=86400000
+const partBytes=512*1024
+const cliBusy=`EXISTS(SELECT 1 FROM jobs j WHERE j.workspace=d.workspace AND j.device=d.id
+  AND (j.state='queued' OR j.lease IS NOT NULL))`
+const valid=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)
+const fields='id,name,permissions,expires::float8 AS expires,last_used::float8 AS "lastUsed"'
+
+// These operations are only mounted behind the ordinary same-origin, verified
+// Workspace session. An assistant cannot issue or upgrade its own credentials.
+export async function manageMcp(db,user,action,body){
+  const {workspace,id,project,version}=user
+  const now=Date.now()
+  if(action==='list')return (await db.query(`SELECT ${fields} FROM mcp_connections
+    WHERE workspace=$1 AND owner_id=$2 AND expires>$3 ORDER BY created DESC`,[workspace,id,now])).rows
+  if(action==='create'){
+    const {name,permissions,days}=body
+    requireThat(typeof name==='string'&&name.trim()&&name.length<=60&&[7,30,90].includes(days))
+    requireThat(Array.isArray(permissions)&&permissions.length<=3&&permissions.every(p=>['edit','record','videos'].includes(p)))
+    const key='iad_mcp_'+randomBytes(32).toString('hex')
+    return transaction(db,async client=>{
+      await client.query('SELECT pg_advisory_xact_lock(12,hashtext($1))',[id])
+      await client.query('DELETE FROM mcp_connections WHERE owner_id=$1 AND expires<=$2',[id,now])
+      requireThat(!await row(client,'SELECT id FROM mcp_connections WHERE owner_id=$1 AND workspace=$2 OFFSET 9',id,workspace),
+        409,'Revoke an old connection before creating another.')
+      const connection=await row(client,`INSERT INTO mcp_connections
+        (id,workspace,owner_id,name,fingerprint,permissions,created,expires)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${fields}`,
+        randomUUID(),workspace,id,name.trim(),sha(key),[...new Set(['read',...permissions])],now,now+days*day)
+      return {...connection,key}
+    })
+  }
+  if(action==='revoke'){
+    requireThat(valid(body.id))
+    return transaction(db,async client=>{
+      const grant=await row(client,'SELECT id FROM mcp_connections WHERE workspace=$1 AND owner_id=$2 AND id=$3 FOR UPDATE',workspace,id,body.id)
+      requireThat(grant,404)
+      await client.query(`UPDATE browser_devices SET request_id=NULL,project=NULL,version=NULL,expires=NULL
+        WHERE workspace=$1 AND owner_id=$2 AND request_id IN (SELECT ticket FROM mcp_requests WHERE connection=$3)`,[workspace,id,body.id])
+      await client.query('DELETE FROM mcp_connections WHERE id=$1',[body.id])
+      return {revoked:true}
+    })
+  }
+  if(action==='submitted'){
+    requireThat(valid(body.ticket)&&valid(body.job))
+    // Only the editor that opened the paired request reports its exact upload.
+    // Media remains subject to the independent videos permission.
+    await db.query(`UPDATE mcp_requests r SET job=j.id FROM jobs j, mcp_connections c
+      WHERE c.id=r.connection AND c.owner_id=$1 AND c.workspace=$2 AND c.expires>$3
+        AND r.workspace=$2 AND r.ticket=$4 AND r.project=$5 AND r.version=$6
+        AND r.kind='browser' AND r.job IS NULL AND r.opened>$3-7200000
+        AND j.workspace=r.workspace AND j.project_id=r.project AND j.author=$1 AND j.id=$7
+        AND j.created>=r.opened AND j.target='managed' AND j.live IS NULL AND j.snapshot IS NULL
+        AND (j.assembly->>'kind'='browser' OR (j.assembly IS NULL AND j.state='completed'))`,
+      [id,workspace,now,body.ticket,project,version,body.job])
+    return {received:true}
+  }
+  requireThat(false,404)
+}
+
+const access=`SELECT c.id AS connection,c.workspace,c.owner_id AS id,c.permissions,w.name
+  FROM mcp_connections c JOIN members m ON (m.workspace,m.user_id)=(c.workspace,c.owner_id)
+  JOIN "user" u ON u.id=c.owner_id JOIN workspaces w ON w.id=c.workspace
+  WHERE c.fingerprint=$1 AND c.expires>$2 AND m.role='owner' AND u."emailVerified"`
+
+export function workspaceMcp({db,origin,library,jobs,validate,changed}){
+  const editLink=(w,p)=>origin+'/workspace#'+w+'/'+p+'/edit'
+  const summary=(w,j)=>({
+    recordingId:j.id,scenarioId:j.project_id,state:j.state,seconds:j.seconds,
+    ...(j.state==='completed'?{checksum:j.checksum,
+      reviewUrl:origin+'/workspace#'+w+'/'+j.project_id+'/review/'+j.id,
+      downloadUrl:origin+'/mcp/videos/'+j.id,
+      downloadAuth:'Use the MCP bearer key in the Authorization header. For a signed-in human, open reviewUrl and choose Download.'}:{})
+  })
+  async function video(w,id){
+    const job=await row(db,`SELECT id,project_id,state,seconds,checksum FROM jobs
+      WHERE workspace=$1 AND id=$2 AND state='completed' AND media_id IS NOT NULL`,w,id)
+    requireThat(job,404,'Finished video unavailable in this workspace.')
+    return summary(w,job)
+  }
+  async function status(grant,requestId){
+    const r=await row(db,`SELECT r.*,b.request_id AS pending,p.version AS current_version
+      FROM mcp_requests r JOIN projects p ON p.workspace=r.workspace AND p.id=r.project
+      LEFT JOIN browser_devices b ON b.workspace=r.workspace AND b.id=r.device
+      WHERE r.connection=$1 AND r.request=$2 AND r.workspace=$3`,grant.connection,requestId,grant.workspace)
+    requireThat(r,404,'Recording request unavailable.')
+    const info={requestId,scenarioId:r.project,version:r.version,deviceType:r.kind,deviceId:r.device}
+    if(r.job){
+      const job=await jobs.get(r.workspace,r.job)
+      return {...info,state:job.state,recordingId:r.job,
+        ...(r.kind==='cli'&&['queued','awaiting'].includes(job.state)?
+          {instructions:'Review and approve the take in the terminal on the paired computer.'}:{}),
+        ...(job.state==='completed'&&grant.permissions.includes('videos')?await video(r.workspace,r.job):{})}
+    }
+    if(r.cancelled)return {...info,state:'declined'}
+    if(r.version!==r.current_version)return {...info,state:'scenario_changed'}
+    if(r.opened)return {...info,state:Date.now()-Number(r.opened)>7200000?'no_upload':'opened',
+      instructions:'Recording requires local approval. Choose private upload in the paired browser. Local-only videos stay on the device.'}
+    const expires=Number(r.created)+600000
+    if(expires<=Date.now()||r.pending!==r.ticket)return {...info,state:'expired'}
+    return {...info,state:'awaiting_approval',expires,reviewUrl:origin+'/workspace#devices/'+r.workspace,
+      instructions:'Review the request on the selected browser, confirm the actions and choose private upload.'}
+  }
+  async function call(grant,hash,tool,args){
+    const {workspace:w,id,permissions,connection}=grant
+    requireThat(Object.hasOwn(rights,tool)&&permissions.includes(rights[tool]),403,'Permission required.')
+    // Serialize writes with revocation. The token never becomes a browser
+    // session, a device credential or a cloud runner credential.
+    const write=work=>transaction(db,async client=>{
+      requireThat(await row(client,access+' FOR SHARE OF c,m,u',hash,Date.now()),403,'Reconnect in Workspace Settings.')
+      return work(client)
+    })
+    const {scenarioId:p,deviceId,deviceType,requestId,version,offset}=args
+    if(tool==='list_scenarios'||tool==='list_recordings'){
+      const scenarios=tool==='list_scenarios'
+      const {rows}=scenarios?await db.query(`SELECT id AS "scenarioId",name,version FROM projects
+        WHERE workspace=$1 AND draft IS NOT NULL ORDER BY ordinal LIMIT 51 OFFSET $2`,[w,offset]):
+        await db.query(`SELECT id,project_id,state,seconds,checksum FROM jobs
+          WHERE workspace=$1 AND project_id=$2 AND state NOT IN ('trashed','deleted')
+          ORDER BY ordinal DESC LIMIT 51 OFFSET $3`,[w,p,offset])
+      return {workspace:grant.name,permissions,nextOffset:rows.length>50?offset+50:null,
+        [scenarios?'scenarios':'recordings']:rows.slice(0,50).map(item=>scenarios?item:summary(w,item))}
+    }
+    if(tool==='get_recording'){
+      const recording=await video(w,args.recordingId)
+      const {length}=await jobs.movie(w,args.recordingId)
+      return {...recording,bytes:length,partBytes,parts:Math.ceil(length/partBytes),
+        resourceTemplate:'itsademo://recordings/'+args.recordingId+'/parts/{part}',firstPart:0}
+    }
+    if(tool==='get_recording_status')return status(grant,requestId)
+    if(tool==='list_devices'){
+      const browsers=await browserDevices(db,grant,'list',{})
+      const {rows}=await db.query(`SELECT id,name,coalesce(last_seen>$3,false) AS online,${cliBusy} AS busy FROM device_links d
+        WHERE workspace=$1 AND owner_id=$2 AND token_hash IS NOT NULL AND NOT revoked ORDER BY name,id`,[w,id,Date.now()-6000])
+      return {workspace:grant.name,devices:[
+        ...browsers.map(d=>({deviceId:d.id,deviceType:'browser',name:d.name,online:d.online,busy:!!d.request})),
+        ...rows.map(d=>({deviceId:d.id,deviceType:'cli',name:d.name,online:d.online,busy:d.busy}))]}
+    }
+    const scope=await library.resolve({id},w,p)
+    const {selected,revision,draft}=scope
+    if(p)requireThat(selected.custom,409,'Choose a saved scenario instead of a built-in sample.')
+    const {brand,...project}=draft
+    if(tool==='get_scenario')return {scenarioId:p,version:selected.version,project,brand:brand?.name,editUrl:editLink(w,p)}
+    if(tool==='create_scenario'||tool==='update_scenario'){
+      const edit=tool==='update_scenario'
+      let normalized
+      try{normalized=readTabDraft(args.project)}catch(error){requireThat(false,422,error.message)}
+      if(edit&&brand)normalized.brand=brand
+      const saved=await write(client=>library.write(scope,{draft:normalized,version,checkpoint:edit},edit,client))
+      if(edit)changed(w,p)
+      return {scenarioId:saved.project,version:saved.version,editUrl:editLink(w,saved.project)}
+    }
+    requireThat(tool==='request_recording',404)
+    const user={workspace:w,id,project:p,version}
+    if(deviceType==='cli'&&revision&&version===selected.version)await validate(revision,w)
+    await write(async client=>{
+      await client.query('SELECT pg_advisory_xact_lock(13,hashtext($1))',[connection])
+      const existing=await row(client,'SELECT * FROM mcp_requests WHERE connection=$1 AND request=$2',connection,requestId)
+      if(existing){
+        requireThat(existing.project===p&&existing.version===version&&existing.device===deviceId&&existing.kind===deviceType,
+          409,'This request ID already refers to another take.')
+        return
+      }
+      requireThat(version===selected.version,409,'Read the current scenario before recording.')
+      const now=Date.now()
+      let ticket,job
+      if(deviceType==='browser'){
+        try{readTabDraft(project)}catch{requireThat(false,422,'Finish the scenario before recording.')}
+        ticket=(await browserDevices(client,user,'send',{id:deviceId,version},now)).request
+      }else{
+        requireThat(revision?.plan,422,'Choose a browser for sign-in steps or finish this scenario first.')
+        requireThat(await row(client,`SELECT id FROM device_links WHERE workspace=$1 AND owner_id=$2
+          AND id=$3 AND token_hash IS NOT NULL AND NOT revoked FOR UPDATE`,w,id,deviceId),404,'Computer unavailable.')
+        requireThat(!await row(client,`SELECT id FROM device_links d WHERE d.id=$1 AND ${cliBusy}`,deviceId),
+          409,'This computer is busy. Wait for the current request to finish.')
+        ticket=randomUUID()
+        await jobs.publish(w,revision,client)
+        const input={target:'device',device:deviceId,revision:revision.id,request:ticket,storage:'workspace',profile:false}
+        job=(await jobs.submit(user,input,revision.plan,{},client)).id
+      }
+      await client.query(`INSERT INTO mcp_requests(connection,request,workspace,project,version,device,kind,ticket,created,job)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[connection,requestId,w,p,version,deviceId,deviceType,ticket,now,job])
+    })
+    return status(grant,requestId)
+  }
+  async function authorize(req){
+    const key=/^Bearer (iad_mcp_[a-f0-9]{64})$/i.exec(req.headers.authorization??'')?.[1]
+    if(!key)return null
+    const hash=sha(key),now=Date.now()
+    const grant=await row(db,access,hash,now)
+    if(!grant)return null
+    await db.query('UPDATE mcp_connections SET last_used=$2 WHERE id=$1 AND (last_used IS NULL OR last_used<$3)',
+      [grant.connection,now,now-60000])
+    return {...grant,call:(tool,args)=>call(grant,hash,tool,args),
+      async readPart(uri){
+        const match=/^itsademo:\/\/recordings\/([a-f0-9-]{36})\/parts\/(0|[1-9]\d{0,5})$/.exec(uri)
+        requireThat(match&&grant.permissions.includes('videos'),403)
+        const file=await jobs.movie(grant.workspace,match[1])
+        const start=Number(match[2])*partBytes
+        requireThat(start<file.length,404)
+        const blocks=await Array.fromAsync(file.read(start,Math.min(start+partBytes,file.length)-1))
+        return Buffer.concat(blocks).toString('base64')
+      }}
+  }
+  let handle
+  return async(req,res)=>{
+    if(req.url==='/mcp'){
+      handle??=(await import('../mcp/server.mjs')).handler(new URL(origin),authorize)
+      return handle(req,res)
+    }
+    const match=/^\/mcp\/videos\/([a-f0-9-]{36})$/.exec(req.url)
+    requireThat(match&&['GET','HEAD'].includes(req.method),404)
+    requireThat(!req.headers.origin||req.headers.origin===origin,403)
+    const grant=await authorize(req)
+    requireThat(grant,401)
+    requireThat(grant.permissions.includes('videos'),403)
+    const recording=await video(grant.workspace,match[1])
+    return sendVideo(req,res,await jobs.movie(grant.workspace,recording.recordingId),'recording-'+match[1]+'.mp4')
+  }
+}

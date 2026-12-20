@@ -36,7 +36,9 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
    row('layers',w.active.name,'Switch workspaces in the navigation menu.',btn('newSpace','New workspace','plus'))+
    (w.active.role==='owner'?row('frame','Brand library','Manage logos, colors and recording defaults. Choose a brand in a scenario’s Style tab.',btn('brands','Manage brands')):'')+
    row('screen','Recording devices','Pair a browser or connect a computer running the CLI.',btn('nav:Devices','Devices','arrow'))+
+   (w.active.role==='owner'?row('terminal','AI assistant connections','Connect your assistant to this workspace through MCP. You choose its permissions.',btn('mcp','Manage connections')):'')+
    row('server','Cloud browser',usage(w),btn('nav:Queue','View queue','arrow'))+
+
    (other?row('clock','Waiting in '+other.name,'A queued recording has reserved a cloud start.',
     `<a class="button" href="/workspace#${esc(other.id)}/${esc(waiting.project)}/queue">View waiting recording</a>`):'')+
    (w.active.role==='owner'?row('recordings','Storage and trash',w.storageFull?'Storage is full. Free up space before saving more videos.':'Review storage usage, restore videos or set a recovery period.',btn('storage','Manage storage')):''))
@@ -58,6 +60,53 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
    try{await navigator.clipboard.writeText(code.textContent);button.textContent='Copied'}
    catch{getSelection().selectAllChildren(code);button.textContent='Copy selected text'}
   }
+ }
+ async function connectionsMcp(){
+  const name=esc(workspace().active.name)
+  const list=await api('mcp/list')
+  const endpoint=location.origin+'/mcp'
+  const permissions={read:'Read scenarios',edit:'Create and edit scenarios',record:'See my devices and request recordings',videos:'View and download workspace videos'}
+  let revoke
+  const add=await ask('AI assistant connections',`<p>Connect an assistant that supports MCP with a bearer token. Each key works only in <strong>${name}</strong>.</p>
+   <label>Server URL<input readonly value="${esc(endpoint)}" data-mcp-url></label>
+   ${list.map(item=>`<div><div class="row"><strong>${esc(item.name)}</strong><button type="button" data-remove="${item.id}">Revoke</button></div>
+    <small>${esc(item.permissions.map(p=>permissions[p]).join(' · '))}</small>
+    <small>Expires ${when(item.expires)} · ${item.lastUsed?'Last used '+when(item.lastUsed):'Never used'}</small></div>`).join('')||'<small>No active connections.</small>'}`,
+   'New connection',undefined,form=>{
+    for(const b of form.querySelectorAll('[data-remove]'))b.onclick=()=>{
+     revoke=list.find(item=>item.id===b.dataset.remove)
+     form.closest('dialog').close()
+    }
+   })
+  if(revoke){
+   if(await ask('Revoke connection?',`<p><strong>${esc(revoke.name)}</strong> will lose access to ${name}. Recordings already approved or queued on a computer may still finish.</p>`,'Revoke access'))
+    await api('mcp/revoke',{id:revoke.id})
+   return connectionsMcp()
+  }
+  if(!add)return
+  const form=await ask('New assistant connection',`<p>This assistant can read all scenarios in <strong>${name}</strong>, including URLs and sample text. Only grant access to a service you trust.</p>
+   <label>Connection name<input name="name" maxlength="60" required placeholder="My assistant" autocomplete="off"></label>
+   <label>Key expires in<select name="days"><option value="7">7 days</option><option selected value="30">30 days</option><option value="90">90 days</option></select></label>
+   <strong>Additional permissions</strong>
+   ${['edit','record','videos'].map(p=>`<label class="row"><input type="checkbox" name="${p}"> ${permissions[p]}</label>`).join('')}
+   <small>Edits save immediately. You approve each recording on the device. Video access includes private recordings.</small>`,'Create key',v=>{
+    if(!v.name.trim())throw Error('Name this connection.')
+   })
+  if(!form)return
+  const grant=await api('mcp/create',{name:form.name.trim(),days:Number(form.days),permissions:['edit','record','videos'].filter(p=>form[p])})
+  await ask('Connect '+grant.name,`<p>Add this server in your assistant’s MCP settings. Choose <strong>Bearer token</strong> and paste the key into the secret field. Never paste it into a conversation.</p>
+   <label>Server URL<input readonly value="${esc(endpoint)}"></label>
+   <label>Access key<input data-key type="password" autocomplete="off" readonly></label>
+   <button type="button" data-copy>Copy key</button>
+   <small>This is the only time you can copy the key. It expires ${when(grant.expires)}. Revoke it in Settings if you lose it.</small>`,'Done',undefined,el=>{
+    el.querySelector('[data-act=dismiss]').hidden=true
+    const field=el.querySelector('[data-key]'),copy=el.querySelector('[data-copy]')
+    field.value=grant.key
+    copy.onclick=async()=>{
+     try{await navigator.clipboard.writeText(field.value);copy.textContent='Copied'}
+     catch{field.type='text';field.select();copy.textContent='Copy the selected key'}
+    }
+   })
  }
  async function pair(){
   const w=workspace()
@@ -281,5 +330,5 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
   }
   await go('Queue',id)
  }
- return {settings,runners,pair,revoke,create,logout,storage,recording,site}
+ return {settings,runners,connectionsMcp,pair,revoke,create,logout,storage,recording,site}
 }

@@ -347,7 +347,44 @@ try{
  await edit('mode:Editor')
  await edit('save')
  await page.waitForSelector('#saved:has-text("v3")')
- await play('video',5,false)
+ let checkMcp
+ if(pairing){
+  await edit('ext:disconnect')
+  await act('nav:Devices')
+  const {rows:[{workspace,id:scenarioId}]}=await db.db.query('SELECT workspace,id FROM projects WHERE version=3')
+  const created=await page.request.post(origin+'/v1/mcp/create',{headers:{origin,'X-Itsademo':'preview','X-Workspace':workspace,'X-Project':scenarioId},
+    data:{name:'Test assistant',permissions:['record','videos'],days:7}})
+  const {key}=await created.json()
+  const headers={Authorization:'Bearer '+key,'Content-Type':'application/json',Accept:'application/json, text/event-stream'}
+  const call=async(name,args={})=>{
+   const response=await fetch(origin+'/mcp',{method:'POST',headers,body:JSON.stringify({
+    jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})})
+   const {result}=await response.json()
+   assert.ok(result&&!result.isError,name)
+   return result.structuredContent
+  }
+  const {devices:[device]}=await call('list_devices')
+  const requestId=randomUUID()
+  const request=await call('request_recording',{requestId,scenarioId,version:3,deviceId:device.deviceId,deviceType:'browser'})
+  assert.equal(request.state,'awaiting_approval')
+  await page.waitForSelector('[data-act="device:open"]',{timeout:12000})
+  await act('device:open')
+  await page.waitForSelector('.tabAuthor:has-text("Choose a tab")')
+  await press('Link for playback or video')
+  await ready()
+  assert.equal((await call('get_recording_status',{requestId})).state,'opened')
+  checkMcp=async job=>{
+   const take=await call('get_recording_status',{requestId})
+   assert.equal(take.recordingId,job.id)
+   assert.equal(take.state,'completed')
+   const download=await fetch(take.downloadUrl,{headers:{Authorization:headers.Authorization,Range:'bytes=0-31'}})
+   assert.equal(download.status,206)
+   assert.equal(Buffer.from(await download.arrayBuffer()).subarray(4,8).toString(),'ftyp')
+   console.log('MCP browser approval, exact take tracking and private MP4 retrieval passed.')
+  }
+ }
+ if(pairing)await reviewPlan('video',5,false)
+ else await play('video',5,false)
  await result('cancelled')
  assert.ok(!reviewTab())
  await play('video',5,true,pairing)
@@ -430,6 +467,7 @@ try{
  assert.equal(render.share_id,null)
  assert.equal(render.assembly,null)
  assert.equal(render.cloud_started,null)
+ await checkMcp?.(render)
  await page.waitForSelector('#take-status [data-act=takeEdit]',{timeout:16000}).catch(async error=>{
   console.log('Handoff',await page.locator('#take-status').innerHTML(),errors,folder)
   await page.screenshot({path:folder+'/handoff-error.png'})

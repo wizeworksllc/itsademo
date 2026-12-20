@@ -82,7 +82,7 @@ export function workspaces(db,origin,brands) {
     requireThat(result,409,'The project changed. Reopen site connections to review it.')
     return result
   }
-  async function write(scope,body,edit) {
+  async function write(scope,body,edit,tx) {
     const {selected,active}=scope
     requireThat(active.role==='owner',403)
     let {name,example}=body,json=null,style=null
@@ -101,7 +101,7 @@ export function workspaces(db,origin,brands) {
         body.draft.brand=await brands.store(active.id,body.kit)
       }
       const fields=studioFields(body.draft,origin)
-      if (fields.brand) await brands.verify(active.id,fields.brand)
+      if (fields.brand) await brands.verify(active.id,fields.brand,tx)
       style=fields.style??null
       name=fields.name
       example=fields.example
@@ -116,7 +116,7 @@ export function workspaces(db,origin,brands) {
     if (edit) {
       requireThat(body.version===selected.version,409,'This project has changed. Reload before saving.')
       const site=json?URL.parse(JSON.parse(json).url)?.origin:null
-      await transaction(db,async client=>{
+      const update=async client=>{
         const saved=await row(client,`UPDATE projects SET name=$1,example=$2,draft=$3,version=version+1,presentation=$7,
         resource_origins=CASE WHEN resource_origins[1]=$8 THEN resource_origins END
         WHERE id=$4 AND workspace=$5 AND version=$6 RETURNING id`,name,example,json,id,active.id,body.version,style,site)
@@ -129,8 +129,10 @@ export function workspaces(db,origin,brands) {
           await client.query('DELETE FROM studio_versions WHERE workspace=$1 AND project=$2 AND version < $3',
             [active.id,id,selected.version-19])
         }
-      })
-    } else await db.query('INSERT INTO projects(id,workspace,name,example,draft,presentation) VALUES($1,$2,$3,$4,$5,$6)',[id,active.id,name,example,json,style])
+      }
+      if (tx) await update(tx)
+      else await transaction(db,update)
+    } else await (tx??db).query('INSERT INTO projects(id,workspace,name,example,draft,presentation) VALUES($1,$2,$3,$4,$5,$6)',[id,active.id,name,example,json,style])
     let recordable=json===null
     if (json) {
       try {customRevision(JSON.parse(json));recordable=true} catch {}
