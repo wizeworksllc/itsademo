@@ -2,7 +2,9 @@
 import {readFileSync,writeFileSync,readdirSync} from 'node:fs'
 import assert from 'node:assert/strict'
 const read = f => readFileSync(f,'utf8').replaceAll('\r','')
-const clean = t => t.replace(/<[^>]+>/g,'').replaceAll('&amp;','&').trim()
+// Inventory labels are plain Markdown text. Never emit raw tag delimiters.
+const clean = t => t.split(/<[^<>]*>/).join('').replaceAll('&amp;','&')
+  .replaceAll('<','&lt;').replaceAll('>','&gt;').trim()
 const rows = new Map()
 function add(group,key,title) {
   assert(title && !rows.has(key) && !/[|\n]/.test(title+key), 'Missing or duplicate screen '+key)
