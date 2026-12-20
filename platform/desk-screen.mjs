@@ -1,9 +1,10 @@
+import {demoBrand} from './desk-tools.mjs'
 import {esc,options} from './desk-ui.mjs'
 import {fingerprint} from './evidence.mjs'
 
 // Native screen recordings have no DOM events. Send the reviewed file through
 // the same private, chunked upload pipeline without fabricating a timeline.
-export function uploadScreen({space,items,item,createProject,recorded}){
+export function uploadScreen({space,items,item,createProject,recorded,api}){
  const box=document.querySelector('#prompt')
  if(box.open)return
  box.innerHTML=`<form>
@@ -17,12 +18,20 @@ export function uploadScreen({space,items,item,createProject,recorded}){
   <label>Screen recording<input type="file" name="movie" accept="video/mp4,video/quicktime,.mp4,.mov" required></label>
   <small>MP4 or MOV · H.264 or HEVC · up to 4K, 10 minutes and 256 MiB</small>`}
   <video controls playsinline hidden aria-label="Review selected recording"></video>
-  <label class="check"><input name="approve" type="checkbox" required>${recorded?'I reviewed this video and approve a private upload.':'I reviewed the entire file, including audio, and approve a private upload.'}</label>
+  <small data-video-meta hidden></small>
+  <label class="check" id="upload-review"><input name="approve" type="checkbox" required>${recorded?'I reviewed this video and approve a private upload.':'I reviewed the entire file, including audio, and approve a private upload.'}</label>
   <small>Workspace receives the original and saves a silent, watermarked video. There are no automatic steps. Keep this tab open during upload.</small>
   <div role="status"></div>
   <footer><button type="button">${recorded?'Discard':'Cancel'}</button><button class="primary">Upload privately</button></footer>
  </form>`
  const form=box.querySelector('form'),video=form.querySelector('video'),status=form.querySelector('[role=status]')
+ const meta=form.querySelector('[data-video-meta]')
+ video.onloadedmetadata=()=>{
+  if(!url||video.currentSrc!==url)return
+  const duration=Number.isFinite(video.duration)?' · '+video.duration.toFixed(1)+' s':''
+  meta.textContent=video.videoWidth+' × '+video.videoHeight+duration+' · '+((movie?.files[0]||recorded).size/1048576).toFixed(2)+' MiB'
+  meta.hidden=false
+ }
  const {movie,scenario,approve,title}=form.elements
  const destination=title||scenario
  if(title)title.oninput=()=>{
@@ -33,13 +42,15 @@ export function uploadScreen({space,items,item,createProject,recorded}){
   box.querySelector('#demo-name-hint').textContent=error||'Up to 60 characters.'
  }
  let created
- const cancel=form.querySelector('button'),submit=form.querySelector('.primary')
+ const cancel=form.querySelector('footer button'),submit=form.querySelector('.primary')
  let url,request,checksum,job,busy=false,stopped=false,success=false
  const reset=()=>{request=crypto.randomUUID();job=null;approve.checked=false}
  destination.onchange=reset
+ const brand=createProject?demoBrand(form,form.querySelector('#demo-name-hint'),api,{onChange:reset}):null
  function previewFile(file){
   reset()
   checksum=null
+  meta.hidden=true
   URL.revokeObjectURL(url)
   video.hidden=true
   status.textContent=''
@@ -62,10 +73,22 @@ export function uploadScreen({space,items,item,createProject,recorded}){
   approve.disabled=true
   video.onloadeddata=()=>{approve.disabled=false}
   previewFile(recorded)
- }else movie.onchange=()=>previewFile(movie.files[0])
+ }else{
+  const jump=document.createElement('button')
+  jump.type='button'
+  jump.hidden=true
+  jump.textContent='Go to upload approval ↓'
+  jump.onclick=()=>{
+   approve.focus({preventScroll:true})
+   approve.closest('label').scrollIntoView({block:'center'})
+  }
+  video.before(jump)
+  movie.onchange=()=>{previewFile(movie.files[0]);jump.hidden=video.hidden}
+ }
  function setBusy(value){
   busy=destination.disabled=approve.disabled=submit.disabled=value
   if(movie)movie.disabled=value
+  brand?.lock(value||!!created)
   if(!value)cancel.disabled=false
  }
  return new Promise(resolve=>{
@@ -104,7 +127,7 @@ export function uploadScreen({space,items,item,createProject,recorded}){
     checksum??=await fingerprint(await file.arrayBuffer())
     if(stopped)return box.close()
     if(createProject){
-     created??=await createProject(title.value.trim())
+     created??=await createProject(title.value.trim(),form.elements.brandId.value)
      title.readOnly=true
      project=created.project
      if(stopped)return box.close()

@@ -160,3 +160,9 @@
   :is(#chapter-reuse,#chapter-selection){scroll-padding-bottom:130px}
   :is(#reuse-apply,#batch-apply){flex-basis:100%}
 }
+#saved-list article{display:flex;flex-direction:column;padding:12px 0;gap:8px}
+#saved-list article>div{position:static;flex-wrap:wrap;align-items:center}
+#saved-list article>div button{min-height:38px}
+#saved-list article summary{padding:8px 0 6px 22px}
+#saved-list article summary::before{top:14px}
+#playback-elapsed{color:#e3e4eb;font-size:14px}

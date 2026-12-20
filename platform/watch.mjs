@@ -1,5 +1,14 @@
 const player=document.querySelector('video'),message=document.querySelector('[role=status]')
+const replay=document.querySelector('#replay')
+replay.onclick=()=>{
+  player.currentTime=0
+  player.focus()
+  player.play().catch(()=>{message.textContent='Press Play in the video to start again.'})
+}
+player.onended=()=>{replay.hidden=false}
+player.onplay=()=>{replay.hidden=true}
 function unavailable() {
+  replay.hidden=true
   player.hidden=true
   message.textContent='This recording is unavailable. Ask the owner for a current link.'
 }

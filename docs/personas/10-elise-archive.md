@@ -127,3 +127,17 @@ Evidence is local in recordings/personas/P10/. Screenshot sets use 1440 × 900 a
 | 04:46:38 | 5 | 04:45:04–04:45:06. Requested a reset while signed in elsewhere. Matched the local text and HTML messages, saved the new password and confirmed the earlier session required sign-in on reload. Reopened the old private review as owner. See forgot, reset and expired-session. | local evidence |
 | 04:46:38 | 6 | 13 active after recovery. At 04:45:43 keyboard download saved the December 2026 cut. Full independent replay finished at 04:45:48. Signed-out review required sign-in. P01 search, review and download checks passed. Revoked link still closed. See review, outside, isolated and final.jpg. | local evidence |
 | 04:48:57 | Check | 04:47–04:48. Rechecked the unlisted label after closing Review. #024 fixed the stale Private label on older rows. The approved address-free clip alone read Public until revocation. All 13 verified private again. | local evidence |
+
+### December 20, 2026 · [Shared screen retests](remaining-eights.md)
+
+- [Reviewing a proposal or choosing an existing recording](issues/065-recording-review.md)
+- [Knowing where a recording goes and how to return](issues/066-recording-recovery.md)
+- [Recovering the correct recording](issues/068-storage-recovery.md)
+
+### December 20, 2026 · [9/9 follow-up](nine-by-nine.md)
+
+- [Choosing a workspace, starting and replaying](issues/076-workspace-entry-points.md)
+- [Following account emails](issues/077-account-link-focus.md)
+- [Finding a recent take from Home or a scenario](issues/078-home-and-overview.md)
+- [Reviewing changes and finding a scene](issues/079-long-comparisons.md)
+- [Checking an import, comparing versions and downloading](issues/086-editing-progress.md)

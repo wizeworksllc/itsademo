@@ -32,6 +32,14 @@
   <button class="btn secondary" id="export"><i data-icon="download"></i>Export script</button>
   <button class="btn primary" id="record"><span></span><b>Record</b></button>
 </header>
+<div class="local-note">
+  <span><b>Local workspace</b> · Projects stay in this browser. Videos stay on this computer.</span>
+  <details id="move-guide"><summary>Move a scenario to Workspace</summary>
+    <p>Save the project file, then open Scenarios → Import in your account Workspace. Choose the .itsademo.json file. Recordings and sign-ins stay here.</p>
+    <button type="button" class="btn secondary" id="move-export">Save project file</button>
+  </details>
+  <a id="account-desk" href="https://studio.itsademo.app/workspace" target="_blank" rel="noopener noreferrer">Open account Workspace ↗</a>
+</div>
 <section id="sync-warning" role="alert" hidden>
   <span></span>
   <button class="btn secondary" id="keep-copy">Save as new project</button>
@@ -47,7 +55,7 @@
   </aside>
   <section class="work">
     <div class="row toolbar">
-      <h1>Workspace</h1>
+      <h1>Viewer</h1>
       <div class="modes" role="group" aria-label="Viewer">
         <button id="preview" aria-pressed="true"><i data-icon="play"></i>Sample</button>
         <button id="script" aria-pressed="false"><i data-icon="code"></i>Script</button>
@@ -57,7 +65,15 @@
       <video controls muted playsinline src="/showcase.mp4" aria-label="Original Forma sample recording"></video>
       <pre id="json" tabindex="0" aria-label="Generated CLI script" hidden></pre>
     </div>
-    <p class="hint" id="caption"></p>
+    <div class="viewer-caption"><p class="hint" id="caption"></p>
+      <button id="expand-view" class="btn secondary" aria-haspopup="dialog">Expand</button>
+    </div>
+    <dialog id="large-view" aria-labelledby="large-title">
+      <div class="row"><h2 id="large-title">Expanded viewer</h2><button class="btn secondary" id="exit-view">Close</button></div>
+      <div class="viewer-tools"><label id="sample-size">Zoom <input type="range" min="100" max="250" step="10" value="100"><output>100%</output></label>
+      <button class="btn secondary" id="fit-sample">Fit</button>
+      <label id="script-nav" hidden>Jump to scene <select id="script-jump"></select></label></div>
+    </dialog>
     <div class="rail-head row">
       <h2>Scene timeline</h2>
       <button id="approved-take" hidden><i data-icon="check"></i> Approved take</button>
@@ -110,12 +126,13 @@
       </div>
     </div>
     <div class="row filters">
-      <input type="search" id="find" aria-label="Search projects" placeholder="Search projects">
+      <input type="search" id="find" aria-label="Search projects" placeholder="Search name, brand or site">
       <button id="example"><i data-icon="play"></i> Use sample</button>
     </div>
     <p role="alert" id="import-status" hidden></p>
+    <div id="matches-local" role="status"></div>
     <div id="list"></div>
-    <p id="empty" hidden>No matching projects.</p>
+    <p id="empty" hidden>No matching projects. <button id="reset-find" class="btn secondary">Clear search</button></p>
   </div>
 </dialog>
 <dialog id="backup" aria-labelledby="backup-title">
@@ -138,6 +155,7 @@
   <p id="history-project"></p>
   <div id="approval" hidden>
     <div><b><i data-icon="check"></i> Approved take</b><small id="approval-name"></small></div>
+    <button class="btn secondary" id="share-current">Share approved take</button>
     <button id="open-approved" class="btn secondary">Open take</button>
     <button id="clear-approval">Clear approval</button>
   </div>
@@ -150,6 +168,7 @@
     <input type="file" id="run-file" accept=".json" hidden>
   </div>
   <p role="status" id="info"></p>
+  <label id="version-filter">Show <select id="version-choice"></select></label>
   <div id="records"></div>
 </dialog>
 <dialog id="share" aria-labelledby="share-heading">
@@ -162,8 +181,8 @@
   </div>
   <p id="share-explain"></p>
   <div id="share-new" hidden>
-    <label>Recording<select id="share-source"></select></label>
-    <label>Viewer title<input id="share-title" maxlength="90" autocomplete="off"></label>
+    <label>Recording<select id="share-source"></select><span id="share-only" hidden></span></label>
+    <details id="title-setting"><summary>Title viewers will see · <strong id="viewer-name"></strong></summary><label>Video title<input id="share-title" maxlength="90" autocomplete="off"></label></details>
     <label>Link expires<select id="share-days">
       <option value="1">After 24 hours</option><option value="7">After 7 days</option>
       <option value="30">After 30 days</option><option value="0">When revoked</option>
@@ -198,6 +217,7 @@
     <label>From<select id="compare-from"></select></label>
     <label>To<select id="compare-to"></select></label>
   </div>
+  <button class="btn secondary" id="reverse-compare">Swap versions</button>
   <p id="change-count" role="status"></p>
   <div id="changes"></div>
 </dialog>
@@ -212,8 +232,8 @@
   <h2 id="handoff-title">Record your demo</h2>
   <p id="single-help">Save the script as <code>demo.json</code> in your ItsaDemo checkout. Open a terminal there and run these commands with the CLI installed.</p>
   <p id="zip-help" hidden>Extract the ZIP in your ItsaDemo checkout. Keep the brand folder beside <code>demo.json</code>. Run these commands from the checkout.</p>
-  <pre>node bin/itsademo.js validate demo.json
-node bin/itsademo.js record demo.json --out demo.mp4</pre>
+  <div class="terminal-line"><code>node bin/itsademo.js validate demo.json</code><button class="btn secondary">Copy validation</button></div>
+  <div class="terminal-line"><code>node bin/itsademo.js record demo.json --out demo.mp4</code><button class="btn secondary">Copy recording</button></div>
   <p>Keep this server running for the Forma sample. Check the URL and steps before recording. Each run performs real actions and needs a fresh output filename.</p>
   <p id="voice-note">First use of voice may download a speech model.</p>
   <p id="export-error" role="alert" hidden></p>
@@ -233,6 +253,7 @@ node bin/itsademo.js record demo.json --out demo.mp4</pre>
       <span>Drop a <b>.run.json</b> report and its <b>MP4</b> here, together or separately. Files stay in this browser.</span>
       <button id="reset-review">Load sample</button>
     </div>
+    <div class="review-links"><button class="btn secondary" id="jump-details">Run details</button><button class="btn secondary" id="jump-feedback" hidden>Feedback</button><button class="btn secondary" id="jump-notes">My notes</button></div>
     <p id="review-message" role="status" hidden></p>
     <div class="review-heading">
       <h3 id="take"></h3>
@@ -266,7 +287,7 @@ node bin/itsademo.js record demo.json --out demo.mp4</pre>
           <small>Notes stay open for this take. Export them before closing or changing files.</small>
         </section>
       </section>
-      <section class="run-panel">
+      <section class="run-panel" tabindex="-1"><button class="btn secondary" id="jump-player">Back to video</button>
         <div id="review-tabs" role="group" aria-label="Review details" hidden>
           <button id="show-run" aria-pressed="true">Run details</button>
           <button id="show-inbox" aria-pressed="false">Feedback <span id="feedback-count"></span></button>
@@ -274,6 +295,7 @@ node bin/itsademo.js record demo.json --out demo.mp4</pre>
         <section id="run-details">
           <div class="row"><h4 id="details-heading">Run details</h4><span id="summary"></span></div>
           <p id="jump-hint"></p>
+          <div id="fine-seek" class="row" hidden><button class="btn secondary" data-nudge="-0.5">Back 0.5s</button><button class="btn secondary" data-nudge="0.5">Forward 0.5s</button></div>
           <div id="issue" hidden>
             <strong></strong><p></p>
             <button class="btn primary" id="fix"></button>
@@ -329,6 +351,7 @@ node bin/itsademo.js record demo.json --out demo.mp4</pre>
     <li>Focus the dedicated Chrome window. Select <b>Record</b> on the floating panel to capture the app or a popup.</li>
     <li><b>Pause</b> before private steps. Select <b>Save</b> to finish or <b>Discard</b> to remove the take.</li>
   </ol>
+  <button type="button" class="btn secondary" id="expand-scenes">Expand all scenes</button>
   <div id="capture-scenes"></div>
   <div id="capture-alert" role="alert" hidden></div>
   <p id="capture-hint"></p>

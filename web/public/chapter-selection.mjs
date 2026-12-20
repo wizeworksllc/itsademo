@@ -85,7 +85,7 @@ export function setupChapterSelection({playback,unmasked,compare,apply}) {
     const frames=totalFrames(indices.map(i=>current.clips[i]))
     $('count').textContent=indices.length+' selected · '+clock(frames)
     $('compare').replaceChildren()
-    $('result').hidden=$('apply').disabled=$('preview').disabled=true
+    $('result').hidden=$('check').disabled=$('apply').disabled=$('preview').disabled=true
     proposal=null
     error('')
     try {
@@ -104,7 +104,7 @@ export function setupChapterSelection({playback,unmasked,compare,apply}) {
       }))
       $('note').textContent=notice
       $('note').hidden=!notice
-      $('result').hidden=$('apply').disabled=false
+      $('result').hidden=$('check').disabled=$('apply').disabled=false
       $('preview').disabled=!next.clips.some(c=>!c.card)
       if (JSON.stringify(current.subtitles)!==JSON.stringify(next.subtitles))
         $('compare').append(compare(current,next))
@@ -143,6 +143,11 @@ export function setupChapterSelection({playback,unmasked,compare,apply}) {
     destinations(true)
   }
   $('mode').onchange=changeMode
+  $('check').onclick=()=>{
+    const target=$('result')
+    target?.focus({preventScroll:true})
+    target?.scrollIntoView({block:'center'})
+  }
   $('list').onchange=()=>destinations()
   $('all').onclick=$('clear').onclick=e=>{
     for (const box of boxes()) box.checked=e.currentTarget===$('all')

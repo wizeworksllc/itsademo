@@ -28,9 +28,11 @@
     <h2 id="storage-heading">Storage &amp; trash</h2>
   </header>
   <small id="storage-workspace"></small>
+  <button id="storage-return" class="btn secondary" hidden>Return to saved scenario</button>
   <div id="storage-content" hidden>
     <div class="storage-overview">
       <strong id="storage-total"></strong>
+      <meter id="storage-usage" aria-label="Storage used" hidden></meter>
       <small id="storage-breakdown"></small>
       <details id="storage-policy">
         <summary id="storage-period"></summary>
@@ -48,6 +50,7 @@
       <button id="trashed-videos" aria-pressed="false">Trash</button>
     </div>
     <p id="storage-explain"></p>
+    <div class="row storageSearch"><input type="search" id="storage-search" aria-label="Filter files on this page" placeholder="Filter files on this page"><small id="storage-count" role="status"></small></div>
     <div id="storage-items"></div>
     <div class="private-tools">
       <button class="btn secondary" id="storage-back" hidden>Previous</button>
@@ -72,6 +75,10 @@
   <p id="resource-site"></p>
   <p>Allow only sites you trust. Your app can load content from them and send them data. The video stays on your original site.</p>
   <div id="resource-list"></div>
+  <details id="resource-guide"><summary>What’s missing on the page?</summary>
+    <p>For blank lists or prices, look for App data (API). For missing photos, check Pictures. For menus that don’t open, check Page features.</p>
+    <p>Choose Check site to find blocked sites without recording. If you don’t recognize an address, ask your team before allowing it.</p>
+  </details>
   <form id="resource-add">
     <label for="resource-origin">Add a site by address</label>
     <div class="private-tools">
@@ -117,6 +124,7 @@
       <button class="btn secondary" data-key="Enter">Enter</button>
       <button class="btn secondary" data-scroll="-1" aria-label="Scroll up">↑</button>
       <button class="btn secondary" data-scroll="1" aria-label="Scroll down">↓</button>
+      <button class="btn secondary" id="private-locate" hidden>Find selected field</button>
       <button class="btn secondary" id="private-zoom">Zoom in</button>
       <button class="btn secondary" id="private-home" hidden>Open site home</button>
     </div>

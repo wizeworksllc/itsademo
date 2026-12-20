@@ -1,11 +1,11 @@
 import {icon} from './ui.mjs'
 export const $=s=>document.querySelector(s)
-export function recorderInstallGuide(){
+export function recorderInstallGuide({retry=false}={}){
  const folder=location.hostname==='studio.itsademo.app'
   ?'<a href="/recorder.zip" download>Download the extension</a> and extract the ZIP.'
   :'Use the extension folder in your local checkout.'
  return `<p>Open the <a href="https://chromewebstore.google.com/search/ItsaDemo" target="_blank" rel="noopener noreferrer">Chrome Web Store</a> and look for <strong>ItsaDemo! Scenario Recorder</strong>. Install it in the same browser profile as Workspace.</p>
-  <p>Already installed? Check that it’s enabled. Save your edits and refresh this tab.</p>
+  <p>Already installed? Check that it’s enabled. ${retry?'Choose Check again. If it still doesn’t respond, save your edits and refresh this tab.':'Save your edits and refresh this tab.'}</p>
   <details><summary>Using a downloaded extension?</summary><p>${folder} In Chrome or Edge, open Extensions, enable Developer mode and choose Load unpacked. Select the folder containing manifest.json. To update, replace the files in that folder and choose Reload.</p></details>`
 }
 // Round total runtime like completion emails. Seek points keep their frame offsets.
@@ -41,6 +41,8 @@ export const videoKind=j=>j.assembled?'Edited video':'Recording'
 export const videoAccess=j=>j.shared?'Public · Link only':'Private'
 export const editLabel=j=>j.assembled?(j.editSource!=null?'Open current edit':''):'Edit video'
 export const when=t=>t?new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):'—'
+export const takeRef=j=>'#'+j.id.slice(0,8).toUpperCase()
+export const takeStamp=j=>esc(new Date(j.time).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})+' · '+takeRef(j))
 export const tag=s=>`<span class="pill ${['Completed','Passed','Production','Online'].includes(s)?'good':['Failed','Interrupted','Declined'].includes(s)?'bad':['Running','Queued','Preparing','Recording','Rendering'].includes(s)?'wait':s==='Staging'?'blue':''}">${esc(s)}</span>`
 export const tabs=(prefix,labels,current)=>`<div class="tabs">${labels.map(t=>btn(prefix+':'+t,t,'',current===t?'on':'')).join('')}</div>`
 export const mark=name=>{
@@ -61,7 +63,7 @@ export function notify(t) {
  $('#notice').textContent=t
  timeout=setTimeout(()=>$('#notice').textContent='',5000)
 }
-export function ask(title,content,ok='Save',validate=()=>{}) {
+export function ask(title,content,ok='Save',validate=()=>{},setup) {
  const box=$('#prompt')
  if(box.open)return Promise.resolve(null)
  box.innerHTML=`<form><h2 id="question">${esc(title)}</h2>${content}<p class="error" role="alert"></p><footer>${btn('dismiss','Cancel')}<button class="primary">${esc(ok)}</button></footer></form>`
@@ -78,6 +80,7 @@ export function ask(title,content,ok='Save',validate=()=>{}) {
   }
   box.onclose=()=>{box.replaceChildren();resolve(selection)}
   box.querySelector('[data-act=dismiss]').onclick=()=>box.close()
+  setup?.(box.querySelector('form'))
   box.showModal()
  })
 }

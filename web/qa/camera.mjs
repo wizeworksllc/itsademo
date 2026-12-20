@@ -36,10 +36,14 @@ try {
   for (let n=0;n<90;n++) {
     const view=shotAt(camera,n+15),{left,top}=crop(view)
     const expected=[(184-left*320)*view.zoom,(80-top*180)*view.zoom,12*view.zoom,10*view.zoom]
-    let x=0,y=0,count=0
+    // The 640 × 360 export has a fixed 72 × 22 badge at (560,330).
+    // At half size its bright pixels are separate from the moving marker.
+    let x=0,y=0,count=0,badge=0
     for (let i=0;i<57600;i++) if (pixels[n*57600+i]>128) {
+      if(i%320>=279 && Math.floor(i/320)>=164){badge++;continue}
       x+=i%320+.5;y+=Math.floor(i/320)+.5;count++
     }
+    assert.ok(badge>200,'Missing fixed watermark on frame '+n)
     assert.ok(Math.abs(x/count-expected[0])<1 && Math.abs(y/count-expected[1])<1 &&
       Math.abs(Math.sqrt(count)-Math.sqrt(expected[2]*expected[3]))<1,
       JSON.stringify({n,x:x/count,y:y/count,count,expected}))
@@ -94,6 +98,10 @@ try {
   await page.waitForFunction(()=>document.querySelector('#cut-video').readyState>=2)
   await drag('#cam-stage',.86,.25,.86,.25)
   assert.deepEqual(await pathOf(),[{frame:0,...wide},{frame:15,x:.75,y:.25,zoom:2}])
+  await click('#cam-adjust [data-offset="-1,0"]')
+  assert.ok((await pathOf())[1].x<.75)
+  await click('#cut-undo')
+  await ready()
   await page.press('#cam-zoom','ArrowRight')
   assert.equal((await pathOf())[1].zoom,2.01)
   await click('#cut-undo')

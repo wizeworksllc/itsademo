@@ -17,6 +17,14 @@ export function setupReplacement({items,name,readSource,importFile,commit,kit}) 
     $('error').hidden=!message
     $('error').textContent=message || ''
   }
+  $('to-time').onclick=()=>{
+    $('range').focus({preventScroll:true})
+    modal.querySelector('.swap-range').scrollIntoView({block:'center'})
+  }
+  $('to-source').onclick=()=>{
+    $('scrub').focus({preventScroll:true})
+    modal.querySelector('.swap-compare').scrollIntoView({block:'center'})
+  }
   function stop() {
     cancelAnimationFrame(raf)
     after.pause()

@@ -146,7 +146,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
   ${target?`<div class="target">${field('value','Target',s.value)}${tabs?.active?'':control('pick',pick?'Cancel':browser||usable()?'Pick element':'Pick in cloud','target',pick?'accent':'')}</div>
   ${sel('by','Find element by',locators.map(x=>[x,x==='css'?'CSS selector':x==='testId'?'Test ID':x[0].toUpperCase()+x.slice(1)]),s.by)}`:''}
   ${['type','select'].includes(s.action)?field('input',s.action==='type'?'Text to enter':'Option label',s.input,2048):''}
-  ${s.action==='pause'?field('duration','Duration (ms)',s.duration,6,'number'):control('wait','Add wait after step','clock','plain redText')}
+  ${s.action==='pause'?field('duration','Duration (ms)',s.duration,6,'number')+`<div class="row quickWait"><output id="wait-time">${s.duration/1000} s</output>${[500,1000,2000,5000].map(ms=>control('duration:'+ms,ms/1000+' s')).join('')}</div>`:control('wait','Add wait after step','clock','plain redText')}
   <div class="row">${control('up','','up','','Move step up')}${control('down','','down','','Move step down')}${control('remove','Delete step','delete')}</div>
   <hr>${field('scene','Scene name',scene.name,90)}
   <label>Scene narration<textarea data-field="line" maxlength="180" rows="3">${esc(scene.line)}</textarea></label>
@@ -202,7 +202,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
     <p>Applying a brand sets the frame, zoom, captions and highlights. You can adjust each effect here. Existing videos stay unchanged.</p>
     ${brands?`<div class="row">${control('brands','Choose brand','frame','accent')}${d.brand?control('detach','Use default brand'):''}</div>`:''}</div>
    </section>
-   <section class="panel"><div class="cap"><h3>Recording effects</h3></div>
+   <section class="panel"><div class="cap"><h3>Recording effects</h3><small id="effect-count" role="status">${effects.filter(k=>d[k]).length} of ${effects.length} on</small></div>
     ${effects.map(k=>`<label class="effect"><span><strong>${labels[k][0]}</strong><small>${labels[k][1]}</small></span><input type="checkbox" data-field="${k}" ${d[k]?'checked':''}></label>`).join('')}
    </section></div>`
  }
@@ -236,10 +236,11 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
   ${sel('env','Environment',site?sites.filter(x=>x.name===app).map(x=>[x.origin,x.environment+' · '+(URL.parse(x.origin)?.host||x.origin)]):[['','Unassigned']],site?.origin)}
   <div class="tabs">${tab('Editor','list')}${preview?'':tab('Style','frame')}${tab('Script','code')}${tab('Runs','clock')}${library?`<button data-ed="mode:Videos" class="${mode==='Videos'?'on':''}">${ic('recordings')} Videos <em>${library.count}</em></button>`:''}</div></div>
   ${mode==='Script'?`<section class="panel script"><div class="cap"><h3>Scenario JSON</h3>${control('apply','Apply script','check','primary')}</div>
-  <textarea id="json" aria-label="Scenario JSON" spellcheck="false"></textarea><p role="alert" class="error"></p>${preview?'':fileActions()}</section>`:
+  <div class="scriptBody"><pre aria-hidden="true" class="lineNumbers"></pre><textarea id="json" aria-label="Scenario JSON" aria-describedby="json-error" spellcheck="false" wrap="off"></textarea></div>
+  <span class="scriptPosition"></span><p id="json-error" role="alert" class="error"></p>${preview?'':fileActions()}</section>`:
   mode==='Style'?stylePanel():
   mode==='Videos'?'<div class="scenarioVideos"></div>':
-  mode==='Runs'?`<section class="panel runList"><div class="cap"><h3>Run history</h3>${control('versions','Versions','clock')}</div><div id="run-history">${records()}</div></section>`:
+  mode==='Runs'?`<section class="panel runList"><div class="cap"><h3>Run history</h3><div class="row">${control('mode:Editor','Back to step '+(selected+1),'back')}${control('versions','Versions','clock')}</div></div><div id="run-history">${records()}</div></section>`:
   `<div data-surface="${kind}" class="panes ${left?'':'noLeft'} ${right?'':'noRight'}">
   <section class="panel left"><div class="cap"><h3>Steps (${all.length})</h3>${control('add','Add step','plus','accent')}${control('left','','panel','plain','Collapse steps')}</div>
   <div class="outline">${outline()}</div></section>
@@ -254,7 +255,25 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
   startScene=null
   if(mode==='Script'){
    const {brand,...fields}=d
-   $('#json').value=code??JSON.stringify(fields,null,2)
+   const editor=$('#json'),numbers=$('.lineNumbers')
+   editor.value=code??JSON.stringify(fields,null,2)
+   const position=()=>{
+    const before=editor.value.slice(0,editor.selectionStart)
+    $('.scriptPosition').textContent='Line '+before.split('\n').length+' · Column '+(before.length-before.lastIndexOf('\n'))
+   }
+   const lines=()=>{
+    const count=editor.value.split('\n').length
+    if(numbers.dataset.count!==String(count)){
+     numbers.textContent=Array.from({length:count},(_,i)=>i+1).join('\n')
+     numbers.dataset.count=count
+    }
+    numbers.scrollTop=editor.scrollTop
+    position()
+   }
+   editor.oninput=lines
+   editor.onselectionchange=position
+   editor.onscroll=()=>{numbers.scrollTop=editor.scrollTop}
+   lines()
   }
   if($('.outline')){
    $('.outline').scrollTop=scroll
@@ -281,7 +300,8 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
   const url=URL.parse(d.url)
   if(url?.protocol!=='https:'||url.username||url.password)throw Error('Enter a public HTTPS address in Scenario settings first.')
   const needsSave=JSON.parse(saved).url!==d.url
-  const ok=await ask(capture?'Capture actions in the cloud?':'Open live browser?',`<p>Visit <strong>${esc(url.origin)}</strong> for up to three minutes. This uses one cloud start. Closing the preview cancels that job without making a video.</p>
+  const ok=await ask(capture?'Capture actions in the cloud?':'Open live browser?',`<div class="runSummary"><strong>${esc(url.origin)}</strong><br>Up to three minutes · One cloud start · No video</div>
+    <p>${capture?'Review each action before adding it to your steps.':'Explore the site without adding steps.'} Closing the preview cancels the job.</p>
     <p>${needsSave?'Save this version first. ':''}Steps run on the real site. Use private mode for sign-in. Only add test data to a scenario.</p>`,needsSave?'Save and open':'Open browser')
   if(!ok||sa.aborted)return false
   if(needsSave){validate();await persist()}
@@ -576,7 +596,33 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
  }
  function apply(){
   if(code===null)return
-  const input=readEditable(JSON.parse(code))
+  let parsed
+  try{parsed=JSON.parse(code)}catch(error){
+   const editor=$('#json')
+   const offset=error.message.match(/position (\d+)/i)?.[1]
+   if(editor&&(offset!==undefined||/end of JSON/i.test(error.message))){
+    const index=Number(offset??code.length)
+    editor.focus()
+    editor.setSelectionRange(index,index+1)
+    editor.scrollTop=(code.slice(0,index).split('\n').length-1)*parseFloat(getComputedStyle(editor).lineHeight)-editor.clientHeight/2
+   }
+   throw error
+  }
+  let input
+  try{input=readEditable(parsed)}catch(error){
+   const editor=$('#json')
+   // Count only actual property names. A quoted example inside narration is a single token.
+   if(editor&&error.stepNumber){
+    const actions=[...code.matchAll(/"(?:[^"\\]|\\.)*"(?:\s*:)?/g)].filter(m=>/^"action"\s*:$/.test(m[0]))
+    const hit=actions[error.stepNumber-1]
+    if(hit&&actions.length===parsed.scenes.reduce((n,s)=>n+(s?.steps?.length||0),0)){
+     editor.focus()
+     editor.setSelectionRange(hit.index,hit.index+8)
+     editor.scrollTop=(code.slice(0,hit.index).split('\n').length-1)*parseFloat(getComputedStyle(editor).lineHeight)-editor.clientHeight/2
+    }
+   }
+   throw error
+  }
   if(d.brand)input.brand=d.brand
   change(()=>{d=input;selected=0;code=null},false)
  }
@@ -730,9 +776,17 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
    }
    case 'scene':{
     if(d.scenes.length>=60)throw Error('A scenario can contain up to 60 scenes.')
-    const v=await ask('Add scene',`<label>Scene name<input required name="name" maxlength="90"></label><label>First action<select name="kind">${options(tabActions.map(a=>[a,verbs[a]]),'pause')}</select></label>`,'Add scene')
+    const v=await ask('Add scene',`<label>Scene name<input required name="name" maxlength="90"></label><label>First action<select name="kind">${options(tabActions.map(a=>[a,verbs[a]]),'pause')}</select></label>
+     <label>Wait in seconds<input name="seconds" type="number" value="1.4" min="0.001" max="600" step="0.001" required></label>`,'Add scene',data=>{
+       if(!data.name.trim())throw Error('Enter a scene name.')
+     },form=>{
+       const {kind,seconds}=form.elements
+       kind.onchange=()=>{seconds.closest('label').hidden=seconds.disabled=kind.value!=='pause'}
+       kind.onchange()
+     })
     if(v)change(()=>{
      const {i}=lookup(),scene={name:v.name.trim(),line:'',steps:[step(v.kind)]}
+     if(v.kind==='pause')scene.steps[0].duration=Math.round(Number(v.seconds)*1000)
      d.scenes.splice(i+1,0,scene)
      selected=flatten(d).findIndex(row=>row.scene===scene)
     })
@@ -751,14 +805,45 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
    case 'cancelReview':clearReview();browser.canvas.focus({preventScroll:true});return
    case 'choose':selected=Number(t);pick=false;paint();return
    case 'add':{
-    const v=await ask('Add step',`<label>Action<select name="kind">${options(tabActions.map(a=>[a,verbs[a]]))}</select></label>`,'Add step')
-    if(v)add(step(v.kind))
+    const v=await ask('Add step',`<small>After step ${selected+1} · ${esc(lookup().scene.name)}</small>
+     <label>Action<select name="kind">${options(tabActions.map(a=>[a,verbs[a]]))}</select></label>
+     <div data-parameters></div>`,'Add step',undefined,form=>{
+      const kind=form.elements.kind,fields=form.querySelector('[data-parameters]')
+      const draft=new Map()
+      let previous
+      kind.onchange=()=>{
+       const key=name=>name==='entry'||name==='by'?previous+':'+name:name
+       for(const field of fields.querySelectorAll('[name]'))draft.set(key(field.name),field.value)
+       previous=kind.value
+       fields.innerHTML=kind.value==='pause'?'<label>Duration (ms)<input type="number" name="ms" min="1" max="600000" required value="1400"></label>':
+        kind.value==='signIn'?'<p>Capture stops for private sign-in. Continue from the extension.</p>':
+        kind.value==='wide'?'<p>Return to the full browser view.</p>':
+        `<label>Find element by<select name="by">${options(locators.map(k=>[k,k==='testId'?'Test ID':k==='css'?'CSS selector':k[0].toUpperCase()+k.slice(1)]))}</select></label>
+        <label>Target (optional)<input name="target" maxlength="512" autocomplete="off" placeholder="Choose later in the editor"></label>
+        ${['type','select'].includes(kind.value)?`<label>${kind.value==='type'?'Test text':'Option label'}<input name="entry" maxlength="2048" autocomplete="off"></label><small>Use test data only. Never enter passwords.</small>`:''}`
+       for(const field of fields.querySelectorAll('[name]')){
+        if(draft.has(key(field.name)))field.value=draft.get(key(field.name))
+        else if(field.name==='by'&&['type','select'].includes(kind.value))field.value='label'
+       }
+      }
+      kind.onchange()
+    })
+    if(v){
+     const item=step(v.kind,v.target,v.by,v.entry)
+     if(v.ms)item.duration=Number(v.ms)
+     add(item)
+    }
     return
    }
    case 'left':left=!left;break
    case 'right':right=!right;break
    case 'log':logOpen=!logOpen;break
    case 'expand':left=right=!(left||right);break
+   case 'duration':{
+    const input=$('[data-field=duration]')
+    if(input){input.value=t;input.dispatchEvent(new Event('input',{bubbles:true}))}
+    return
+   }
    case 'wait':add(step('pause'));return
    case 'practice':practice=true;break
    case 'capture':
@@ -937,6 +1022,8 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
   const wasSample=usable()
   change(()=>{obj[k==='scene'?'name':k]=v},false)
   if(k==='scene'&&root.querySelector('[data-scene-video]'))root.querySelector('[data-scene-video]').hidden=true
+  if(k==='duration')$('#wait-time').textContent=Number.isInteger(v)&&v>0&&v<=600000?v/1000+' s':'Use 1–600000 ms'
+  if(effects.includes(k)&&$('#effect-count'))$('#effect-count').textContent=effects.filter(key=>d[key]).length+' of '+effects.length+' on'
   if(k==='name')$('.editTop h2').textContent=v
   if(k==='url'&&(browser||wasSample!==usable())){
    if(browser)void disconnect()

@@ -14,7 +14,10 @@ export function connections([site,...saved],suggestions,save,inspect,fromTake=fa
     const dirty=selected.size!==saved.length || saved.some(origin=>!selected.has(origin))
     $('save').disabled=!dirty || !!input.value
     $('inspect').hidden=fromTake || dirty || !!input.value
-    $('hint').textContent=input.value?'Choose Add, then Save. Use only the site address, without a page name or private link.':
+    const raw=input.value.trim(),url=URL.parse(raw)
+    const valid=url&&/^https:\/\/[a-z0-9.-]+\/?$/i.test(raw)&&url.origin!==site&&url.hostname.includes('.')
+    $('hint').textContent=input.value?valid?'Add '+url.origin+' to allow requests to that site. Save to confirm.':
+      'Enter the exact HTTPS site without a page path, password or private link.':
       dirty?'Save to apply your choices to future recordings of this project. A running take keeps its original connections.':
       fromTake?'A blocked site may be unrelated to the problem. Select only sites you trust and need. Saving won’t change a video or repeat any actions.':
       suggestions.length?'Select only the sites needed for what was missing, then choose Save. Leave unfamiliar sites unchecked.':
@@ -42,6 +45,8 @@ export function connections([site,...saved],suggestions,save,inspect,fromTake=fa
     list.append(label)
     rows.set(origin,box)
   }
+  $('guide').open=false
+  $('guide').querySelector('p:last-child').textContent=fromTake?'Only allow sites you recognize. Save changes, then return to Recording options to check the site.':'Choose Check site to find blocked sites without recording. If you don’t recognize an address, ask your team before allowing it.'
   $('site').textContent=site
   $('help').href=fromTake?'/site-connections#after':'/site-connections'
   list.replaceChildren()

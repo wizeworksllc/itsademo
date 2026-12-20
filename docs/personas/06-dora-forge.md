@@ -127,3 +127,21 @@ Evidence is local in recordings/personas/P06/. Screenshot sets use 1440 × 900 a
 | 04:15:25 | 4 | An approved attempt failed on the read-only lab install (#014). Removed the failed computer pairing and replaced the lab with the repo’s verified Chromium isolation profile. Retried v3 on the same read-only install with the temporary directory fix. Local status was Saved. | local evidence |
 | 04:15:25 | 5 | Lab folder contained movie.mp4 and movie.run.json with matching SHA-256. Navigation, pause, click, pause all done. A fresh mobile session saw status only. No thumbnail, download or hosted recording. | local evidence |
 | 04:15:25 | 6 | The dialog implied all saved videos were in Workspace (#015). Corrected it and repeated Revoke access. | local evidence |
+
+## December 20 follow-up on the 8/8 screens
+
+The [screen retest](eight-by-eight.md) revisited these tasks in local browser checks. The original journey, elapsed times and delivery evidence above remain unchanged.
+
+- [Computer pairing and terminal instructions](issues/051-pair-commands.md)
+- [Permissions and early return](issues/058-checkpoint-return.md)
+
+### December 20, 2026 · [Shared screen retests](remaining-eights.md)
+
+- [Getting to the right field or control](issues/063-workspace-entry.md)
+- [Knowing where a recording goes and how to return](issues/066-recording-recovery.md)
+- [Returning to the private sign-in checkpoint](issues/072-private-checkpoint.md)
+
+### December 20, 2026 · [9/9 follow-up](nine-by-nine.md)
+
+- [Choosing the right setup command](issues/082-terminal-pairing.md)
+- [Returning to the controls after private sign-in](issues/087-checkpoint-focus.md)

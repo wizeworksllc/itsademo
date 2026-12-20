@@ -30,7 +30,7 @@
       <div class="kicker"><b></b>Use your own AI</div>
       <h1>Keep the context.<br><strong>Make the demo.</strong></h1>
       <p>You just built a feature with your assistant. It already knows what changed, who it’s for and which button to click. Why explain it all over again?</p>
-      <div class="actions"><a href="#example" class="btn primary">Try the workflow <i data-icon="arrow"></i></a>
+      <div class="actions"><a href="#example" class="btn primary">Try the example <i data-icon="arrow"></i></a>
       <a href="#mcp" class="inline">About MCP <i data-icon="down"></i></a></div>
     </div>
     <figure>
@@ -66,6 +66,7 @@
       <h3>1. Stay in your existing conversation</h3>
       <p>If your assistant has access to the checkout, ask it to read the authoring guide with <code>node mcp/guide.mjs</code>. Here’s a request you can adapt to your feature.</p>
       <blockquote>“Turn the project flow we just built into a three-scene ItsaDemo walkthrough. Show the gallery, create a project named Brand refresh and verify that its heading appears. Zoom in on the name field. Use captions with voice off. Save the script and show me the steps before running anything.”</blockquote>
+      <button class="btn secondary" id="copy-example">Copy example request</button><p role="status" id="copy-outcome"></p>
       <h3>2. Check the plan in Workspace</h3>
       <p>Download the example project and choose <b>Scenarios → Import</b>. In the standalone editor, choose <b>Projects → Import project</b>. Check the starting address, the text to type and the final check. Keep credentials and private links out of the project.</p>
       <button id="draft" class="btn secondary"><i data-icon="download"></i>Example project</button>

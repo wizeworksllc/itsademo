@@ -27,7 +27,9 @@ export function manualWebsite({url,seconds},reason){
    <button data-file class="${type?'':'primary'}">${ic('upload')} Upload a recording</button>
   </div>
   <div data-live hidden>
-   <video muted playsinline autoplay aria-label="Live preview of selected tab"></video>
+   <button type="button" data-zoom aria-pressed="false">Enlarge preview</button>
+   <div class="inspectTab" tabindex="0" aria-label="Tab preview">
+   <video muted playsinline autoplay aria-label="Live preview of selected tab"></video></div>
    <p>Check that this is the right tab. Everything shown in it while recording will be visible in the video.</p>
    <button class="primary" data-record>${ic('circle')} Record ${duration}</button>
   </div>
@@ -39,7 +41,16 @@ export function manualWebsite({url,seconds},reason){
  const prepare=el('prepare'),live=el('live'),share=el('share'),record=el('record')
  return new Promise(resolve=>{
   let stream,recorder,result,closed=false,timer,ticker,previewTimeout
+  const zoom=el('zoom'),view=preview.parentElement
+  function magnify(on){
+   view.classList.toggle('zoomed',on)
+   zoom.textContent=on?'Fit preview':'Enlarge preview'
+   zoom.setAttribute('aria-pressed',String(on))
+   if(on)view.focus()
+  }
+  zoom.onclick=()=>magnify(!view.classList.contains('zoomed'))
   function release(){
+   magnify(false)
    clearTimeout(previewTimeout)
    clearTimeout(timer)
    clearInterval(ticker)

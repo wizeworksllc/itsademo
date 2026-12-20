@@ -52,6 +52,7 @@
       </div>
       <label><input type="checkbox" id="price"><span>Load prices<small>api.shop.example</small></span></label>
       <label><input type="checkbox" id="photo" checked><span>Load photos<small>images.shop.example</small></span></label>
+      <p id="site-clue" role="status"></p>
     </aside>
   </section>
   <section id="check" class="guide" aria-labelledby="steps-title">
@@ -67,7 +68,12 @@
       <li><h3>Choose only sites you recognize and need</h3>
         <p>For a blank list or missing prices, look for <strong>App data (API)</strong>. For missing photos, look for <strong>Pictures</strong>. These labels are clues. A blocked site might just count visitors, so leave it off if you don’t need it.</p>
         <p>Your app can send data to an allowed site and load content from it. If you’re unsure, leave it unchecked and ask your team.</p>
-        <blockquote>“Which sites does our app use to load the missing prices? Please send just the site addresses, like https://api.shop.example.”</blockquote></li>
+        <blockquote>“Which sites does our app use to load the missing prices? Please send just the site addresses, like https://api.shop.example.”</blockquote>
+        <details id="site-help"><summary>Which address should I ask about?</summary>
+          <p>Match the missing part to what you see under Blocked sites. A name alone can’t tell you whether a site is safe.</p>
+          <ul><li>Empty list, missing prices or a spinning chart — App data (API)</li><li>Blank photos or icons — Pictures</li><li>Wrong lettering — Fonts</li></ul>
+          <p>Ask the person who manages your website to confirm the address. Share only the site name and the missing feature. Leave out sign-in links, codes and passwords.</p>
+        </details></li>
       <li><h3>Save, then check again</h3>
         <p>Choose <strong>Save</strong>. Open <strong>Manage site connections</strong> and choose <strong>Check site</strong> again. Repeat if another site appears. For example, a list of products might load first and ask for photos next.</p>
         <p>Once the preview looks right, choose <strong>Check start page</strong>. Make sure the page is ready to show, then select <strong>Start recording</strong>.</p></li>

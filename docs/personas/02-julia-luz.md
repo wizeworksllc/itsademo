@@ -148,3 +148,12 @@ Write each observation during the act. Include the first choice, exact UI wordin
 | 03:26:35 | 6 | Home Open restored the edit. Scenarios excluded the video from batch selection. Switched takes and read the total. | overviewMobile, sourceVideos |
 | 03:27:45 | 6 | Checked both owned workspaces. Replayed P01’s landscape timeline and downloaded its original edit unchanged through review and Videos. | primaryresults and neighborresults, P01 regression02c.mp4 |
 | Final | 6 | Local onboarding, Workspace, recovery, and screen inventory checks passed. | platform/onboarding-check.mjs |
+
+### December 20, 2026 · [Shared screen retests](remaining-eights.md)
+
+- [Reviewing a proposal or choosing an existing recording](issues/065-recording-review.md)
+- [Checking timing and edits before applying them](issues/069-timeline-inspection.md)
+
+### December 20, 2026 · [9/9 follow-up](nine-by-nine.md)
+
+- [Finding a recent take from Home or a scenario](issues/078-home-and-overview.md)

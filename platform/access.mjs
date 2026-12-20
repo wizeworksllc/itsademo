@@ -15,8 +15,8 @@ const modes={
   login:['Welcome back','Sign in to your ItsaDemo! workspace.','Sign in'],
   signup:['Create your account','Verify your email to start with a private workspace.','Create account'],
   forgot:['Forgot password?','Enter your email to request a password reset link.','Send reset link'],
-  reset:['Choose a password','Your other sessions will end when you save this password.','Save new password'],
-  verify:['Confirm your email','Verify your email address to finish setting up your account.','Verify email'],
+  reset:['Choose a password','Saving signs you out on other devices. Next, sign in here with your new password.','Save new password'],
+  verify:['Confirm your email','Check the recipient of the verification email. Confirm only if you requested this account. Then sign in with that address.','Verify email'],
   resend:['Verify your email','Enter your email to request a new verification link.','Send verification link']
 }
 
@@ -27,7 +27,7 @@ export async function access(onLogin) {
   if (location.hash) history.replaceState(null,'','/')
   window.addEventListener('hashchange',()=>location.reload())
   const settings=await fetch('/auth-settings').then(r=>r.json()).catch(()=>({}))
-  const delivery=settings.localMail?'Preview mail is saved on this computer in platform/.local/mail/. Open the newest matching text file and paste its link into your browser.':'Check your inbox and spam folder.'
+  const delivery=settings.localMail?'Local preview · Open the newest matching file in platform/.local/mail/ and follow its link.':'Check your inbox and spam folder.'
   function notice(text='',failed=false) {
     const id=failed?'login-error':'login-info'
     $('login-error').hidden=$('login-info').hidden=true
@@ -41,7 +41,7 @@ export async function access(onLogin) {
     const login=mode==='login',signup=mode==='signup',reset=mode==='reset'
     const [title,intro,button]=modes[mode]
     $('access-title').textContent=title
-    $('intro').textContent=intro
+    $('intro').textContent=(signup||mode==='resend')&&settings.localMail?'Local preview · Verification goes to platform/.local/mail/ on this computer. No email leaves this device.':intro
     $('enter').textContent=button
     $('prompt').textContent=login?'New to ItsaDemo?':signup?'Already a member?':''
     $('toggle').textContent=login?'Create account':signup?'Sign in':'Back to sign in'
@@ -59,6 +59,8 @@ export async function access(onLogin) {
     $('password').autocomplete=login?'current-password':'new-password'
     $('password').minLength=login?1:12
     notice(message)
+    if(mode==='forgot'||mode==='resend'||login&&message)$('email').focus()
+    if(signup)$('person').focus()
   }
   function busy(value) {
     for (const button of $('login').querySelectorAll('button')) button.disabled=value
@@ -87,7 +89,7 @@ export async function access(onLogin) {
         await onLogin()
       } else if (mode==='verify') {
         await authenticate('verify-email',{token})
-        show('login','Email confirmed. Sign in to open your workspace.')
+        show('login','Email confirmed. Sign in with the address that received the verification link.')
       } else if (mode==='reset') {
         await authenticate('reset-password',{token,newPassword:password})
         show('login','Password saved. Sign in with your new password.')

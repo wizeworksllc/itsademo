@@ -112,3 +112,5 @@
  .selectors .tabs button{padding-inline:3px;gap:1px;font-size:12px}
  .selectors .tabs em{padding:2px 4px}
 }
+#masked-result label:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:12px}
+#masked-result select{max-width:100%;min-height:42px}

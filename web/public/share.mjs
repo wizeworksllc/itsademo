@@ -136,7 +136,7 @@ export function setupSharing({entry,save,takes}) {
     $('share-approved').setAttribute('aria-pressed',String(!review))
     $('share-review').setAttribute('aria-pressed',String(review))
     $('share-explain').textContent = review ?
-      'Keep one take available for feedback. Approving a different video leaves this link unchanged.' :
+      'Anyone with this link can watch this take and leave feedback until it expires. Share it only with your reviewers.' :
       'The viewer and embed follow your approved take. Replacing approval updates both. Clearing approval revokes the link.'
     $('share-live').hidden = $('share-new').hidden = true
     status('Checking links…')
@@ -155,9 +155,15 @@ export function setupSharing({entry,save,takes}) {
         'Open a completed take in Review and approve it first.')
     $('share-source').replaceChildren(...candidates.map((item,i)=>new Option(describe(item),String(i))))
     $('share-source').selectedIndex = Math.max(0,candidates.findIndex(item=>item.run.take===selected?.take))
-    $('share-source').disabled = candidates.length===1
+    const single=candidates.length===1
+    $('share-source').hidden=$('share-source').disabled=single
+    $('share-only').hidden=!single
+    $('share-only').textContent=single?describe(candidates[0]):''
     textOptions(candidates[$('share-source').selectedIndex].run)
     $('share-title').value = review ? 'Demo for review' : 'Product walkthrough'
+    $('title-setting').open=false
+    $('share-title').oninput=()=>{$('viewer-name').textContent=$('share-title').value.trim()||'Enter a title'}
+    $('share-title').oninput()
     $('share-days').lastElementChild.disabled = review
     $('share-days').value = review?'7':'0'
     $('share-new').hidden = false
@@ -177,6 +183,7 @@ export function setupSharing({entry,save,takes}) {
   $('share-create').onclick = ()=>perform(async ()=>{
     const {run} = candidates[$('share-source').selectedIndex]
     const title = $('share-title').value.trim()
+    if(!title){$('title-setting').open=true;$('share-title').focus()}
     if (!title) return status('Enter a title for the viewer.')
     if (entry()!==meta || meta.links?.[kind]) throw Error('Reopen Share to refresh this project.')
     if (run.maskPlan && !confirm('This link will show the original video without your privacy masks. Share the original?')) return

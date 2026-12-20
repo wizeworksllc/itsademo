@@ -1,11 +1,11 @@
-import { $,esc,btn,ic,options,when,tag,tabs,mark,flatten,nameOf,notify,ask,videoKind,videoAccess,editLabel,videoDuration as duration } from './desk-ui.mjs'
-import { blank,readEditable } from './model.mjs'
+import { $,esc,btn,ic,options,when,verbs,takeRef,takeStamp,tag,tabs,mark,flatten,nameOf,notify,ask,videoKind,videoAccess,editLabel,videoDuration as duration } from './desk-ui.mjs'
+import { blank,effects,readEditable } from './model.mjs'
 import { scenarioEditor } from './scenario-editor.mjs'
 import { scenarioVideos } from './scenario-videos.mjs'
 import { reviewRecording } from './desk-review.mjs'
 import { recordingDevices } from './desk-devices.mjs'
 import { workspaceSetup } from './desk-setup.mjs'
-import { openBrands } from './desk-tools.mjs'
+import { openBrands,demoBrand } from './desk-tools.mjs'
 
 const preview=false
 let space=sessionStorage.getItem('space'),current=sessionStorage.getItem('project')
@@ -154,7 +154,7 @@ function frame(){
  const tools={Home:btn('new','New demo','plus','primary'),Scenarios:btn('new','New scenario','plus','primary'),Applications:btn('add','Add application','plus','primary'),Recordings:btn('new','New demo','plus','primary'),Queue:btn('refresh','Refresh','repeat')}
  if(starting())tools.Home=btn('skip',filter.start?'Back':'Skip for now','close')
  sidebar()
- $('#bar').innerHTML=`${menu()}<h1>${title}</h1>
+ $('#bar').innerHTML=`${menu()}<div class="pageHeading"><h1>${title}</h1>${ws.spaces.length>1?'<select aria-label="Switch workspace" id="quick-space">'+options(ws.spaces.map(s=>[s.id,s.name]),space)+'</select>':`<small title="${esc(ws.active.name)}">${esc(ws.active.name)}</small>`}</div>
  <div class="crumb">${btn('nav:Home','','home','plain','Home')}${ic('right')}${section()==='Scenarios'&&page!=='Scenarios'?btn('nav:Scenarios','Scenarios','','plain')+ic('right')+esc(find(activeId)?.name):esc(ws.active.name)}</div>
  ${preview?'<small class="demoNote">Offline preview</small>':page==='Scenarios'?btn('import','Import','upload','','Import scenario'):''}${tools[page]||''}`
  document.title=(currentView()?.querySelector('h2').textContent||title)+' · ItsaDemo!'
@@ -213,7 +213,7 @@ function runRow(j,showName=false){
  const note=runInfo(j),actions=runActions(j)
  return `<div class="activityRow">
   <div><strong>${showName?esc(find(j.project).name):privateStartEnded(j)?'Private preview':videoKind(j)}</strong>
-   <small>${showName?(privateStartEnded(j)?'Private preview':videoKind(j))+' · ':''}${when(j.time)}${note?' · '+note:''}</small></div>
+   <small>${showName?(privateStartEnded(j)?'Private preview':videoKind(j))+' · ':''}${takeStamp(j)}${note?' · '+note:''}</small></div>
   ${tag(label(j.state))}${actions?'<div class="row">'+actions+'</div>':''}</div>`
 }
 function production(){
@@ -229,13 +229,16 @@ const thumb=j=>preview?`<img src="${j?.image||'/frame-1.png'}" alt="">`:j?`<vide
 const recent=()=>runs.filter(j=>j.state==='completed'&&find(j.project))
 function recordings(limit){
  const all=recent()
- const videos=limit?all.slice(0,limit):all.filter(j=>(!filter.kind||filter.kind===videoKind(j))&&matches({...find(j.project),status:j.shared?'Public':'Private'}))
+ const videos=limit?all.slice(0,limit):all.filter(j=>(!filter.kind||filter.kind===videoKind(j))&&matches({...find(j.project),name:[find(j.project).name,j.title,takeRef(j)].join(' '),status:j.shared?'Public':'Private'}))
  const empty=all.length?'No matching recordings. Try a different filter.':'Your completed recordings will appear here.'
  return `<div class="films">${videos.map(j=>`<article><button class="poster" data-act="play:${j.id}" aria-label="Play ${esc(j.title||find(j.project).name)}">${thumb(j)}<time>▶ ${duration(j.seconds)}</time></button>
- <div><strong>${esc(j.title||find(j.project).name)}</strong><small>${when(j.time)}</small><small>${videoKind(j)} · ${videoAccess(j)}</small>
+ <div><strong>${esc(j.title||find(j.project).name)}</strong><small>${takeStamp(j)}</small><small>${videoKind(j)} · ${videoAccess(j)}</small>
  <div class="row">${videoActions(j)}</div></div></article>`).join('')||'<p class="empty">'+empty+'</p>'}</div>`
 }
-function search(){return `<label class="search">${ic('search')}<input type="search" placeholder="Search ${page==='Home'?'scenarios':page.toLowerCase()}…" aria-label="Search" id="query" value="${esc(filter.query)}"></label>`}
+function search(){
+ const label=page==='Recordings'?'Name or #':page==='Applications'?'Search apps':'Search scenarios'
+ return `<label class="search">${ic('search')}<input type="search" placeholder="${label}…" aria-label="Search" id="query" value="${esc(filter.query)}"></label>`
+}
 function filt(k,name,arr){return `<select aria-label="${name}" data-filter="${k}">${options([['',name],...new Set(arr)],filter[k])}</select>`}
 const statuses=()=>filt('status','All statuses',items.map(x=>x.status))
 function startPanel(){
@@ -244,7 +247,8 @@ function startPanel(){
   <span>${ic(icon)}</span><span><strong>${name}</strong><small>${description}</small></span>${ic('right')}</button>`
  return `<section class="startPanel" aria-labelledby="startTitle">
   <h2 id="startTitle">${filter.start?'New demo':'Welcome to ItsaDemo!'}</h2>
-  <p>How would you like to start?</p>
+  <div class="startHead"><small class="startNote">${ic('lock')} Recordings start private. You choose what to share.</small>
+    ${btn('seeExample','Try an example ↓','','plain')}</div>
   <div class="startGrid">
    <section class="panel">
     <div class="cap"><h3>Create your own demo</h3></div>
@@ -255,7 +259,7 @@ function startPanel(){
     <div class="startBlank">${btn('blank','Start with a blank scenario','plus','plain')}</div>
    </section>
    <section class="panel">
-    <div class="cap"><h3>Try an example</h3></div>
+    <div class="cap"><h3 id="sample-title" tabindex="-1">Try an example</h3></div>
     <div class="resume example">
      <div class="poster">${thumb()}</div>
      <div><strong>Create a project in Forma</strong>
@@ -266,7 +270,7 @@ function startPanel(){
     </div>
    </section>
   </div>
-  <small class="startNote">${ic('lock')} Recordings start private. You choose what to share.</small>
+
  </section>`+(devices?.strip()||'')
 }
 // A new upload has a blank, one-step automation draft. Resume the video
@@ -294,14 +298,14 @@ function home(){
  ${btn('edit:'+x.id,example?'Open example':'Continue editing','annotate','primary')}${btn('run:'+x.id,preview?'Run rehearsal':'Record video',preview?'play':'circle')}`}</div></div>`)}
  ${panel('Production queue','<div id="queue">'+queue()+'</div>',btn('nav:Queue','View queue','arrow'))}</div>
  ${panel('Your scenarios','<div id="results"></div>','<div class="row">'+search()+statuses()+'</div>')}
- ${panel('Recent recordings',recordings(3),btn('nav:Recordings','View all recordings','arrow'))}`
+ ${panel('Recent recordings','<div class="homeFilms">'+recordings(3)+'</div>',btn('nav:Recordings','View all recordings','arrow'))}`
 }
 function library(){
  const scenarios=page==='Scenarios'
  return heading(page,scenarios?'Manage and run reusable walkthroughs across your applications.':'Manage the applications and environments used in your demos.')+
  `<div class="library"><section><div class="filters">${search()}${scenarios?filt('app','All applications',apps.map(a=>a.name))+statuses():''}
  ${filt('env','All environments',envs)}<div class="switch">${btn('grid','Grid','grid',grid?'on':'')}${btn('list','List','list',grid?'':'on')}</div></div>
- ${scenarios?'<div class="row" id="batch"></div>':''}<div id="results"></div></section><aside id="detail" class="panel"></aside></div>`
+ ${scenarios?'<div class="row" id="batch"></div>':''}<div id="results"></div></section><aside id="detail" class="panel" aria-labelledby="detail-name"></aside></div>`
 }
 const matches=x=>(x.name+' '+(x.app||'')).toLowerCase().includes((filter.query||'').trim().toLowerCase()) && (!filter.app||x.app===filter.app)&&(!filter.status||filter.status===x.status)&&(!filter.env||x.env===filter.env||x.sites?.some(s=>s.environment===filter.env))
 function results(){
@@ -324,14 +328,32 @@ function results(){
   const selected=applications?x.name===activeApp:x.id===activeId
   const source=!applications&&resumeVideo(x)
   const action=applications?'app:'+apps.indexOf(x):scenarios?'select:'+x.id:source?resumeAction(source):'edit:'+x.id
-  const name=`<button class="plain name" data-act="${action}">${source?ic('film'):applications||scenarios?mark(x.name):ic('list')}<span><strong>${esc(x.name)}</strong><small>${source?'Video only':esc(applications?host(x.sites[0].origin):x.desc||host(x.origin))}</small></span></button>`
+  const name=`<button class="plain name" data-act="${action}" ${(applications||scenarios)&&!source?'aria-controls="detail" aria-pressed="'+selected+'"':''}>${source?ic('film'):applications||scenarios?mark(x.name):ic('list')}<span><strong>${esc(x.name)}</strong><small>${source?'Video only':esc(applications?host(x.sites[0].origin):x.desc||host(x.origin))}</small></span></button>`
   const check=!scenarios||source?'':`<input type="checkbox" data-pick="${x.id}" aria-label="Select ${esc(x.name)}" ${batch.has(x.id)?'checked':''}>`
   if(grid&&page!=='Home')return `<div class="tile ${selected?'chosen':''}">${check}${name}${applications?x.rows.length+' scenarios':tag(x.status)+' '+tag(x.env)}</div>`
-  const cells=applications?[name,x.sites.length,x.rows.length,x.videos,when(Math.max(0,...x.rows.map(s=>s.history[0]?.time||0)))]:scenarios?[check,name,esc(x.app),tag(x.env),source?'—':x.steps,when(x.history[0]?.time),tag(x.status)]:[name,source?'—':'<div class="row">'+mark(x.app)+esc(x.app)+'</div>',when(x.history[0]?.time),tag(x.status),btn(action,'Open')]
-  return `<tr data-row="${action}" class="${page!=='Home'&&selected?'chosen':''}">${cells.map(v=>'<td>'+v+'</td>').join('')}</tr>`
+  const lastActivity=Math.max(0,...(applications?x.rows:[x]).map(s=>s.history[0]?.time||0))
+  const activity=lastActivity?when(lastActivity):'No runs yet'
+  const cells=applications?[name,x.sites.length,x.rows.length,x.videos,activity]:
+   scenarios?[check,name,esc(x.app),tag(x.env),source?'—':x.steps+'<span class="mobileStat"> '+(x.steps===1?'step':'steps')+'</span>',activity,tag(x.status)]:
+   [name,source?'—':'<div class="row">'+mark(x.app)+esc(x.app)+'</div>',when(x.history[0]?.time),tag(x.status),btn(action,'Open')]
+  return `<tr data-row="${action}" class="${page!=='Home'&&selected?'chosen':''}">${cells.map((v,i)=>'<td>'+(applications&&i>0&&i<4?'<span class="mobileStat">'+titles[i]+' </span>':'')+v+'</td>').join('')}</tr>`
  })
  el.innerHTML=grid&&page!=='Home'&&entries.length?'<div class="tiles">'+entries.join('')+'</div>':table(titles,entries)
- if($('#detail'))inspect()
+ if($('#detail')){
+  $('#detail').hidden=!rows.length
+  inspect()
+ }
+}
+function selectedResult(){
+ return $('#results .chosen .name')
+}
+function focusDetails(){
+ const heading=$('#detail-name')
+ if(!heading)return
+ if(matchMedia('(max-width:1190px)').matches){
+  heading.focus({preventScroll:true})
+  $('#detail').scrollIntoView({block:'start'})
+ }else selectedResult()?.focus({preventScroll:true})
 }
 function records(x,details=[]){
  const byId=new Map(details.map(job=>[job.id,job]))
@@ -362,6 +384,34 @@ function inspect(){
  const seq=++epoch
  loadDetail(seq).catch(e=>{if(seq===epoch)showError(e)})
 }
+// Summarize changes without exposing either draft’s typed text or target URLs.
+function compareDrafts(before,after){
+ const changes=[]
+ if(before.name!==after.name)changes.push('Scenario name changed')
+ if(before.url!==after.url)changes.push('Starting page changed')
+ if(before.brand?.id!==after.brand?.id)changes.push('Brand changed')
+ for(const key of effects)if(!!before[key]!==!!after[key])changes.push(key+' turned '+(after[key]?'on':'off'))
+ const count=(label,a,b)=>{if(a!==b)changes.push(label+' '+a+' → '+b)}
+ count('Scenes',before.scenes.length,after.scenes.length)
+ if(before.scenes.some((s,i)=>after.scenes[i]&&s.name!==after.scenes[i].name))changes.push('Scene names changed')
+ if(before.scenes.some((s,i)=>after.scenes[i]&&s.line!==after.scenes[i].line))changes.push('Narration changed')
+ const a=flatten(before),b=flatten(after)
+ count('Steps',a.length,b.length)
+
+ a.forEach(({item,i},index)=>{
+  const next=b[index]
+  if(!next)return
+  const reasons=[]
+  if(item.action!==next.item.action)reasons.push('action')
+  if(i!==next.i)reasons.push('scene')
+  if(item.by!==next.item.by||item.value!==next.item.value)reasons.push('target')
+  if(item.input!==next.item.input)reasons.push('input')
+  if(item.duration!==next.item.duration)reasons.push('timing')
+  if(reasons.length)changes.push('Step '+(index+1)+' · '+reasons.join(', ')+' changed')
+ })
+
+ return changes.join('\n')||'No changes to the scenario steps or presentation.'
+}
 async function loadDetail(seq){
  const side=$('#detail')
  const app=page==='Applications',x=app?apps.find(a=>a.name===activeApp):find(activeId)
@@ -370,13 +420,14 @@ async function loadDetail(seq){
  const info=app?host(x.sites[0].origin):source?'Video only':x.app
  const actions=source?resumeButton(source)+btn('edit:'+x.id,'Build scenario','list'):
   btn('edit:'+x.id,'Edit scenario','annotate','primary')+btn('run:'+x.id,preview?'Run rehearsal':'Record video',preview?'play':'circle')
- side.innerHTML=`<div class="row identity">${mark(x.name)}<div><h3>${esc(x.name)}</h3><small>${esc(info)}</small></div>${app?(x.videos?btn('appVideos','Recordings','recordings'):''):preview?'':btn('videos:'+x.id,'Videos','recordings')}</div>
+ side.innerHTML=`${btn('backToResults','Back to '+page.toLowerCase(),'back','plain backToResults')}
+ <div class="row identity">${mark(x.name)}<div><h3 id="detail-name" tabindex="-1">${esc(x.name)}</h3><small>${esc(info)}</small></div>${app?(x.videos?btn('appVideos','Recordings','recordings'):''):preview?'':btn('videos:'+x.id,'Videos','recordings')}</div>
  ${tabs('tab',app?['Overview','Environments','Settings']:['Overview','Runs','Versions'],detail)}
  <div id="info"></div><footer>${app?btn('create','Create scenario','play','primary'):actions}</footer>`
  const infoEl=$('#info')
  if(app){
   const names=`<h3>Environments</h3>${x.sites.map((s,j)=>`<div class="history">${tag(s.environment)}<span>${esc(host(s.origin))}</span>${s.origin&&s.origin!=='forma'?btn('site:'+j,'','annotate','','Edit environment'):''}</div>`).join('')}`
-  infoEl.innerHTML=detail==='Settings'?'<p>Manage recording devices across this workspace. Each scenario has its own cloud connections.</p>'+btn('nav:Devices','Recording devices','screen')+
+  infoEl.innerHTML=detail==='Settings'?'<p>Manage recording devices across this workspace. Each scenario has its own cloud connections.</p>'+'<div class="row">'+btn('nav:Devices','Recording devices','screen')+(preview||ws.active.role!=='owner'?'':btn('pair','Pair a computer','plus'))+'</div>'+
    (preview?'':x.rows.filter(p=>!p.sample).map(p=>`<div class="history"><strong>${esc(p.name)}</strong>${btn('options:'+p.id,'Recording options','settings')}</div>`).join('')):
   names+(detail==='Overview'?`<div class="between"><h3>Recent scenarios</h3>${btn('byApp','View all','arrow','plain')}</div>
   ${x.rows.slice(0,4).map(p=>`<div class="history">${btn('edit:'+p.id,p.name,'list','plain')}${tag(p.status)}</div>`).join('')}`:btn('addEnv','Add environment','plus'))
@@ -391,9 +442,28 @@ async function loadDetail(seq){
   return
  }
  if(detail==='Versions'){
+  infoEl.innerHTML='<p role="status">Loading versions…</p>'
   const versions=await loadVersions(x.id)
   if(seq!==epoch)return
-  infoEl.innerHTML=`<h3>Current version · ${x.version}</h3>${versions.map(v=>`<div class="history">v${v.version}<small>${when(v.date)}</small>${btn('restore:'+v.version,'Open as draft')}</div>`).join('')||'<p>No earlier checkpoints. Save a change in the scenario editor to keep the previous version.</p>'}`
+  infoEl.innerHTML=`<h3>Current version · ${x.version}</h3>${versions.length?'<p>Open a draft to review it. Only saving replaces the current version.</p>':'<p>No earlier checkpoints. Save a change in the scenario editor to keep the previous version.</p>'}
+   ${versions.map(v=>`<div class="versionEntry"><div class="history"><strong>v${v.version}</strong><small>${when(v.date)}</small>${btn('restore:'+v.version,'Open as draft')}</div>
+   <details><summary>Compare with current</summary><p role="status"></p></details></div>`).join('')}`
+  infoEl.querySelectorAll('details').forEach((entry,i)=>{
+   entry.ontoggle=async()=>{
+    if(!entry.open||entry.dataset.loaded)return
+    const summary=entry.querySelector('p')
+    summary.textContent='Comparing…'
+    entry.dataset.loaded='true'
+    try{
+     const [earlier,current]=await Promise.all([api('catalog/version',{version:versions[i].version},x.id),open(x.id)])
+     if(!entry.isConnected)return
+     summary.textContent=current.version===x.version?compareDrafts(earlier.draft,current.draft):'A newer version was saved. Reopen Versions to refresh.'
+    }catch{
+     delete entry.dataset.loaded
+     summary.textContent='Couldn’t load this version. Close and reopen the comparison to try again.'
+    }
+   }
+  })
   return
  }
  if(source){
@@ -401,7 +471,8 @@ async function loadDetail(seq){
    <div class="row">${ic('clock')} ${duration(source.seconds)} · ${videoAccess(source)} ${ws.active.role==='owner'?btn('play:'+source.id,'Play original','play'):''}</div>`
   return
  }
- infoEl.innerHTML=`<dl>${Object.entries({Application:esc(x.app),Environment:tag(x.env),Steps:x.steps,'Last run':when(x.history[0]?.time),Status:tag(x.status)}).map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><h3>Scenario steps</h3><ol></ol>`
+ const latestTake=recent().find(j=>j.project===x.id)
+ infoEl.innerHTML=`${latestTake?'<div class="row">'+btn('play:'+latestTake.id,'Play latest video','play')+'</div>':''}<dl>${Object.entries({Application:esc(x.app),Environment:tag(x.env),Steps:x.steps,'Last run':when(x.history[0]?.time),Status:tag(x.status)}).map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><h3>Scenario steps</h3><ol></ol>`
  const {draft}=await open(x.id)
  if(seq===epoch)infoEl.querySelector('ol').innerHTML=flatten(draft).map(({item},n)=>`<li><b>${n+1}</b><span>${esc(nameOf(item))}</span></li>`).join('')
 }
@@ -411,7 +482,7 @@ function render(){
  page==='Recordings'?`<div class="filters">${search()}${filt('app','All applications',apps.map(x=>x.name))}${filt('kind','All video types',['Recording','Edited video'])}${filt('status','All visibility',['Private','Public'])}</div>`+
   panel('Recordings','<div id="results"></div>',preview?'':'<div class="row">'+btn('screen','Upload screen recording','upload')+(ws.active.role==='owner'?btn('storage','Storage and trash','settings')+btn('assemble','Combine videos','film'):'')+'</div>'):
  page==='Queue'?production():
- page==='Devices'?(find(filter.requested)?panel(esc(find(filter.requested).name),'<p class="deviceNote">Approve the request on the selected browser. After upload, the video appears with this scenario.</p>',btn('videos:'+filter.requested,'Scenario videos','recordings')):'')+(devices?.view()||'')+(setup?.runners()||'')+panel('Other recording options',
+ page==='Devices'?(preview?'':`<div class="row deviceJump">${btn('computers','Paired computers','server')}</div>`)+(find(filter.requested)?panel(esc(find(filter.requested).name),'<p class="deviceNote">Approve the request on the selected browser. After upload, the video appears with this scenario.</p>',btn('videos:'+filter.requested,'Scenario videos','recordings')):'')+(devices?.view()||'')+(setup?'<div id="computers" tabindex="-1">'+setup.runners()+'</div>':'')+panel('Other recording options',
   (preview?'':`<div class="deviceRow row">${ic('recordings')}<div><strong>This phone, tablet or computer</strong><small>Use your screen recorder, then choose a video to save privately.</small></div>${btn('screen','Upload screen recording','upload')}</div>`)+
   ws.runners.filter(r=>preview||r.target==='managed').map(r=>`<div class="deviceRow row">${ic('server')}<div><strong>${r.target==='managed'?'Cloud browser':esc(r.name||r.id)}</strong></div>${tag(r.online?'Online':'Offline')}</div>`).join('')):
  setup?.settings()||panel('Workspace settings','<p class="empty">Settings are unavailable in this offline preview.</p>')
@@ -460,7 +531,7 @@ async function go(next,id,restore,extra={}){
     }}),
    api:(path,body)=>api(path,body,id),
    brands:ws.active.role==='owner'?brands:null,initialMode:extra.mode,
-   setup:method=>preview?notify('Sign in to use recording options.'):setup.recording(id,method),recordVideo:()=>execute([id]),history:()=>go('Scenarios',id).then(()=>{if(!editor){detail='Versions';results()}}),
+   setup:method=>preview?notify('Sign in to use recording options.'):setup.recording(id,method),recordVideo:()=>execute([id]),history:()=>go('Scenarios',id).then(()=>{if(!editor){detail='Versions';results();focusDetails()}}),
    save:async(draft,version,checkpoint)=>{
     const result=await api('projects/update',{draft,version,checkpoint},id)
     // A failed catalog refresh must not turn a successful write into a conflict.
@@ -472,39 +543,75 @@ async function go(next,id,restore,extra={}){
  }else render()
  window.scrollTo(0,0)
 }
+function websiteURL(value){
+ const raw=value.trim()
+ const url=URL.parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)?raw:'https://'+raw)
+ if(!raw||/^[/?#]|^https?:(?!\/\/)/i.test(raw)||!url||url.href.length>2048||url.username||url.password||
+   !(url.protocol==='https:'||url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))
+  throw Error('Enter an HTTPS website or a local development URL without credentials.')
+ return url
+}
 async function addSite(previous){
- const v=await ask(previous?'Edit environment':'Add application',`<label>Application name<input name="name" required maxlength="60" value="${esc(previous?.name)}"></label>
- <label>Website origin<input name="url" type="url" required placeholder="https://app.example.com" value="${esc(previous?.origin)}" ${previous?.origin?'readonly':''}></label>
+ let startPage
+ const fixed=(title,key,value)=>`<div class="fixedSite"><small>${title}</small><strong>${esc(value)}</strong><input type="hidden" name="${key}" value="${esc(value)}"></div>`
+ const v=await ask(previous?.origin?'Edit environment':previous?'Add environment':'Add application',`
+ ${previous&&!previous.origin?fixed('Application','name',previous.name):`<label>Application name<input name="name" required maxlength="60" value="${esc(previous?.name)}"></label>`}
+ ${previous?.origin?fixed('Website','url',previous.origin):`<label>Website address<input name="url" inputmode="url" autocapitalize="none" spellcheck="false" required maxlength="2048" placeholder="https://app.example.com/products" aria-describedby="siteHint"></label>
+ <small id="siteHint">Paste a page address without private links. Only the site address is saved here.</small>`}
  <label>Environment<select name="environment">${options(envs,previous?.environment)}</select></label>`,'Save',v=>{
-  const url=URL.parse(v.url)
-  if(!v.name.trim()||!url||url.username||url.password||url.pathname!=='/'||url.search||url.hash||!['https:','http:'].includes(url.protocol))throw Error('Enter a name and website origin without a path or credentials.')
+  if(!v.name.trim())throw Error('Enter an application name.')
+  const url=websiteURL(v.url)
+  if(/[?#]/.test(url.href))throw Error('Remove the query or fragment from the address before saving.')
   if(!previous?.origin&&sites.some(s=>s.origin===url.origin))throw Error('This address already has an environment.')
+  v.url=url.origin
+  if(url.pathname!=='/')startPage=url.href
+ },form=>{
+  const hint=form.querySelector('#siteHint')
+  if(!hint)return
+  const initial=hint.textContent
+  form.elements.url.oninput=()=>{
+   hint.textContent=initial
+   try{
+    const url=websiteURL(form.elements.url.value)
+    hint.textContent='Saves '+url.origin+'.'+(url.pathname==='/'?'':' Create a scenario next to start on this page.')
+   }catch{} // Keep the hint while typing an incomplete address.
+  }
  })
  if(!v)return
  await api('catalog/site',v)
  activeApp=v.name.trim()
- await sync();await go('Applications')
+ await sync();await go('Applications',null,null,{startPage})
+ focusDetails()
+}
+function createDemo(data,brandId){
+ if(!brandId)return api('projects/create',data)
+ // Choosing a workspace brand replaces any artwork packaged in the file.
+ const {kit,...project}=data
+ return api('projects/create',{...project,brandId})
 }
 async function startWebsite(capture){
  const v=await ask(capture?'Capture my actions':'Record my website',`
-  <label>Starting URL<input name="url" required maxlength="2048" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://example.com/products"></label>
-  <small>Use a page address without passwords, tokens or private links.</small>
+  <label>Website address<input name="url" required maxlength="2048" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="example.com/products"></label>
+  <small>Paste a page address or type a site name like example.com. Leave out passwords, tokens and private links.</small>
   <label>Demo name (optional)<input name="title" maxlength="60" placeholder="Use the website name"></label>
   ${capture?'':'<label>Time on page (1–60 seconds)<input name="duration" type="number" min="1" max="60" required value="10"></label>'}
-  <p>${capture?'Save a scenario, then choose Capture actions in the editor. You can review each step before adding it. No video will be recorded.':'We’ll save this page as a scenario and check how you can record it. You’ll confirm before recording starts.'}</p>`,
+  <p>${capture?'Open the editor and choose Capture actions. In the website tab, open the ItsaDemo extension and choose Capture actions. Review the steps here before adding them. No video will be recorded.':'We’ll save this page as a scenario and check how you can record it. You’ll confirm before recording starts.'}</p>`,
   capture?'Open editor':'Continue',data=>{
-   const raw=data.url.trim()
-   const url=URL.parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)?raw:'https://'+raw)
-   if(!raw||/^[/?#]|^https?:(?!\/\/)/i.test(raw)||!url||url.href.length>2048||url.username||url.password||
-     !(url.protocol==='https:'||url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))
-    throw Error('Enter an HTTPS website or a local development URL without credentials.')
+   const url=websiteURL(data.url)
    data.url=url.href
    data.title=data.title.trim()||url.hostname.slice(0,60)
+  },form=>{
+   const {url,title}=form.elements
+   demoBrand(form,title.closest('label'),api)
+   url.oninput=()=>{
+    try{title.placeholder=websiteURL(url.value).hostname.slice(0,60)}
+    catch{title.placeholder='Use the website name'}
+   }
   })
  if(!v)return
  const draft={...blank(),name:v.title,url:v.url}
  if(!capture)draft.scenes[0].steps[0].duration=Number(v.duration)*1000
- const {project}=await api('projects/create',{draft})
+ const {project}=await createDemo({draft},v.brandId)
  await sync()
  await go('Editor',project)
  if(page!=='Editor'||activeId!==project)return
@@ -515,36 +622,95 @@ async function startWebsite(capture){
 }
 async function create(app,empty=false){
  const choices=empty?[]:app?app.sites:apps.flatMap(x=>x.sites)
- const v=await ask('New scenario',`<label>Scenario name<input required name="title" maxlength="60"></label><label>Starting point<select name="origin">${options([...choices.filter(s=>s.origin).map(s=>[s.origin,s.name+' · '+host(s.origin)]),['','Blank scenario']])}</select></label>`,'Create',v=>{if(!v.title.trim())throw Error('Enter a name.')})
+ const preferred=URL.parse(filter.startPage)?.origin
+ const v=await ask('New scenario',`<label>Scenario name<input required name="title" maxlength="60"></label>
+ <label>Application<select name="origin">${options([...choices.filter(s=>s.origin).map(s=>[s.origin,s.name+' · '+host(s.origin)]),['','Custom URL or blank']],preferred)}</select></label>
+ <div data-page><label>Starting page<input name="url" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="2048" placeholder="https://example.com/products" aria-describedby="pageHint"></label>
+ <small id="pageHint"></small></div>`,'Create',v=>{
+  if(!v.title.trim())throw Error('Enter a name.')
+  if(v.origin==='forma')return
+  if(!v.url.trim()){
+   if(v.origin)throw Error('Enter a starting page.')
+   return
+  }
+  const url=websiteURL(v.url)
+  if(v.origin&&url.origin!==v.origin)throw Error('Choose a page on '+host(v.origin)+' or choose another application.')
+  v.url=url.href
+ },form=>{
+  const {origin,url}=form.elements
+  if(!preview&&ws.active.role==='owner')demoBrand(form,form.querySelector('[data-page]'),api)
+  origin.onchange=()=>{
+   const sample=origin.value==='forma'
+   form.querySelector('[data-page]').hidden=sample
+   url.disabled=sample
+   url.required=!!origin.value&&!sample
+   url.value=sample?'':origin.value===preferred?filter.startPage:origin.value
+   form.querySelector('#pageHint').textContent=origin.value?'Choose a page on this site without private links.':'Leave empty to create a blank scenario.'
+  }
+  origin.onchange()
+ })
  if(!v)return
  const name=v.title.trim()
- const {project}=await api('projects/create',v.origin==='forma'?{name,example:'Brand refresh'}:{draft:{...blank(),name,url:v.origin}})
+ const {project}=await createDemo(v.origin==='forma'?{name,example:'Brand refresh'}:{draft:{...blank(),name,url:v.url.trim()}},v.brandId)
  await sync()
  await go('Editor',project)
 }
-async function importScenario(){
- const value=await ask('Import scenario',`<label>Scenario file<input type="file" name="file" accept=".json" required></label>
-  <p>Choose a .itsademo.json file. Any included brand artwork will also be saved. Only use test data. Remove any passwords, private links and tokens before importing.</p>
-  <p>This saves a new scenario in ${esc(ws.active.name)} for review. Videos and timeline edits stay on the original device. No steps will run.</p>`,'Import and open',({file})=>{
-    if(/\.zip$/i.test(file.name))throw Error('This ZIP is for the CLI. Choose Save project file in the editor, then select the .itsademo.json file here.')
-    if(!file.size||file.size>11000000)throw Error('Choose a non-empty scenario under 11 MB including artwork.')
-  })
- if(!value)return
+async function readImport(file){
+ if(/\.zip$/i.test(file.name))throw Error('This ZIP is for the CLI. Choose Save project file in the editor, then select the .itsademo.json file here.')
+ if(!file.size||file.size>11000000)throw Error('Choose a non-empty scenario under 11 MB including artwork.')
  let input
- try{input=JSON.parse(await value.file.text())}catch{throw Error('Choose a valid scenario JSON file.')}
+ try{input=JSON.parse(await file.text())}catch{throw Error('Choose a valid scenario JSON file.')}
  const branded=input?.format==='itsademo.project.v2'
  if(branded&&!input.brand)throw Error('This file is missing its brand kit.')
  const draft=readEditable(branded?input.project:input)
  const url=URL.parse(draft.url)
  if(url?.username||url?.password)throw Error('Remove credentials from the starting URL before importing.')
- const {project}=await api('projects/create',{draft,...(branded?{kit:input.brand}:{})})
+ return {draft,...(branded?{kit:input.brand}:{})}
+}
+async function importScenario(){
+ let projectData,error
+ const value=await ask('Import scenario',`<label>Scenario file<input type="file" name="file" accept=".json" required></label>
+  <small>Choose a .itsademo.json file with test data. Remove passwords, private links and tokens first.</small>
+  <div class="importPreview" role="status"></div>
+  <p>Save a new scenario in <strong>${esc(ws.active.name)}</strong>. Videos and timeline edits stay on the original device. No steps will run.</p>`,'Import and open',()=>{
+   if(!projectData)throw Error(error||'Wait for the file check to finish.')
+  },form=>{
+   const preview=form.querySelector('.importPreview'),save=form.querySelector('.primary')
+   const input=form.elements.file
+   if(ws.active.role==='owner')demoBrand(form,preview,api,{importing:true})
+   input.onchange=async()=>{
+    projectData=error=null
+    const file=input.files[0]
+    save.disabled=!!file
+    preview.textContent=file?'Checking file…':''
+    if(!file)return
+    try{
+     const result=await readImport(file)
+     if(input.files[0]!==file)return
+     const {draft}=result,steps=flatten(draft),count=draft.scenes.length
+     const actions=[...new Set(steps.map(({item})=>verbs[item.action]))]
+     // Do not echo arbitrary file content, typed values or private URL paths.
+     preview.textContent=[host(draft.url),count+' scene'+(count===1?'':'s')+' · '+steps.length+' step'+(steps.length===1?'':'s'),actions.join(', ')].join('\n')
+     projectData=result
+    }catch(e){
+     if(input.files[0]!==file)return
+     preview.textContent=''
+     error=e.message
+     form.querySelector('.error').textContent=error
+    }finally{
+     if(input.files[0]===file)save.disabled=false
+    }
+   }
+  })
+ if(!value)return
+ const {project}=await createDemo(projectData,value.brandId)
  await sync()
  await go('Editor',project)
 }
 async function screenRecording(item,newDemo=false,recorded){
  const {uploadScreen}=await import('./desk-screen.mjs')
- const createProject=newDemo?name=>api('projects/create',{draft:{...blank(),name}}):null
- const job=await uploadScreen({space,items,item,createProject,recorded})
+ const createProject=newDemo?(name,brandId)=>createDemo({draft:{...blank(),name}},brandId):null
+ const job=await uploadScreen({space,items,item,createProject,recorded,api})
  if(job){
   await sync()
   track(job.project,job.id,'file')
@@ -571,21 +737,27 @@ async function execute(ids){
   if(target==='options')return setup.recording(item.id)
   return setup.recording(item.id,target==='setup'?'cli':'cloud')
  }
- const plans=[]
+ const plans=[],blocked=[]
  for(const id of ids){
   const w=await api('workspace',{},id)
   if(w.selected.version!==find(id).version)throw Error('A scenario changed. Refresh before running.')
-  if(w.requiresTab){
-   const ok=await ask('Sign in privately',`<p>Open ${esc(w.selected.name)} and use the browser extension to run this scenario. No jobs have started.</p>`,'Open scenario')
-   if(ok)await go('Editor',id)
-   return
-  }
-  if(!w.revision||(!preview&&((w.selected.custom&&!w.live&&!w.siteCopy)||!w.runners.some(r=>r.target==='managed'&&r.online)))){
-   const ok=await ask('Recording setup needed',`<p>${esc(w.issue||'Cloud recording is unavailable for this scenario. Choose a paired computer or check the site settings. No runs have started.')}</p>`,'Recording options')
-   if(ok)await setup?.recording(id)
-   return
+  if(w.requiresTab||!w.revision||(!preview&&((w.selected.custom&&!w.live&&!w.siteCopy)||!w.runners.some(r=>r.target==='managed'&&r.online)))){
+   blocked.push({id,w})
+   continue
   }
   plans.push({id,w,body:{request:crypto.randomUUID(),revision:w.revision,target:'managed',visibility:'private',...(w.live?{live:w.live.id}:w.siteCopy?{snapshot:w.siteCopy.sha256}:{})}})
+ }
+ if(blocked.length){
+  const onlyPrivate=blocked.every(({w})=>w.requiresTab)
+  const pick=await ask(onlyPrivate?'Sign in privately':'Recording setup needed',`
+   <p class="runSummary"><strong>No jobs have started.</strong> ${blocked.length} of ${ids.length} ${onlyPrivate?'require private sign-in.':'need attention.'}</p>
+   ${onlyPrivate?'<p>Open one scenario at a time and choose <strong>Record video → This browser</strong>. The extension pauses for sign-in. Resume only after private details are hidden.</p>':''}
+   ${onlyPrivate?'':`<ul class="setupIssues">${blocked.map(({w})=>`<li><strong>${esc(w.selected.name)}</strong> · ${esc(w.requiresTab?'Use the browser extension for private sign-in.':w.issue||'Cloud recording unavailable. Choose another device.')}</li>`).join('')}</ul>`}
+   <label>Review scenario<select name="scenario">${options(blocked.map(({id,w})=>[id,w.selected.name]))}</select></label>`,onlyPrivate?'Open scenario':'Review setup')
+  if(!pick)return
+  const {id,w}=blocked.find(b=>b.id===pick.scenario)
+  if(w.requiresTab||!w.revision)return go('Editor',id)
+  return setup.recording(id)
  }
  const risk=plans.some(({w})=>w.selected.custom&&!w.siteCopy)
  const ok=await ask(preview?'Run rehearsal?':ids.length===1?'Record video?':'Record '+ids.length+' videos?',`<p>${preview?'Offline rehearsal only. No websites will be contacted.':'Record privately in the cloud, signed out. Each run uses one cloud start. For sign-in or device recording, use Recording options in the scenario editor.'}</p>
@@ -764,6 +936,7 @@ async function act(action){
    render();return
   }
   case 'new':return !preview&&page!=='Scenarios'&&ws.active.role==='owner'?go('Home',null,null,{start:true,back:page}):create()
+  case 'seeExample':$('#sample-title').focus();$('#sample-title').scrollIntoView({block:'start'});return
   case 'skip':
    if(!filter.start){
     skipped=true
@@ -788,11 +961,17 @@ async function act(action){
   case 'appVideos':return go('Recordings',null,null,{app:activeApp})
   case 'videos':return go('Editor',id,null,{mode:'Videos'})
   case 'create':return create(app)
-  case 'app':activeApp=apps[id].name;detail='Overview';results();return
-  case 'select':activeId=id;detail='Overview';results();return
-  case 'tab':detail=id;return inspect()
+  case 'app':activeApp=apps[id].name;detail='Overview';results();return focusDetails()
+  case 'select':activeId=id;detail='Overview';results();return focusDetails()
+  case 'backToResults':{
+   const row=selectedResult()||$('#query')
+   row.focus({preventScroll:true})
+   row.scrollIntoView({block:'center'})
+   return
+  }
+  case 'tab':detail=id;inspect();$('#detail .tabs .on')?.focus({preventScroll:true});return
   case 'edit':return go('Editor',id)
-  case 'runs':await go('Scenarios',id);detail='Runs';return inspect()
+  case 'runs':await go('Scenarios',id);detail='Runs';inspect();return focusDetails()
   case 'restore':return go('Editor',activeId,(await api('catalog/version',{version:Number(id)},activeId)).draft)
   case 'run':return execute([id])
   case 'batch':return execute([...batch])
@@ -826,12 +1005,28 @@ async function act(action){
   case 'pair':return setup.pair()
   case 'revoke':return setup.revoke(id)
   case 'brands':return brands()
+  case 'computers':{
+   const section=$('#computers')
+   section.focus({preventScroll:true})
+   section.scrollIntoView({block:'start'})
+   return
+  }
   case 'storage':return setup.storage()
   case 'assemble':{
    const videos=recent()
    if(!videos.length)return notify('Record a scenario to start assembling a video.')
-   const v=await ask('Combine videos',`<p>Choose one scenario to combine its recordings. For videos from different scenarios, download the MP4s and use the ItsaDemo CLI’s join command.</p>
-    <label>Scenario<select name="id">${options(items.filter(x=>videos.some(j=>j.project===x.id)).map(x=>[x.id,x.name]),videos[0].project)}</select></label>`,'Open video editor')
+   const v=await ask('Combine videos',`<p>Choose one scenario to combine its recordings.</p><details><summary>Combining different scenarios?</summary><p>Download the MP4s from Recordings. In the folder with those files, use the CLI and list the videos in playback order.</p><code>itsademo join first.mp4 second.mp4 -o combined.mp4</code><p>Replace the example filenames with yours.</p></details>
+    <label>Scenario<select name="id">${options(items.filter(x=>videos.some(j=>j.project===x.id)).map(x=>{
+     const count=videos.filter(j=>j.project===x.id).length
+     return [x.id,x.name+' · '+count+(count===1?' recording':' recordings')]
+    }),videos[0].project)}</select></label><small role="status" id="combine-hint"></small>`,'Open video editor',undefined,form=>{
+     const select=form.querySelector('select')
+     select.onchange=()=>{
+      const matches=videos.filter(j=>j.project===select.value)
+      form.querySelector('#combine-hint').textContent=matches.length+' available · '+duration(matches.reduce((t,j)=>t+j.seconds,0))+' total before trimming'
+     }
+     select.onchange()
+    })
    if(v)return editVideo({project:v.id})
    return
   }
@@ -850,7 +1045,7 @@ document.addEventListener('input',e=>{
 })
 document.addEventListener('change',async e=>{
  const t=e.target
- if(t.id==='space'){
+ if(t.id==='space'||t.id==='quick-space'){
   const target=t.value
   t.value=space
   if(working||editor?.dirty()&&!confirm('Discard changes and switch workspaces?'))return
@@ -861,6 +1056,8 @@ document.addEventListener('change',async e=>{
  if(t.dataset.pick||t.id==='all'){
   for(const id of t.dataset.pick?[t.dataset.pick]:items.filter(matches).filter(recordable).map(x=>x.id))t.checked?batch.add(id):batch.delete(id)
   results()
+  const replacement=t.id==='all'?$('#all'):[...document.querySelectorAll('#results [data-pick]')].find(c=>c.dataset.pick===t.dataset.pick)
+  replacement?.focus({preventScroll:true})
  }
 })
 async function boot(){

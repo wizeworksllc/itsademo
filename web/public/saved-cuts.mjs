@@ -206,6 +206,7 @@ export function setupSavedCuts({snapshot,stored,commit,restore,unmasked,verify,s
     controls.className='saved-actions'
     const chapter=action('Use chapter',()=>use(0))
     chapter.hidden=!cut.clips.length
+    buttons.append(chapter)
     const rename=action('Rename',()=>{
       const form=element('form'),field=element('input'),save=element('button','Save name')
       field.value=cut.name
@@ -230,12 +231,12 @@ export function setupSavedCuts({snapshot,stored,commit,restore,unmasked,verify,s
       cancel.focus()
     })
     function reset() {
-      controls.replaceChildren(chapter,rename,remove)
+      controls.replaceChildren(rename,remove)
       status()
       head.focus()
     }
-    details.ontoggle=()=>{if (!details.open) controls.replaceChildren(chapter,rename,remove)}
-    controls.append(chapter,rename,remove)
+    details.ontoggle=()=>{if (!details.open) controls.replaceChildren(rename,remove)}
+    controls.append(rename,remove)
     details.append(head,meta,compare)
     if (diff.includes('Captions')) details.append(compareTracks('Caption changes',captionChanges,current,cut))
     if (diff.includes('Audio')) details.append(compareTracks('Audio changes',audioChanges,current,cut))

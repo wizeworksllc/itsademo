@@ -61,15 +61,18 @@ export function setupRecorder({draft,snapshot,entries,save,review,download,onFin
     try { return toScenario(version.draft) }
     catch { return {scenes:[]} }
   }
-  async function importMovie(file,signal) {
+  async function importMovie(file,signal,progress=()=>{}) {
     if (take) throw Error('Wait for the current recording or render to finish.')
     if (!file.size || file.size>256*1024*1024 || !/\.mp4$/i.test(file.name))
       throw Error('Choose a nonempty MP4 up to 256 MiB.')
     if (!save()) throw Error('Reload Workspace before importing. The project could not be saved.')
     const original=draft(),id=key()
+    progress(1,'Preparing a 30 fps editing copy. Keep this window open.')
     const report=checkReport(await request(id,'import',file,false,signal))
+    progress(2,'Checking the original file against the imported source.')
     if (report.kind!=='imported' || await checkMovie({output:report.source},file)!=='Hash matches')
       throw Error('The selected file differs from the imported source.')
+    progress(3,'Loading and verifying the editing copy.')
     const movie=await request(id,'movie',null,false,signal)
     if (await checkMovie(report,movie)!=='Hash matches') throw Error('The editing copy could not be verified.')
     signal.throwIfAborted()
@@ -151,6 +154,16 @@ export function setupRecorder({draft,snapshot,entries,save,review,download,onFin
     $('capture-options').hidden = !ready
     $('capture-url').hidden = editing
     $('capture-scenes').hidden = manual || editing
+    const expand=$('expand-scenes'),scenes=$('capture-scenes')
+    expand.hidden=scenes.hidden
+    const updateLabel=()=>{expand.textContent=scenes.querySelector('details:not([open])')?'Expand all scenes':'Collapse all scenes'}
+    expand.onclick=()=>{
+      const open=!!scenes.querySelector('details:not([open])')
+      for(const detail of scenes.children)detail.open=open
+      updateLabel()
+    }
+    for(const detail of scenes.children)detail.ontoggle=updateLabel
+    updateLabel()
     $('manual-guide').hidden = !manual || terminal(phase)
     const count = draft.scenes.length
     const current = phase === 'recording' && Number.isInteger(scene)

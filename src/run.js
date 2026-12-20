@@ -240,11 +240,14 @@ export async function waitForTarget(page, target, step, fallback) {
   if (!step.reload) return target.waitFor({ ...wanted, timeout: limit });
   const end = Date.now() + limit;
   for (let tries = 1; ; tries++) {
+    const remaining = end - Date.now();
     try {
-      return await target.waitFor({ ...wanted, timeout: Math.max(1, Math.min(step.reload, end - Date.now())) });
+      return await target.waitFor({ ...wanted, timeout: Math.max(1, Math.min(step.reload, remaining)) });
     } catch (err) {
       if (err.name !== 'TimeoutError') throw err;
-      if (Date.now() >= end) {
+      // Browser timers can expire just before the wall-clock deadline. A
+      // timeout covering the entire remaining budget is already the last try.
+      if (remaining <= step.reload || Date.now() >= end) {
         throw new Error('Not ' + wanted.state + ' after ' + tries + (tries === 1 ? ' try' : ' tries') + ' in ' + limit + 'ms');
       }
       const response = await page.reload({ waitUntil: 'load' });

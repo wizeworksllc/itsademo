@@ -179,6 +179,8 @@ for (const mode of ['redirect', 'popup', 'cancel', 'navigation', 'close-before-s
       assert.equal(page.url(), 'about:blank');
       return;
     }
+    assert.equal(await controls.isChecked('#follow'), false);
+    if (mode === 'redirect') await controls.check('#follow');
     await controls.locator('#start').click();
     assert.equal(await preparing,controls);
     await page.goto('https://workspace.test/');
@@ -269,6 +271,11 @@ for (const mode of ['redirect', 'popup', 'cancel', 'navigation', 'close-before-s
     await provider.setContent('<body style="background:blue"><h1>Review permissions</h1><button>Allow</button>');
     await sleep(200);
     assert.equal(video.time(),frozen, 'a marker alone cannot resume capture');
+    if (mode === 'redirect') {
+      await controls.locator('#return-tip:has-text("Check the provider tab")').waitFor();
+      await controls.waitForFunction(() => document.visibilityState === 'visible');
+      assert.equal(video.time(), frozen, 'returning to the controls must not start capture');
+    }
     await resume.click();
     await resultIfClosed(controls);
     if (mode.startsWith('still')) {

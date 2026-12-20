@@ -4,6 +4,38 @@ const video = $('video')
 const player = $('#player')
 const seek = $('#seek')
 const menu = $('.menu')
+if(location.origin==='http://127.0.0.1:4174'){
+  const bridge=$('#dev-workspace')
+  bridge.href='http://127.0.0.1:4175/workspace'
+  bridge.hidden=false
+}
+$('#guide-skip').onclick=e=>{
+  e.preventDefault()
+  $('#verify-script').focus({preventScroll:true})
+  $('#verify-script').scrollIntoView({block:'center'})
+}
+for(const command of document.querySelectorAll('#guide pre')){
+  const copy=document.createElement('button')
+  copy.textContent='Copy'
+  copy.setAttribute('aria-label','Copy '+command.textContent)
+  const row=document.createElement('div')
+  row.className='cli-command'
+  command.before(row)
+  row.append(command,copy)
+  copy.onclick=async()=>{
+    try{
+      await navigator.clipboard.writeText(command.textContent)
+      copy.textContent='Copied'
+    }catch{
+      const range=document.createRange()
+      range.selectNodeContents(command)
+      getSelection().removeAllRanges()
+      getSelection().addRange(range)
+      copy.textContent='Copy manually'
+    }
+    setTimeout(()=>copy.textContent='Copy',2500)
+  }
+}
 function closeMenu() {
   menu.setAttribute('aria-expanded', 'false')
   $('#nav').classList.remove('open')

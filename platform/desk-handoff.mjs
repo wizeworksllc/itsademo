@@ -16,8 +16,8 @@ export async function reviewProposal(payload,ws){
  const owners=ws.spaces.filter(s=>s.role==='owner')
  const steps=flatten(draft)
  const answer=await ask('Review proposed scenario',`<p><strong>${esc(draft.name)}</strong><br>${esc(new URL(draft.url).href)}</p>
- <details open><summary>${steps.length} steps</summary>
- <ol class="reviewSteps">${steps.map(({item})=>'<li>'+esc(nameOf(item))+(item.input?' · '+esc(item.input):'')+'</li>').join('')}</ol></details>
+ <details open><summary>${steps.length} ${steps.length===1?'step':'steps'}${steps.some(({item})=>item.action==='signIn')?' · Private sign-in required':''}</summary>
+ <ol class="reviewSteps proposalSteps" tabindex="0" aria-label="Steps to review">${steps.map(({item})=>'<li>'+esc(nameOf(item))+(item.input?' · '+esc(item.input):'')+'</li>').join('')}</ol></details>
  <details><summary>Full scenario and narration</summary><code>${esc(JSON.stringify(draft,null,2))}</code></details>
  <label>Save a new scenario in<select name="space">${options(owners.map(s=>[s.id,s.name]),ws.active.id)}</select></label>
  <label class="check"><input type="checkbox" name="choose" checked>Choose a recording device after saving</label>

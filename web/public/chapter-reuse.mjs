@@ -156,6 +156,10 @@ export function setupChapterReuse({playback,unmasked,settings,verify,apply,compa
     const from=selected()
     const index=$('target').selectedIndex,mode=$('mode').value
     const through=mode==='replace'?index+$('through').selectedIndex:index
+    const origin=from.length===1?'Saved chapter '+(from[0]+1):from.length+' saved chapters'
+    const destination=mode==='insert'?(index===0?'at the beginning':'after chapter '+index):
+      'replacing chapter '+(index+1)+(through>index?' through '+(through+1):'')
+    $('route').textContent=from.length?origin+' → Current edit, '+destination+'.':'Choose at least one saved chapter.'
     $('count').textContent=from.length+' selected · '+clock(totalFrames(from.map(i=>saved.clips[i])))
     const lines=linesIn(saved,from)
     const captions=$('captions'),copy=captions.querySelector('[value=copy]')

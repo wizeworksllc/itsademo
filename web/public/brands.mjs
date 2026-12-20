@@ -1,6 +1,13 @@
 import { starter, builtin, colors, defaults, loadKit, storeKit, validate, png, profile } from './brand-kit.mjs'
 
 const $ = id => document.getElementById(id)
+function jumpToBrandSection(selector){
+  const section=document.querySelector('#brands '+selector)
+  section.querySelector('button').focus({preventScroll:true})
+  section.scrollIntoView({block:'start'})
+}
+$('brand-to-identity').onclick=()=>jumpToBrandSection('.brand-inspector')
+$('brand-to-preview').onclick=()=>jumpToBrandSection('.brand-workspace')
 const inputs = ['name','font','intro','title','subtitle','ending','outro','transition',...defaults]
 const status = message => { $('brand-status').textContent = message }
 const labels = {accent:'Accent',ink:'Text',background:'Frame',highlight:'Highlight',
@@ -31,6 +38,18 @@ export function setupBrands({library,active,apply,save,download,publish,present=
   const source = () => active().brand
   const discard = () => !busy && (!dirty || confirm('Discard your unsaved brand changes?'))
 
+  const proofBox=$('proof').parentElement
+  function zoomProof(on){
+    proofBox.classList.toggle('inspect-card',on)
+    $('proof-zoom').setAttribute('aria-pressed',String(on))
+    $('proof-zoom').textContent=on?'Fit card':'Enlarge card'
+    proofBox.scrollLeft=(proofBox.scrollWidth-proofBox.clientWidth)/2
+    proofBox.scrollTop=0
+  }
+  $('proof-zoom').onclick=()=>{
+    zoomProof(!proofBox.classList.contains('inspect-card'))
+    proofBox.focus({preventScroll:true})
+  }
   function preview(mode = view) {
     if (!kit || !modal.open) return
     view = mode
@@ -186,6 +205,24 @@ export function setupBrands({library,active,apply,save,download,publish,present=
   }
   $('clear-mark').onclick = () => { kit.mark = ''; artwork(); change('intro') }
 
+  const filter=$('kit-filter')
+  function filterBrands(){
+    const search=filter.value.trim().toLocaleLowerCase()
+    let count=0
+    for(const item of $('kits').children){
+      item.hidden=!item.querySelector('span:nth-child(2)').textContent.toLocaleLowerCase().includes(search)
+      if(!item.hidden)count++
+    }
+    $('kit-count').textContent=count?'Showing '+count+' of '+$('kits').childElementCount:'No matches. Clear the search to see all brands.'
+  }
+  filter.oninput=filterBrands
+  filter.onkeydown=event=>{
+    if(event.key!=='Escape'||!filter.value)return
+    event.preventDefault()
+    event.stopPropagation()
+    filter.value=''
+    filterBrands()
+  }
   function shelf() {
     const values = [{name:'ItsaDemo!',id:'builtin'}, ...library.brands]
     if (source() && !values.some(v => v.id === source().id)) values.push({...source(),pinned:true})
@@ -203,6 +240,8 @@ export function setupBrands({library,active,apply,save,download,publish,present=
       item.onclick = () => { if (discard()) load(ref) }
       return item
     }))
+    filter.value=''
+    filterBrands()
     $('delete-brand').hidden = !library.brands.some(ref => ref.id === selected)
   }
   function displayKit(data,id) {
@@ -234,12 +273,12 @@ export function setupBrands({library,active,apply,save,download,publish,present=
       displayKit(data,ref?.id || 'builtin')
     })
   }
-  $('new-brand').onclick = () => {
-    if (!discard()) return
+  function startBrand() {
     displayKit({...starter,name:'',subtitle:'',outro:'',ending:false},null)
     change('intro')
     $('kit-name').focus()
   }
+  $('new-brand').onclick = () => { if (discard()) startBrand() }
 
   function replaceList(next) {
     const old = library.brands
@@ -310,12 +349,14 @@ export function setupBrands({library,active,apply,save,download,publish,present=
   modal.querySelector('.close').onclick = () => { if (discard()) modal.close() }
   modal.oncancel = e => { if (!discard()) e.preventDefault() }
   modal.onclose = () => {
+    zoomProof(false)
     if (location.hash === '#brands') history.replaceState(null,'',location.pathname)
   }
-  return () => {
+  return ({create=false}={}) => {
     if (modal.open) return
     document.querySelector('#screen video')?.pause()
     present(modal)
-    load(source() || library.brands[0])
+    if (create) startBrand()
+    else load(source() || library.brands[0])
   }
 }

@@ -266,7 +266,7 @@ async function route(m,s,l){
   if(fromPopup&&m.op==='view'){
     if(!l)return {}
     const tab=await active()
-    return {link:{id:l.id,name:l.name,origin:l.origin,state:l.state,count:l.count,outcome:l.outcome,index:playing?.index,
+    return {link:{id:l.id,name:l.name,origin:l.origin,state:l.state,count:l.count,outcome:l.outcome,index:playing?.index,total:playing?.total,
       private:!!playing?.private,video:!!playing?.movie,
       here:tab?.id===l.tab,match:target(tab?.url)===l.origin,studio:tab?.id===l.studio}}
   }
@@ -301,6 +301,9 @@ async function route(m,s,l){
   }else if(m.op==='stop'){
     await end(l,'Capture stopped.')
     if(fromPopup)await chrome.tabs.update(l.studio,{active:true})
+  }else if(m.op==='focus'&&l.tab){
+    await chrome.tabs.update(l.tab,{active:true})
+    return {}
   }else if(l.state==='running')return error('Stop playback first.')
   else if(m.op==='play'&&fromStudio){
     if(!l.tab||l.state!=='ready'||playing||!validPlan(m.plan,l.origin))
@@ -308,7 +311,7 @@ async function route(m,s,l){
     await detach(l)
     l.state='running'
     await status(l)
-    playing={id:l.id,cancelled:false,movie:m.plan.video?createMovie(l.tab,!!m.plan.cloud):null}
+    playing={id:l.id,total:m.plan.steps.length,cancelled:false,movie:m.plan.video?createMovie(l.tab,!!m.plan.cloud):null}
     void replay(l,m.plan,playing)
   }else if(m.op==='link'&&fromPopup&&l.state==='waiting'){
     const tab=await active()
@@ -332,8 +335,6 @@ async function route(m,s,l){
     l.state='paused'
     await detach(l)
     await status(l)
-  }else if(m.op==='focus'&&l.tab){
-    await chrome.tabs.update(l.tab,{active:true})
   }else if((fromPopup&&['start','pick'].includes(m.op)&&l.state!=='review')||(m.op==='resume'&&l.tab&&l.state==='paused')){
     if(fromPopup){
       const tab=await active()

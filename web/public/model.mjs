@@ -74,9 +74,18 @@ export function readEditable(input) {
     if (typeof input[key] !== 'boolean') throw Error('Expected a presentation switch.')
     draft[key] = input[key]
   }
-  draft.scenes = array(input.scenes, 60).map(scene => {
+  let position=0
+  draft.scenes = array(input.scenes, 60).map((scene,sceneIndex) => {
     shape(scene, ['name','line','steps'])
-    const steps = array(scene.steps, 100).map(item => {
+    const steps = array(scene.steps, 100).map((item,stepIndex) => {
+      position++
+      try{return readStep(item)}catch(error){
+        error.message='Scene '+(sceneIndex+1)+' · Step '+(stepIndex+1)+' · '+error.message
+        error.stepNumber=position
+        throw error
+      }
+    })
+    function readStep(item){
       shape(item, ['action','value','by','input','duration'])
       const result = step(item.action, string(item.value ?? '',512),
         item.by ?? 'button', string(item.input ?? '',2048))
@@ -89,7 +98,7 @@ export function readEditable(input) {
         result.duration = item.duration
       }
       return result
-    })
+    }
     return { name:string(scene.name,90), line:string(scene.line ?? '',180), steps }
   })
   return draft

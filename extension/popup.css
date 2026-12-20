@@ -15,3 +15,6 @@ button:hover{filter:brightness(.94)}
 button:disabled{opacity:.6}
 footer{display:flex;justify-content:space-between;border-top:1px solid #e0e2e6;padding:12px 18px;font-size:12px}
 footer a{color:#535762;text-underline-offset:3px}
+#site,h1{overflow-wrap:anywhere}
+button{min-height:42px}
+button:focus-visible,a:focus-visible{outline:3px solid #2162bc;outline-offset:1px}

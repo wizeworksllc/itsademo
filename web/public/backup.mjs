@@ -47,7 +47,7 @@ export function setupBackup({download,insert,open}) {
       file && (file.size/1048576).toFixed(1)+' MiB'].filter(Boolean).join(' · ')
     $('help').textContent=file?
       'Restore as a separate project with its own media. Existing projects stay unchanged. Only restore backups you trust.':
-      'This file includes the draft, editing history, brand artwork and local media, including any unmasked originals. It is unencrypted. Store it privately.'
+      'This unencrypted .itsademo file includes the draft, history, brand artwork and local media, including any unmasked originals. Store it privately. To open it later, choose Projects → Restore backup.'
   }
   async function restore(file,{plan,data,digest},signal) {
     status('Checking and copying media on this computer…')

@@ -76,3 +76,9 @@ body.embed #notice{height:100%;display:grid;place-items:center;padding:10px;colo
   #send-notes{margin-left:0}
   video{border-radius:9px}
 }
+body.embed .movie-window{overflow:auto;height:100dvh;overscroll-behavior:contain}
+body.embed .movie-window.zoomed video{width:200%;height:200%;max-width:none;max-height:none}
+body.embed #magnify{position:fixed;right:8px;top:8px;z-index:3;background:#16171be6;color:white;border:1px solid #fff8;border-radius:7px;padding:9px 12px;font-size:14px}
+body.embed #magnify:focus-visible{outline:3px solid white;outline-offset:2px}
+#write-note{margin-top:10px}
+#feedback .heading{flex-wrap:wrap;gap:8px}

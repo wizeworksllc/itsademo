@@ -36,7 +36,11 @@ try {
   const marks=pixels.length/(160*90)
   assert.equal(marks,100)
   for (let i=0;i<marks;i++) {
-    const visible=pixels.subarray(i*14400,(i+1)*14400).some(v=>v>48)
+    // Check the fixed corner badge separately from the timed marks.
+    const frame=pixels.subarray(i*14400,(i+1)*14400)
+    const badge=p=>p%160>=139 && Math.floor(p/160)>=81
+    assert.ok(frame.some((v,p)=>v>128 && badge(p)),'Missing watermark on frame '+i)
+    const visible=frame.some((v,p)=>v>48 && !badge(p))
     assert.equal(visible,annotations.some(m=>i+15>=m.first && i+15<=m.last),'frame '+i)
   }
   console.log('Validated malformed plans, overlapping artwork, single-frame callout, trimmed boundaries, audio and chapter offsets')
@@ -71,6 +75,11 @@ try {
   await ready()
   await click('#ann-tab')
   await click('[data-mark=highlight]')
+  const startX=(await marked())[0].x
+  await click('#ann-adjust [data-offset="1,0"]')
+  assert.ok((await marked())[0].x>startX)
+  await click('#cut-undo')
+  await ready()
   await drag('#ann-stage',.69,.62,.51,.49)
   assert.ok(Math.abs((await marked())[0].u-.51)<.005)
   await drag('#ann-stage',.41,.43,.867,.248)

@@ -48,7 +48,13 @@ try {
     return viewer
   }
   const create = async title=>{
+    const single=await page.locator('#share-source option').count()===1
+    assert.equal(await page.isVisible('#share-only'),single)
+    assert.equal(await page.isVisible('#share-source'),!single)
+    if(single)assert.equal(await page.textContent('#share-only'),await page.textContent('#share-source option:checked'))
+    await page.locator('#title-setting:not([open]) summary').click()
     await page.fill('#share-title',title)
+    assert.equal(await page.innerText('#viewer-name'),title.trim())
     await click('#share-create')
     await page.waitForSelector('#share-url:visible')
     return page.inputValue('#share-url')
@@ -168,6 +174,12 @@ try {
   await frame.locator('video').waitFor({state:'visible'})
   await frame.locator('video').evaluate(async v=>{await v.play();v.pause()})
   assert.ok(await frame.locator('header').isHidden())
+  const zoom = frame.locator('#magnify')
+  const overflow = () => frame.locator('.movie-window').evaluate(el=>el.scrollWidth>el.clientWidth)
+  await zoom.press('Enter')
+  assert.ok(await overflow())
+  await zoom.press('Enter')
+  assert.equal(await overflow(),false)
   await click('#review .close')
   await page.reload()
   await click('#versions')

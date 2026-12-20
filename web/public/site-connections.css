@@ -53,3 +53,7 @@ details:last-child{border:0;padding-bottom:0}
   .guide h2{max-width:17ch}
   ol{padding-left:26px}
 }
+.guide-links{display:flex;column-gap:18px;flex-wrap:wrap;margin:4px 0 16px}
+.guide-links a{display:inline-flex;min-height:44px;align-items:center;text-decoration:underline;text-underline-offset:4px;color:var(--pressed);font-weight:600}
+h2[id]{scroll-margin-top:20px}
+h2:target{color:var(--pressed)}

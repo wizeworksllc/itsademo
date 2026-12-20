@@ -5,7 +5,9 @@ async function show(){
   if(!updating)$('actions').replaceChildren()
   if(!link){
     $('status').textContent='Idle'
-    $('hint').textContent=error||'Open a scenario in Workspace and choose Use browser extension. Then come back here on your application tab.'
+    $('title').textContent='Start in Workspace'
+    $('site').textContent=''
+    $('hint').textContent=error||'Open a scenario in Workspace and choose Use browser extension. Then open ItsaDemo! on the website tab. You can pin it from the Extensions menu.'
     const paired=await chrome.runtime.sendMessage({channel:'browser-device',op:'inbox'})
     const workspace=document.createElement('button')
     workspace.textContent='Open Workspace'
@@ -49,36 +51,38 @@ async function show(){
       if(!updating&&here&&match)button('continue','Continue after sign-in')
     }else{
       if(link.video)$('status').textContent='Video'
-      $('hint').textContent=(link.index?'Playing step '+link.index+'. ':'Starting playback. ')+'Stopping skips remaining steps. Completed actions stay in effect.'
+      $('hint').textContent=(link.index?'Playing step '+link.index+(link.total?' of '+link.total:'')+'. ':'Starting playback. ')+'Stopping skips remaining steps. Completed actions stay in effect.'
     }
     if(!updating)button('cancel',link.video?'Stop and discard video':'Stop playback')
     setTimeout(()=>show().catch(()=>{}),750)
     return
   }else if(state==='review'){
-    $('hint').textContent='Review your captured steps in Workspace before playing them.'
+    $('hint').textContent=count?'Review your steps in Workspace, then add them after the selected step. Nothing has been added yet.':'Return to Workspace. No steps were captured.'
     button('studio','Return to Workspace')
     return
   }else if(state==='waiting'&&match){
-    $('hint').textContent='Link this tab for playback or video. Capture actions sends clicks, field identifiers and selected option labels to Workspace for review. Enter test text there. Pause before sign-in.'
+    $('hint').textContent='This tab matches. Link to run saved steps, or capture actions to build new ones. Clicks, field identifiers and option labels go to Workspace for review. Pause before sign-in.'
     button('link','Link for playback or video')
     button('start','Capture actions')
     button('pick','Pick an element to verify')
   }else if(state==='ready'){
     $('hint').textContent=link.outcome?(link.outcome.problem?'Step '+link.outcome.index+' · '+link.outcome.problem:
-      link.outcome.video?'Review and download your local video in the ItsaDemo tab.':'Playback complete through step '+link.outcome.index+'.'):'Choose playback or Record video in Workspace. Each run needs your approval.'
+      link.outcome.video?'Review and download your local video in the ItsaDemo tab.':'Playback complete through step '+link.outcome.index+'.'):'Your tab is linked. Return to Workspace and choose Run scenario or Record video. You approve each run.'
     button('studio','Return to Workspace')
     if(here)button('start','Record more actions')
     button('stop','Disconnect tab')
     return
   }else if(!here){
-    $('hint').textContent=state==='waiting'?'Open the website above and click the extension there.':'Capture is linked to a different tab.'
+    $('hint').textContent=state==='waiting'?'This tab doesn’t match. Switch to the site shown above, then open ItsaDemo! again from Extensions. No capture has started.':'Capture is linked to a different tab.'
     if(state!=='waiting')button('focus','Go to application')
+    else button('studio','Return to Workspace')
   }else if(state==='paused'){
-    $('hint').textContent=info
+    $('hint').textContent='Capture is off. Hide private details before resuming. You can review steps in Workspace while paused.'
     button('resume','Resume recording')
+    button('studio','View steps in Workspace')
     button('pick','Pick an element to verify')
   }else{
-    $('hint').textContent=state==='picking'?'Select the element on the page to add a visibility check. Capture will then pause.':info
+    $('hint').textContent=state==='picking'?'Close this popup and select the element. This checks visibility without activating it. Capture then pauses.':'The REC badge stays on while you use the site. Reopen ItsaDemo! to pause or finish. '+info
     button('pause',state==='picking'?'Cancel picker':'Pause recording')
     if(state!=='picking')button('pick','Pick an element to verify')
   }

@@ -21,7 +21,15 @@ async function resume(){
  else document.getElementById('access').hidden=false
 }
 const accountLink=await access(()=>{changes.postMessage('session');enter()})
-if(accountLink)document.getElementById('access').hidden=false
+if(accountLink){
+ const accessPanel=document.getElementById('access')
+ accessPanel.hidden=false
+ const heading=document.getElementById('access-title')
+ heading.tabIndex=-1
+ const password=document.getElementById('password')
+ if(password.autocomplete==='new-password'&&password.offsetWidth)password.focus()
+ else heading.focus()
+}
 else {
  changes.onmessage=resume
  await resume()

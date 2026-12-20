@@ -126,3 +126,30 @@ Evidence is local in recordings/personas/P08/. Screenshot sets use 1440 × 900 a
 | 04:29:28 | 4 | Removed closing brace. Apply identified line 106 and retained the text. Keyboard correction and Save survived refresh. | local evidence |
 | 04:29:28 | 5 | Unpacked two.zip and long.zip into separate directories. Both validated and recorded the loopback Forma project with the packaged logo. | local evidence |
 | 04:29:28 | 6 | Both local movies played. Independent local library still had 1400 ms. Accented text and two lines of French captions survived. | local evidence |
+
+## December 20 follow-up on the 8/8 screens
+
+The [screen retest](eight-by-eight.md) revisited these tasks in local browser checks. The original journey, elapsed times and delivery evidence above remain unchanged.
+
+- [Sample and script navigation](issues/041-sample-navigation.md)
+- [Version history and comparisons](issues/042-draft-comparison.md)
+- [Sharing and viewer titles](issues/043-share-choices.md)
+- [Recording commands and take navigation](issues/044-local-handoff.md)
+- [Replace, preview and reuse footage](issues/054-cut-navigation.md)
+- [Precise editing and returning to the preview](issues/055-timeline-tools.md)
+
+### December 20, 2026 · [Shared screen retests](remaining-eights.md)
+
+- [Reading an embedded recording](issues/059-embedded-zoom.md)
+- [Finding a local project and moving it safely](issues/060-local-transfer.md)
+- [Reaching approved footage and reviewer notes](issues/061-approved-feedback.md)
+- [Finding instructions at the moment of need](issues/062-guide-navigation.md)
+- [Checking timing and edits before applying them](issues/069-timeline-inspection.md)
+- [Finding the current chapter and inspecting a saved version](issues/071-chapter-return.md)
+
+### December 20, 2026 · [9/9 follow-up](nine-by-nine.md)
+
+- [Reaching review notes and taking a project into Workspace](issues/073-review-transfer.md)
+- [Inspecting takes and recording instructions](issues/074-takes-instructions.md)
+- [Matching missing content to a service](issues/075-sample-services.md)
+- [Checking an import, comparing versions and downloading](issues/086-editing-progress.md)

@@ -35,3 +35,7 @@ aside h2{font-size:23px;margin:34px 0 10px;line-height:1.2}
   aside{display:none}
 }
 @media(max-width:550px){header{height:60px;font-size:12px}header img{width:117px}main{width:calc(100% - 30px)}}
+#login #toggle{display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin-left:6px;border:1px solid var(--line);border-radius:7px;padding:6px 13px}
+#login #forgot{min-height:40px}
+#login #toggle:hover{background:var(--fog)}
+#login #toggle:focus-visible,#login #forgot:focus-visible{outline:2px solid currentColor;outline-offset:2px}
