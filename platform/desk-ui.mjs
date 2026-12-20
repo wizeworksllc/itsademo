@@ -1,5 +1,13 @@
 import {icon} from './ui.mjs'
 export const $=s=>document.querySelector(s)
+export function recorderInstallGuide(){
+ const folder=location.hostname==='studio.itsademo.app'
+  ?'<a href="/recorder.zip" download>Download the extension</a> and extract the ZIP.'
+  :'Use the extension folder in your local checkout.'
+ return `<p>Open the <a href="https://chromewebstore.google.com/search/ItsaDemo" target="_blank" rel="noopener noreferrer">Chrome Web Store</a> and look for <strong>ItsaDemo! Scenario Recorder</strong>. Install it in the same browser profile as Workspace.</p>
+  <p>Already installed? Check that it’s enabled. Save your edits and refresh this tab.</p>
+  <details><summary>Using a downloaded extension?</summary><p>${folder} In Chrome or Edge, open Extensions, enable Developer mode and choose Load unpacked. Select the folder containing manifest.json. To update, replace the files in that folder and choose Reload.</p></details>`
+}
 // Round total runtime like completion emails. Seek points keep their frame offsets.
 export function videoDuration(seconds){
  const total=Math.max(1,Math.round(seconds))

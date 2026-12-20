@@ -1,4 +1,4 @@
-import {esc,ic,verbs,ask,notify} from './desk-ui.mjs'
+import {esc,ic,verbs,ask,notify,recorderInstallGuide} from './desk-ui.mjs'
 import {step} from './model.mjs'
 
 // Captures stay in this editor tab until the author reviews and inserts them.
@@ -128,7 +128,7 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
     if(op==='start'){
       if(!available){
         await ask('Connect the browser extension',
-          '<p>In Chrome or Edge, open Extensions and enable Developer mode. Choose Load unpacked and select the ItsaDemo extension folder.</p><p>Save any edits, then refresh this Workspace tab. You can also open the cloud browser without installing anything.</p>','Got it')
+          recorderInstallGuide()+'<p>To continue without installing, choose the cloud browser when available.</p>','Got it')
         return
       }
       const url=URL.parse(getDraft().url)

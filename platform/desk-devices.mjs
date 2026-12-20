@@ -1,4 +1,4 @@
-import {esc,ic,btn,tag,ask,notify} from './desk-ui.mjs'
+import {esc,ic,btn,tag,ask,notify,recorderInstallGuide} from './desk-ui.mjs'
 import {monitorRecorder,validDeviceName,deviceNameHint} from './recorder-status.mjs'
 
 function recorderMessage({kind,version,release,maintenance}){
@@ -148,7 +148,7 @@ export function recordingDevices({api,space,project,find,canRefresh}){
  }
  function installation(){
   return `<details class="deviceInstall"><summary>Set up Chrome or Edge on a computer</summary>
-   <p>${location.hostname==='studio.itsademo.app'?'<a href="/recorder.zip" download>Download the extension</a> and extract the ZIP.':'Use the extension folder in your local checkout.'} On the Extensions page, enable Developer mode, choose Load unpacked and select the folder with manifest.json. To update, replace the files in the same folder and choose Reload. Refresh Workspace to record in this browser. To receive requests from other devices, choose Devices → Pair this browser.</p></details>`
+   ${recorderInstallGuide()}<p>To receive requests from other devices, choose Devices → Pair this browser.</p></details>`
  }
  function view(){
   return `<section class="panel"><div class="cap"><h3>Paired browsers</h3>${available&&!here()&&state.kind!=='refresh'?btn('device:pair','Pair this browser','plus','primary'):''}</div>

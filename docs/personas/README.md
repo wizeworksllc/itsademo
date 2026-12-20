@@ -2,7 +2,7 @@
 
 Start with [Nia’s first private walkthrough](01-nia-fieldnotes.md). Can a trainer with no extension, no paired computer and five minutes to spare get a useful video without asking for help?
 
-All ten fictional customers completed their local journeys on December 20, 2026. Each has a separate account, a run log and a playable video. We fixed and rechecked 24 issues, including 17 found during P03–P10. The [screen register](rating.md) covers 73 of 132 surfaces.
+All ten fictional customers completed their local journeys on December 20, 2026. Each has a separate account, a run log and a playable video. The first pass uncovered 24 issues. Release testing caught [one more](issues/025-linked-tab.md). The [remaining 59 screens](remaining-screens.md) led to two additional fixes verified locally. The [screen register](rating.md) now covers 132 of 132 surfaces.
 
 ## Run order
 

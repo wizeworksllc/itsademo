@@ -1,0 +1,48 @@
+name: Public connectivity
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/public-check.yml']
+
+permissions: { contents: read }
+
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check public routes and Workspace assets
+        env:
+          COMPARE_RELEASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          set -euo pipefail
+          get() {
+            local status
+            status=$(curl --fail --silent --show-error --retry 2 --retry-all-errors --max-time 12 \
+              --output "$RUNNER_TEMP/body" --write-out '%{response_code}' "$1")
+            echo "$status $1"
+            test "$status" = "${2:-200}"
+          }
+          app=https://studio.itsademo.app
+          get https://itsademo.app/
+          grep -q 'ItsaDemo' "$RUNNER_TEMP/body"
+          get "$app/healthz" 204
+          get https://mcp.itsademo.app/healthz 204
+          target=$(curl -fsS --max-time 12 -o /dev/null -w '%{redirect_url}' https://itsademo.app/workspace)
+          test "$target" = "$app/workspace"
+          login=$(curl -fsS --max-time 12 -o /dev/null -w '%{response_code} %{redirect_url}' "$target")
+          test "$login" = "303 $app/?workspace"
+          get "$app/?workspace"
+          grep -q '<title>Sign in' "$RUNNER_TEMP/body"
+          for file in desk.css desk.mjs desk-ui.mjs desk-devices.mjs tab-authoring.mjs; do
+            get "$app/$file"
+            test -s "$RUNNER_TEMP/body"
+            if [[ "$COMPARE_RELEASE" == true ]]; then
+              diff -q --strip-trailing-cr "platform/$file" "$RUNNER_TEMP/body"
+            fi
+          done
