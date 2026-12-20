@@ -24,18 +24,20 @@ jobs:
     timeout-minutes: 35
     environment: production
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
       - run: npm ci --ignore-scripts --omit=optional --no-audit --no-fund
-      - uses: azure/login@v2
+      - uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Select the production cluster
         run: az aks get-credentials -g rg-sparx-prod-cus -n aks-sparx-prod-cus --overwrite-existing
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         if: inputs.operation != 'stop'
         with:
           registry: ghcr.io
