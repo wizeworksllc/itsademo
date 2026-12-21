@@ -1,8 +1,8 @@
 // This bridge runs only in Workspace. Target websites have no page bridge.
 if (window===top && location.pathname==='/workspace' &&
     ['https://studio.itsademo.app','http://127.0.0.1:4175'].includes(location.origin)) {
-  let current,origin,approval
-  const recorderBuild='0.6.2'
+  let current,origin,approval,repeat,freshLink=false
+  const recorderBuild='0.7.0'
   const device=(op,workspace,data={})=>chrome.runtime.sendMessage({channel:'browser-device',op,workspace,...data})
   const devices=(action,cloud,body)=>workspaceApi('browsers/'+action,cloud,body)
   async function workspaceApi(action,{workspace,project},body={}){
@@ -46,8 +46,20 @@ if (window===top && location.pathname==='/workspace' &&
   chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     if(sender.id!==chrome.runtime.id||message.channel!=='tab-upload'||!current||message.id!==current)return
     const {action,job,data,workspace,project}=message
-    const submitted=id=>deliver({op:'submitted',id:message.id,workspace,project,job:id,focus:action==='return'})
-    const progress=(phase,issue)=>deliver({op:'take',id:message.id,phase,issue})
+    const submitted=id=>{
+      deliver({op:'submitted',id:message.id,workspace,project,job:id,focus:action==='return',ticket:message.ticket})
+      // Only a successful private upload of this exact ticket can re-arm.
+      // Stop on errors, cancellation, link changes or manual playback.
+      if(action!=='return'&&repeat&&repeat.ticket===message.ticket){
+        const next=repeat
+        repeat=null
+        void play(next.plan,message.id,next.trust)
+      }
+    }
+    const progress=(phase,issue)=>{
+      if(['failed','cancelled','local_only'].includes(phase)&&repeat?.ticket===message.ticket)repeat=null
+      deliver({op:'take',id:message.id,phase,issue,ticket:message.ticket})
+    }
     if(action==='progress'){
       progress(data.phase,data.issue)
       respond({ok:true})
@@ -107,9 +119,9 @@ if (window===top && location.pathname==='/workspace' &&
   // application page can post a per-step execution command to the worker.
   // The only copy of the approval nonce lives in this isolated document.
   // MCP sends a ticket, never executable steps or an upload destination.
-  async function waitForRequest(box,plan,paired,connection,id,add){
+  async function waitForRequest(box,plan,paired,connection,id,add,policy){
     const {cloud}=plan
-    const proof={id:paired.id,key:paired.key,connection,version:cloud.version,nonce:crypto.randomUUID()}
+    const proof={id:paired.id,key:paired.key,connection,version:cloud.version,nonce:crypto.randomUUID(),origin,trust:policy.trust,remember:policy.remember}
     const active=()=>box.open&&box.isConnected&&id===current
     const saved=await workspaceApi('projects/open',cloud)
     const steps=saved.draft.scenes.flatMap(scene=>scene.steps)
@@ -128,14 +140,18 @@ if (window===top && location.pathname==='/workspace' &&
     if(!active())return false
     let claimed=false,watching=false
     try{
-      const {expires}=await devices('arm',cloud,proof)
+      const {expires,trust}=await devices('arm',cloud,proof)
+      if((policy.remember||policy.trust)&&!trust)throw Error('Update Workspace before enabling repeat recordings.')
       if(!active())return false
       box.replaceChildren()
       const form=add(box,'form','')
-      add(form,'h2','Waiting for one private take')
-      add(form,'p',cloud.name+' · v'+cloud.version+' on '+paired.name)
-      add(form,'p','Keep Workspace and the linked tab open. Recording will bring the website to the front and upload to '+cloud.workspaceName+'. Approval ends at '+new Date(expires).toLocaleTimeString()+'.')
-      const cancel=add(form,'button','Cancel preapproval')
+      add(form,'h2',trust?'Ready for private MCP recordings':'Waiting for one private take')
+      const broad=policy.remember==='device'||policy.scope==='device'
+      add(form,'p',(broad?'All eligible scenarios on '+origin:cloud.name+' · v'+cloud.version)+' on '+paired.name)
+      add(form,'p','Keep Workspace and the linked tab open. Recording will bring the website to the front and upload privately to '+cloud.workspaceName+'.')
+      add(form,'p',trust?policy.name+' · Trust ends '+new Date(expires).toLocaleString()+'. Pause to use the editor. Remove trust anytime in Recording devices.':'Approval ends at '+new Date(expires).toLocaleTimeString()+'.')
+      const cancel=add(form,'button',trust?'Pause requests':'Cancel preapproval')
+      if(trust)cancel.className='trustButton'
       cancel.type='button'
       cancel.onclick=()=>box.close()
       watching=true
@@ -150,11 +166,25 @@ if (window===top && location.pathname==='/workspace' &&
         if(!active())break
         if(!result.ticket)continue
         claimed=true
+        if(trust){
+          // Never accept executable steps from the requesting MCP client. Use
+          // the version locked by Workspace and recheck the linked origin.
+          const {draft,project,version}=result
+          if(!broad&&(project!==cloud.project||version!==cloud.version))throw Error('The trusted version changed.')
+          const next={...plan,url:draft.url,steps:draft.scenes.flatMap(s=>s.steps)}
+          if(!validPlan(next,origin)||next.steps.some(s=>s.action==='signIn'))throw Error('This scenario needs a supervised take.')
+          repeat={ticket:result.ticket,trust,plan:structuredClone(plan)}
+          plan.url=next.url
+          plan.steps=next.steps
+          Object.assign(cloud,{project,version,name:draft.name,hasLines:draft.scenes.some(s=>s.line?.trim()),
+            embedded:draft.embedded,zoom:draft.zoom,highlights:draft.highlights,captions:draft.captions})
+        }
         plan.unattended=true
         cloud.automatic=true
         cloud.device=paired.id
         cloud.ticket=result.ticket
-        deliver({op:'preapproved',id,ticket:result.ticket,version:cloud.version})
+        deliver({op:'preapproved',id,ticket:result.ticket,version:cloud.version,project:cloud.project,
+          actions:plan.steps.map(s=>s.action)})
         return true
       }
       return false
@@ -162,16 +192,23 @@ if (window===top && location.pathname==='/workspace' &&
       if(!watching)void devices('disarm',cloud,proof).catch(()=>{})
     }
   }
-  async function approve(plan,id){
+  async function approve(plan,id,resume){
     delete plan.unattended
     const cloud=plan.video&&plan.cloud
-    let paired
+    let paired,savedTrust
     if(cloud){
       delete cloud.automatic
       delete cloud.device
       const local=await device('get',cloud.workspace)
-      if(local&&(await devices('list',cloud)).some(d=>d.id===local.id))paired=local
+      const entry=local&&(await devices('list',cloud)).find(d=>d.id===local.id)
+      if(entry){
+        paired=local
+        savedTrust=entry.trust
+      }
     }
+    const linked=freshLink
+    freshLink=false
+    if(resume&&resume!==savedTrust?.id)return {accepted:false,reason:'Recording trust ended.'}
     const box=document.createElement('dialog')
     box.id='playbackApproval'
     approval=box
@@ -210,19 +247,66 @@ if (window===top && location.pathname==='/workspace' &&
       label.append('Automatically upload privately to '+cloud.workspaceName+' after recording')
       add(form,'small','Includes the full tab, even under the watermark. '+(paired?'Remembered on this paired browser. ':'')+'Leave unchecked to review first.')
     }
-    let trust,connections
+    let trust,connections,mode='once',acknowledged=false,autoResume=false
     if(paired&&!cloud.ticket&&plan.reset&&plan.first===1&&!plan.steps.some(s=>s.action==='signIn')){
       const grants=await workspaceApi('mcp/list',cloud).catch(()=>[])
       connections=grants.filter(g=>g.permissions.includes('record'))
       if(connections.length){
         const details=add(form,'details','')
-        add(details,'summary','Preapprove one private MCP recording')
-        add(details,'p','Trust '+paired.name+' for one take of '+cloud.name+' · v'+cloud.version+' within 30 minutes. This will run the steps above without another prompt and upload privately to '+cloud.workspaceName+'. Only approve steps you have checked are safe to run unattended.')
+        details.className='mcpTrust'
+        add(details,'summary','Preapprove private MCP recordings')
+        details.ontoggle=()=>{
+          // Keep immediate recording separate from permission changes.
+          confirm.hidden=details.open
+          for(const node of form.querySelectorAll(':scope > label.check,:scope > small'))node.hidden=details.open
+        }
+        const active=savedTrust&&(savedTrust.scope==='device'||savedTrust.scenarioId===cloud.project&&savedTrust.version===cloud.version)
+        autoResume=!!(active&&(resume||linked)&&connections.some(c=>c.id===savedTrust.connection))
+        if(savedTrust)add(details,'p','Trusted for '+(savedTrust.scope==='device'?'this browser':('one scenario · v'+savedTrust.version))+' with '+savedTrust.name+'. Change access in Recording devices.')
         const label=add(details,'label','MCP connection')
         const choice=add(label,'select','')
         choice.id='takeConnection'
         for(const c of connections)add(choice,'option',c.name+' · '+c.id.slice(0,8)).value=c.id
+        const scope=add(add(details,'label','Allow recordings for'),'select','')
+        scope.id='trustScope'
+        add(scope,'option','One take · 30 minutes').value='once'
+        if(!savedTrust){
+          add(scope,'option','This saved scenario version · repeat').value='scenario'
+          add(scope,'option','This device · all eligible scenarios').value='device'
+        }else if(active)add(scope,'option','Resume saved trust').value='resume'
+        const note=add(details,'p','')
+        const agreement=add(details,'label','')
+        agreement.className='check'
+        const ack=add(agreement,'input','')
+        ack.type='checkbox'
+        ack.id='trustAcknowledgment'
+        agreement.append('Allow repeat actions in my signed-in tab and private uploads without asking me again.')
+        ack.onchange=e=>{if(e.isTrusted)acknowledged=ack.checked}
         trust=add(details,'button','Trust this browser for one take')
+        const describe=()=>{
+          const persistent=['scenario','device'].includes(mode)
+          const c=connections.find(c=>c.id===choice.value)
+          ack.required=persistent
+          agreement.hidden=!persistent
+          agreement.style.display=persistent?'':'none'
+          acknowledged=ack.checked=false
+          const target=mode==='device'?'Any current or future scenario, including edits by your assistant, for the linked site. Actions may change real data. Use a test profile.':
+            mode==='scenario'?cloud.name+' · v'+cloud.version+' only. Saving changes ends this trust.':
+            mode==='resume'?'Use your saved permission.':'One take of this version within 30 minutes.'
+          note.textContent=target+' '+paired.name+' will upload privately to '+cloud.workspaceName+
+            (persistent?' until '+new Date(c.expires).toLocaleDateString():'')+'. Use supervised recording for sign-in or sensitive actions.'
+          trust.textContent=mode==='device'?'Trust this device':mode==='scenario'?'Trust this version':mode==='resume'?'Resume requests':'Trust this browser for one take'
+        }
+        scope.onchange=e=>{
+          if(!e.isTrusted)return
+          mode=scope.value
+          choice.disabled=mode==='resume'
+          if(choice.disabled)choice.value=savedTrust.connection
+          describe()
+        }
+        choice.onchange=describe
+        describe()
+        trust.className='trustButton'
         trust.type='button'
         trust.id='preapproveTake'
       }
@@ -237,19 +321,28 @@ if (window===top && location.pathname==='/workspace' &&
     document.body.append(box)
     return new Promise(resolve=>{
       let accepted=false,arming=false,reason
-      if(trust)trust.onclick=async e=>{
-        if(!e.isTrusted||arming||!box.open||!box.isConnected||document.hidden)return
-        const choice=box.querySelector('#takeConnection').value
+      const arm=async(automaticResume=false)=>{
+        if(arming||!box.open||!box.isConnected)return
+        const reuse=automaticResume||mode==='resume'
+        const choice=reuse?savedTrust.connection:box.querySelector('#takeConnection').value
         if(!connections.some(c=>c.id===choice))return
+        if(!reuse&&mode!=='once'&&!acknowledged){
+          box.querySelector('#trustAcknowledgment').focus()
+          box.querySelector('#trustAcknowledgment').reportValidity()
+          return
+        }
+        const policy=reuse?{trust:savedTrust.id,scope:savedTrust.scope}:mode==='once'?{}:{remember:mode}
+        policy.name=connections.find(c=>c.id===choice).name
         arming=true
         confirm.disabled=trust.disabled=true
-        try{accepted=await waitForRequest(box,plan,paired,choice,id,add)}
+        try{accepted=await waitForRequest(box,plan,paired,choice,id,add,policy)}
         catch(error){reason=error.message}
         box.close()
       }
+      if(trust)trust.onclick=e=>{if(e.isTrusted&&!document.hidden)void arm()}
       cancel.onclick=()=>box.close()
       confirm.onclick=e=>{
-        if(arming||!e.isTrusted||!box.open||!box.isConnected)return
+        if(arming||form.querySelector('.mcpTrust[open]')||!e.isTrusted||!box.open||!box.isConnected)return
         accepted=true
         box.close()
       }
@@ -264,8 +357,21 @@ if (window===top && location.pathname==='/workspace' &&
         approval=null;box.remove();resolve({accepted,reason})
       }
       box.showModal()
-      cancel.focus()
+      if(autoResume)void arm(true)
+      else if(resume){reason='Recording trust ended.';box.close()}
+      else cancel.focus()
     })
+  }
+  async function play(plan,id,resume){
+    if(approval||id!==current)return
+    repeat=null
+    try{
+      if(!validPlan(plan,origin))throw Error('Check your steps and starting address.')
+      const decision=await approve(plan,id,resume)
+      if(!decision.accepted||current!==id)throw Error(decision.reason||'Playback cancelled.')
+      const result=await chrome.runtime.sendMessage({op:'play',id,plan})
+      if(result?.error)throw Error(result.error)
+    }catch(e){repeat=null;deliver({id,op:'declined',reason:e.message||'Reconnect the extension.'})}
   }
   window.addEventListener('message',async event=>{
     const m=event.data
@@ -293,17 +399,12 @@ if (window===top && location.pathname==='/workspace' &&
       catch(e){deliver({op:'browser-reply',ticket:m.ticket,error:e.message})}
       return
     }
-    if(m.op==='pair'){approval?.close();current=m.id;origin=m.origin}
+    if(m.op==='pair'){approval?.close();repeat=null;freshLink=true;current=m.id;origin=m.origin}
     if(current&&m.id===current&&['stop','cancel'].includes(m.op))approval?.close()
     if(!current||m.id!==current||!['pair','stop','pause','resume','focus','review','accept','cancel','play'].includes(m.op))return
     try{
-      if(m.op==='play'){
-        if(approval)return
-        if(!validPlan(m.plan,origin))return deliver({id:current,op:'declined',reason:'Check your steps and starting address.'})
-        const decision=await approve(m.plan,m.id)
-        if(!decision.accepted||current!==m.id)return deliver({id:m.id,op:'declined',reason:decision.reason||'Playback cancelled.'})
-      }
-      const result=await chrome.runtime.sendMessage({op:m.op,id:m.id,origin:m.origin,name:m.name,plan:m.op==='play'?m.plan:undefined})
+      if(m.op==='play')return play(m.plan,m.id)
+      const result=await chrome.runtime.sendMessage({op:m.op,id:m.id,origin:m.origin,name:m.name})
       if(result?.error)deliver({id:m.id,op:'error',error:result.error})
     }catch{deliver({id:m.id,op:'error',error:'Reload Workspace to reconnect the extension.'})}
   })

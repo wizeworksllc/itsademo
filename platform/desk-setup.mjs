@@ -89,7 +89,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
    <label>Key expires in<select name="days"><option value="7">7 days</option><option selected value="30">30 days</option><option value="90">90 days</option></select></label>
    <strong>Additional permissions</strong>
    ${['edit','record','videos'].map(p=>`<label class="row"><input type="checkbox" name="${p}"> ${permissions[p]}</label>`).join('')}
-   <small>Edits save immediately. You approve each recording on the device. Video access includes private recordings.</small>`,'Create key',v=>{
+   <small>Edits save immediately. Recordings need device approval unless you enable repeat access for this connection in Record video. Manage browser trust in Devices. Video access includes private recordings.</small>`,'Create key',v=>{
     if(!v.name.trim())throw Error('Name this connection.')
    })
   if(!form)return

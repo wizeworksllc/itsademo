@@ -20,11 +20,11 @@
       <p class="eyebrow">ItsaDemo! Scenario Recorder</p>
       <h1 id="title">Recorder privacy<span>.</span></h1>
       <nav class="guide-links" aria-label="On this page"><a href="#access">Access</a><a href="#data">Data sharing</a><a href="#device">Local data</a><a href="#remove">Removal and support</a></nav>
-      <p>This policy covers the browser extension and the data it exchanges with ItsaDemo Workspace. You choose the site tab and approve each playback or recording.</p>
+      <p>This policy covers the browser extension and the data it exchanges with ItsaDemo Workspace. You choose the site tab. Recording requires your approval, which can cover one take or repeat private recordings through an assistant connection you trust.</p>
     </div>
     <aside>
       <h2>Steps and videos are different</h2>
-      <p>Captured steps go to the open Workspace tab for review. A silent video stays in your browser unless you approve an upload or leave automatic private upload selected when you confirm recording.</p>
+      <p>Captured steps go to the open Workspace tab for review. A silent video stays in your browser unless you approve an upload, select automatic private upload or preapprove a private recording.</p>
       <h2>Before you record</h2>
       <p>Use test data. Hide names, messages, private links and payment details. Pause before signing in and wait for capture to stop. Sensitive field checks can miss custom controls.</p>
     </aside>
@@ -50,7 +50,9 @@
     <h2 id="device" tabindex="-1">What stays on your device</h2>
     <div>
       <p>Temporary tab links and playback status are kept in the browser session. The review tab holds the local recording until you close or discard it. Files you download remain on your device until you delete them.</p>
-      <p>If you pair your browser, the extension saves a device key, workspace and device identifiers, a name and your upload preference locally. While the browser is running it periodically checks in with ItsaDemo to report availability and receive requests, even with Workspace closed. A request alone cannot start recording.</p>
+      <p>If you pair your browser, the extension saves a device key, workspace and device identifiers, a name and your upload preference locally. While the browser is running it periodically checks in with ItsaDemo to report availability and receive requests, even with Workspace closed. Pairing alone cannot start recording.</p>
+      <p><strong>Optional MCP trust.</strong> Workspace stores the paired browser, chosen assistant connection and permission scope. You can authorize a single take, repeat recordings of one saved version or any eligible scenario on the linked site, including future edits. While Workspace and the linked tab are connected, the chosen assistant can start recordings and upload the full visible tab privately without another prompt. The assistant can retrieve finished videos if you also grant video access.</p>
+      <p>Pause requests in the linked Workspace tab or choose <strong>Devices → Remove trust</strong> to revoke future access. Stop a running take separately in the extension. Trust ends when you unpair the browser or the connection expires or is revoked. Turning off ordinary automatic uploads does not revoke MCP trust.</p>
       <p>Open <strong>Devices</strong> to turn off automatic upload or unpair. Removing the extension clears its local storage. Removing it does not delete downloads, saved scenarios or uploaded videos.</p>
     </div>
   </section>

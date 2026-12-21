@@ -103,21 +103,22 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
  const tabs=preview?null:tabAuthoring({signal:sa,control,getDraft:()=>d,report:log,
   reviewRecording:()=>playInTab('all',true),
   onPreapproved:m=>{
-    if(m.version===version)request={tracked:true,unattended:true,id:m.ticket,version}
+    if(m.project||m.version===version)request={tracked:true,unattended:true,id:m.ticket,version:m.version,project:m.project||item.id}
   },
   onProgress:update=>{
-    if(!request?.tracked||request.version!==version)return
-    const ticket=request.id
-    // A failed one-shot request must never absorb a subsequent manual take.
+    if(!request?.tracked||!request.unattended&&request.version!==version)return
+    const {id:ticket,project}=request
+    // A failed request must never absorb a subsequent manual take.
     if(request.unattended&&['cancelled','failed','disconnected','local_only'].includes(update.phase))request=null
-    return api('mcp/progress',{ticket,...update})
+    return api('mcp/progress',{ticket,...update},project)
   },
   onSubmitted:m=>{
-    if(m.workspace!==space||m.project!==item.id||!track(item.id,m.job,'extension',m.focus))return false
-    if(request&&request.version===version){
+    if(m.workspace!==space||m.project!==(request?.project||item.id)||request&&m.ticket&&request.id!==m.ticket)return false
+    if(!track(m.project,m.job,'extension',m.focus))return false
+    if(request&&(request.unattended||request.version===version)){
       const ticket=request.id
       request=null
-      void api('mcp/submitted',{ticket,job:m.job}).catch(()=>notify('Video submitted. Check Recordings for its status.'))
+      void api('mcp/submitted',{ticket,job:m.job},m.project).catch(()=>notify('Video submitted. Check Recordings for its status.'))
     }
     return true
   },

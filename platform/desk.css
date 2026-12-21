@@ -556,7 +556,16 @@ dialog p{overflow-wrap:anywhere}
  #project-review header,#project-review .review-actions,#project-review #sharing{padding:12px}
  #project-review .review-actions a[target]{margin-left:0}
 }
-#playbackApproval form>*{margin:0}
+#playbackApproval form>*{margin:0;min-width:0}
+#playbackApproval .mcpTrust{border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--fog)}
+#playbackApproval .mcpTrust summary{font-weight:650}
+#playbackApproval .mcpTrust[open] summary{color:var(--red)}
+#playbackApproval .mcpTrust>*+*{margin:12px 0 0}
+#playbackApproval .mcpTrust select{width:100%;min-width:0}
+#playbackApproval .mcpTrust p{font-size:13px}
+#playbackApproval .trustButton{width:100%;min-height:38px;background:var(--red);border-color:var(--red);color:white;font-weight:600}
+#playbackApproval .trustButton:hover{background:#b61e28}
+#playbackApproval [hidden]{display:none}
 #playbackApproval .reviewSteps{padding:0 4px 0 30px;background:var(--fog);border-block:1px solid var(--line)}
 #playbackApproval li{padding:7px 0;font-size:13px;unicode-bidi:plaintext}
 #playbackApproval li+li{border-top:1px solid var(--line)}

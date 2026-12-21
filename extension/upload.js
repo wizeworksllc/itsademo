@@ -33,7 +33,7 @@ function previewCorner(movie){
 // Workspace document rather than a host permission, access token or cookie API.
 function reportTake(cloud,phase,issue){
   if(!cloud?.ticket)return
-  chrome.tabs.sendMessage(cloud.studio,{channel:'tab-upload',id:cloud.link,action:'progress',
+  chrome.tabs.sendMessage(cloud.studio,{channel:'tab-upload',id:cloud.link,action:'progress',ticket:cloud.ticket,
     workspace:cloud.workspace,project:cloud.project,data:{phase,issue}},
     {documentId:cloud.document}).catch(()=>{})
 }
@@ -60,7 +60,7 @@ function offerUpload(cloud,movie){
     let job,stopped=false
     const lost=()=>Error('Keep the original Workspace tab open and linked. Check the queue before retrying.')
     const send=async(action,data)=>{
-      const response=await chrome.runtime.sendMessage({channel:'tab-upload',id:cloud.link,action,job,data,
+      const response=await chrome.runtime.sendMessage({channel:'tab-upload',id:cloud.link,action,job,data,ticket:cloud.ticket,
         workspace:cloud.workspace,project:cloud.project}).catch(()=>null)
       if(!response)throw lost()
       if(response.error)throw Error(response.error)
