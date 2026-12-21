@@ -31,12 +31,58 @@ export async function cliBrowsers(db,token,action,body,now=Date.now()){
       const devices=await browserDevices(client,owner,'list',{},now)
       const {rows:scenarios}=await client.query(`SELECT id,name,version FROM projects
         WHERE workspace=$1 AND draft IS NOT NULL ORDER BY name,id`,[owner.workspace])
-      return {browsers:devices.map(({id,name,online,request})=>({id,name,online,busy:!!request})),scenarios}
+      return {browsers:devices.map(({id,name,online,request,approval})=>({id,name,online,busy:!!request||!!approval})),scenarios}
     }
     requireThat(action==='request'&&typeof body.project==='string'&&Number.isSafeInteger(body.version)&&body.version>0)
     const {project,version}=body
     const {request}=await browserDevices(client,{...owner,project,version},'send',{id:body.id,version},now)
     return {request,expires:now+600000}
+  })
+}
+
+// An authenticated owner, a paired profile and an in-memory tab nonce
+// are all needed. The MCP bearer can reserve a take but never arm a tab.
+async function approval(db,user,action,body,now){
+  const {workspace:w,id:owner,project:p,version:v}=user
+  const {id,key,nonce,connection}=body
+  requireThat(valid(key)&&typeof nonce==='string'&&/^[a-f0-9-]{36}$/.test(nonce),403)
+  requireThat(typeof connection==='string'&&body.version===v,409,'Scenario changed. Review the saved steps again.')
+  return transaction(db,async client=>{
+    const grant=await row(client,`SELECT expires FROM mcp_connections WHERE id=$1 AND workspace=$2
+      AND owner_id=$3 AND expires>$4 AND 'record'=ANY(permissions) FOR SHARE`,connection,w,owner,now)
+    requireThat(grant,403,'Choose an active MCP connection with recording access.')
+    const device=await row(client,`UPDATE browser_devices SET last_seen=GREATEST(last_seen,$5)
+      WHERE workspace=$1 AND owner_id=$2 AND id=$3 AND token_hash=$4 RETURNING expires`,w,owner,id,sha(key),now)
+    requireThat(device,403)
+    const params=[id,connection,w,p,v,sha(nonce)]
+    if(action==='disarm'){
+      const old=await row(client,`DELETE FROM browser_approvals WHERE device=$1 AND nonce_hash=$2 RETURNING ticket`,id,sha(nonce))
+      if(old?.ticket)await client.query('UPDATE mcp_requests SET cancelled=true WHERE ticket=$1',[old.ticket])
+      return {stopped:true}
+    }
+    requireThat(Number(device.expires)<=now&&await row(client,`SELECT 1 FROM projects
+      WHERE workspace=$1 AND id=$2 AND version=$3 AND draft IS NOT NULL FOR SHARE`,w,p,v),409,'Review the current version in an available browser.')
+    if(action==='arm'){
+      const expires=Math.min(now+1800000,Number(grant.expires))
+      requireThat(await row(client,`INSERT INTO browser_approvals(device,connection,workspace,project,version,nonce_hash,expires,seen)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+        ON CONFLICT(device) DO UPDATE SET connection=$2,workspace=$3,project=$4,version=$5,nonce_hash=$6,expires=$7,seen=$8,ticket=NULL
+        WHERE browser_approvals.expires<=$8 OR browser_approvals.seen<=$9
+          OR (browser_approvals.project=$4 AND browser_approvals.version<>$5)
+        RETURNING device`,...params,expires,now,now-onlineMs),409,'Cancel the existing preapproval in the original tab first.')
+      return {expires}
+    }
+    const a=await row(client,`UPDATE browser_approvals SET seen=$7
+      WHERE device=$1 AND connection=$2 AND workspace=$3 AND project=$4 AND version=$5 AND nonce_hash=$6
+      AND expires>$7 AND seen>$8 RETURNING ticket`,...params,now,now-onlineMs)
+    requireThat(a,409,'Preapproval expired or was cancelled.')
+    if(!a.ticket)return {waiting:true}
+    requireThat(await row(client,`UPDATE mcp_requests SET opened=$7,phase='starting',observed=$7
+      WHERE device=$1 AND connection=$2 AND workspace=$3 AND project=$4 AND version=$5 AND ticket=$6
+      AND unattended AND NOT cancelled AND opened IS NULL AND created>$8 RETURNING ticket`,
+      id,connection,w,p,v,a.ticket,now,now-600000),409,'Recording request expired.')
+    await client.query('DELETE FROM browser_approvals WHERE device=$1',[id])
+    return {ticket:a.ticket}
   })
 }
 
@@ -48,7 +94,11 @@ export async function browserDevices(db,user,action,body,now=Date.now()){
     return (await db.query(`SELECT id,name,last_seen::float8 AS seen,last_seen>$3 AS online,
       CASE WHEN expires>$4 THEN json_build_object('id',request_id,'project',project,'version',version,'expires',expires,
         'tracked',EXISTS(SELECT 1 FROM mcp_requests WHERE ticket=request_id)) END AS request
-      FROM browser_devices WHERE workspace=$1 AND owner_id=$2 ORDER BY name,id`,[...scope,now-onlineMs,now])).rows
+      ,(SELECT json_build_object('scenarioId',a.project,'version',a.version,'expires',a.expires,
+          'connection',a.connection,'reserved',a.ticket IS NOT NULL)
+        FROM browser_approvals a JOIN projects p ON p.workspace=a.workspace AND p.id=a.project AND p.version=a.version
+        WHERE a.device=b.id AND a.expires>$4 AND a.seen>$3) AS approval
+      FROM browser_devices b WHERE workspace=$1 AND owner_id=$2 ORDER BY name,id`,[...scope,now-onlineMs,now])).rows
   }
   if(action==='pair'){
     const {name,hash}=body
@@ -66,6 +116,7 @@ export async function browserDevices(db,user,action,body,now=Date.now()){
   }
   const {id,request}=body
   requireThat(typeof id==='string'&&id.length===36)
+  if(['arm','poll','disarm'].includes(action))return approval(db,user,action,body,now)
   if(action==='presence'){
     requireThat(valid(body.key),403)
     const seen=await row(db,`UPDATE browser_devices SET last_seen=GREATEST(last_seen,$5)
@@ -76,8 +127,13 @@ export async function browserDevices(db,user,action,body,now=Date.now()){
   }
   if(action==='send'){
     requireThat(body.version===version,409,'The scenario changed. Reopen it before sending.')
+    if(!db.release)return transaction(db,client=>browserDevices(client,user,action,body,now))
+    // Serialize manual dispatch with the linked tab reserving this device.
+    requireThat(await row(db,'SELECT id FROM browser_devices WHERE workspace=$1 AND owner_id=$2 AND id=$3 FOR UPDATE',...scope,id),409,unavailable)
     const sent=await row(db,`UPDATE browser_devices SET request_id=$4,project=$5,version=$6,expires=$7
       WHERE workspace=$1 AND owner_id=$2 AND id=$3 AND last_seen>$8 AND (expires IS NULL OR expires<=$9)
+      AND NOT EXISTS (SELECT 1 FROM browser_approvals a JOIN projects p ON p.workspace=a.workspace AND p.id=a.project AND p.version=a.version
+        WHERE a.device=$3 AND a.seen>$8 AND a.expires>$9)
       AND EXISTS (SELECT 1 FROM projects WHERE workspace=$1 AND projects.id=$5 AND projects.version=$6 AND draft IS NOT NULL)
       RETURNING request_id AS request`,...scope,id,randomUUID(),project,version,now+600000,now-onlineMs,now)
     requireThat(sent,409,unavailable)

@@ -158,7 +158,7 @@ export function recordingDevices({api,space,project,find,canRefresh}){
      const r=d.request,self=d===here()
      const current=r&&find(r.project)?.version===r.version
      return `<div class="deviceRow row">${ic('screen')}<div><strong>${esc(d.name)}${self?' · This browser':''}</strong>
-      <small>${r?(current?'Requested · '+esc(find(r.project).name):'The scenario changed. Cancel and resend.')+' · expires '+esc(new Date(r.expires).toLocaleTimeString()):self?(local.automatic?'Automatic private upload selected':'Review before uploading'):'Last seen '+esc(new Date(d.seen).toLocaleString())}</small></div>
+      <small>${d.approval?(d.approval.reserved?'MCP recording requested':'Preapproved for one private take')+' · '+esc(find(d.approval.scenarioId)?.name||'Saved scenario')+' · expires '+esc(new Date(d.approval.expires).toLocaleTimeString()):r?(current?'Requested · '+esc(find(r.project).name):'The scenario changed. Cancel and resend.')+' · expires '+esc(new Date(r.expires).toLocaleTimeString()):self?(local.automatic?'Automatic private upload selected':'Review before uploading'):'Last seen '+esc(new Date(d.seen).toLocaleString())}</small></div>
       ${tag(d.online?'Online':'Offline')}
       ${self&&local.automatic?btn('device:manual','Turn off automatic upload'):''}
       ${r&&self&&current?btn('device:open','Review request','play','primary'):''}
@@ -196,7 +196,7 @@ export function recordingDevices({api,space,project,find,canRefresh}){
  async function choose(item){
   const [w]=await Promise.all([api('workspace',{},item.id),refresh(),...(installed?[check()]:[])])
   if(w.selected.version!==item.version)throw Error('The scenario changed. Refresh before recording.')
-  const online=devices.filter(d=>d.online&&!d.request&&d!==here())
+  const online=devices.filter(d=>d.online&&!d.request&&!d.approval&&d!==here())
   const runnable=w.revision&&!w.requiresTab
   const managed=runnable&&(!w.selected.custom||w.live||w.siteCopy)&&w.runners.some(r=>r.target==='managed'&&r.online)
   const computer=runnable&&w.runners.some(r=>r.target==='device'&&r.online)

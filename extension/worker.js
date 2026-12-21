@@ -3,7 +3,7 @@
 importScripts('playback.js','movie.js')
 // Keep independent of getManifest(). Chrome can load a new manifest while
 // continuing to run the previous background script.
-const recorderBuild='0.5.9'
+const recorderBuild='0.6.0'
 const trusted=new Set(['https://studio.itsademo.app','http://127.0.0.1:4175'])
 importScripts('devices.js')
 let playing
@@ -197,7 +197,7 @@ async function replay(l,plan,run){
           if(movie)await checkFrame()
           check()
           const [response]=await chrome.scripting.executeScript({
-            target:{tabId:l.tab},func:applyInTab,args:[l.origin,step,!!(movie&&plan.cloud)]
+            target:{tabId:l.tab},func:applyInTab,args:[l.origin,step,!!(movie&&plan.cloud),!!plan.unattended]
           })
           const at=movie?mark():0
           const result=response?.result?.picker
