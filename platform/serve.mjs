@@ -15,9 +15,16 @@ function need(name) {
   return env[name]
 }
 
-const publicOrigin=need('ITSADEMO_PUBLIC_ORIGIN')
-const url=new URL(publicOrigin)
-if (url.protocol!=='https:' || url.origin!==publicOrigin) throw Error('ITSADEMO_PUBLIC_ORIGIN must be an HTTPS origin without a path.')
+function httpsOrigin(name) {
+  const value=need(name),url=new URL(value)
+  if (url.protocol!=='https:' || url.origin!==value) throw Error(name+' must be an HTTPS origin without a path.')
+  return value
+}
+
+const publicOrigin=httpsOrigin('ITSADEMO_PUBLIC_ORIGIN')
+// Where assistants connect. Unset, they use /mcp on the public origin.
+const mcpOrigin=env.ITSADEMO_MCP_ORIGIN?httpsOrigin('ITSADEMO_MCP_ORIGIN'):undefined
+if (mcpOrigin===publicOrigin) throw Error('ITSADEMO_MCP_ORIGIN must be a separate host.')
 need('BETTER_AUTH_SECRET')
 need('ITSADEMO_DATABASE_URL')
 need('AZURE_STORAGE_ACCOUNT')
@@ -30,7 +37,7 @@ const runnerTrial=env.ITSADEMO_RECORD_TRIAL
 const recording=!!(runnerToken || runnerTrial)
 delete env.ITSADEMO_RUNNER_TOKEN
 const app=await start({
-  host:'0.0.0.0',port:Number(env.PORT || 4175),publicOrigin,
+  host:'0.0.0.0',port:Number(env.PORT || 4175),publicOrigin,mcpOrigin,
   internalHost:env.ITSADEMO_INTERNAL_HOST,clientIpHeader:'x-client-ip',
   folder:env.ITSADEMO_DATA_DIR || '/tmp/itsademo',workers:false,
   runnerToken,runnerTrial,publicSites:recording,projectResources:recording,sessionCache:await cacheConfig(env),

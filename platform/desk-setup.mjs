@@ -64,7 +64,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
  async function connectionsMcp(){
   const name=esc(workspace().active.name)
   const list=await api('mcp/list')
-  const endpoint=location.origin+'/mcp'
+  const {mcp:endpoint}=await (await fetch('/auth-settings')).json()
   const permissions={read:'Read scenarios',edit:'Create and edit scenarios',record:'See my devices and request recordings',videos:'View and download workspace videos'}
   let revoke
   const add=await ask('AI assistant connections',`<p>Add this server URL to your assistant. Assistants that support OAuth, such as Claude and ChatGPT, open a sign-in page and ask you to approve. For other assistants, create a key. Each connection works only in <strong>${name}</strong>.</p>

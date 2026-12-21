@@ -33,6 +33,19 @@ jobs:
           grep -q 'ItsaDemo' "$RUNNER_TEMP/body"
           get "$app/healthz" 204
           get https://mcp.itsademo.app/healthz 204
+          if [[ "$COMPARE_RELEASE" == true ]]; then
+            mcp=https://mcp.itsademo.app
+            for path in '' /mcp; do
+              get "$mcp/.well-known/oauth-protected-resource$path"
+              jq -e --arg r "$mcp$path" --arg s "$app/api/auth" \
+                '.resource == $r and .authorization_servers == [$s]' "$RUNNER_TEMP/body"
+              curl -sS --max-time 12 -o /dev/null -D "$RUNNER_TEMP/headers" --json '{}' "$mcp$path"
+              grep -E '^HTTP/[0-9.]+ 401' "$RUNNER_TEMP/headers"
+              grep -iF "resource_metadata=\"$mcp/.well-known/oauth-protected-resource$path\"" "$RUNNER_TEMP/headers"
+            done
+            get "$app/.well-known/oauth-authorization-server/api/auth"
+            jq -e --arg s "$app/api/auth" '.issuer == $s' "$RUNNER_TEMP/body"
+          fi
           target=$(curl -fsS --max-time 12 -o /dev/null -w '%{redirect_url}' https://itsademo.app/workspace)
           test "$target" = "$app/workspace"
           login=$(curl -fsS --max-time 12 -o /dev/null -w '%{response_code} %{redirect_url}' "$target")

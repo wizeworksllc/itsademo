@@ -26,7 +26,7 @@ spec:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
 ---
-# Caddy (namespace sparx-prod) reaches the three public Services.
+# Caddy (namespace sparx-prod) reaches the public pods.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -34,7 +34,7 @@ metadata:
 spec:
   podSelector:
     matchExpressions:
-      - { key: app.kubernetes.io/name, operator: In, values: [app, site, mcp] }
+      - { key: app.kubernetes.io/name, operator: In, values: [app, site] }
   policyTypes: [Ingress]
   ingress:
     - from:

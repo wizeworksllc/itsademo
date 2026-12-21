@@ -17,6 +17,8 @@ try {
   const response = await fetch(url,{ method:'POST', headers:{Origin:'https://foreign.example'} })
   assert.equal(response.status,403)
   assert.equal((await fetch(url)).status,405)
+  assert.equal((await fetch(new URL('/',url))).status,405)
+  assert.equal((await fetch(new URL('/other',url))).status,404)
   await client.connect(new StreamableHTTPClientTransport(url))
   const list = await client.listTools()
   assert.deepEqual(list.tools.map(t=>t.name),['demo_guide','compile_demo','prepare_browser_recording'])

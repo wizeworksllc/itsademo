@@ -176,13 +176,13 @@ const access=where=>`SELECT c.id AS connection,c.workspace,c.owner_id AS id,c.pe
   JOIN "user" u ON u.id=c.owner_id JOIN workspaces w ON w.id=c.workspace
   WHERE ${where} AND c.expires>$2 AND ${sinceReset} AND m.role='owner' AND u."emailVerified"`
 
-export function workspaceMcp({db,origin,library,jobs,validate,changed,oauthGrant,oauthScope}){
+export function workspaceMcp({db,origin,mcpOrigin=origin,library,jobs,validate,changed,oauthGrant,oauthScope}){
   const editLink=(w,p)=>origin+'/workspace#'+w+'/'+p+'/edit'
   const summary=(w,j)=>({
     recordingId:j.id,scenarioId:j.project_id,state:j.state,seconds:j.seconds,
     ...(j.state==='completed'?{checksum:j.checksum,
       reviewUrl:origin+'/workspace#'+w+'/'+j.project_id+'/review/'+j.id,
-      downloadUrl:origin+'/mcp/videos/'+j.id,
+      downloadUrl:mcpOrigin+'/mcp/videos/'+j.id,
       downloadAuth:'Use the MCP bearer key in the Authorization header. For a signed-in human, open reviewUrl and choose Download.'}:{})
   })
   async function video(w,id){
@@ -363,13 +363,13 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed,oauthGrant
   }
   let handle
   return async(req,res)=>{
-    if(req.url==='/mcp'){
-      handle??=(await import('../mcp/server.mjs')).handler(new URL(origin),authorize,oauthScope)
+    if(req.url==='/mcp'||req.url==='/'){
+      handle??=(await import('../mcp/server.mjs')).handler(new URL(mcpOrigin),authorize,oauthScope)
       return handle(req,res)
     }
     const match=/^\/mcp\/videos\/([a-f0-9-]{36})$/.exec(req.url)
     requireThat(match&&['GET','HEAD'].includes(req.method),404)
-    requireThat(!req.headers.origin||req.headers.origin===origin,403)
+    requireThat(!req.headers.origin||req.headers.origin===mcpOrigin,403)
     const grant=await authorize(req)
     requireThat(grant,401)
     requireThat(grant.permissions.includes('videos'),403)

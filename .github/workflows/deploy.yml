@@ -25,7 +25,6 @@ jobs:
           - { name: platform, file: platform/Dockerfile }
           - { name: record, file: platform/Record.Dockerfile }
           - { name: site, file: deploy/site/Dockerfile }
-          - { name: mcp, file: mcp/Dockerfile }
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -212,7 +211,7 @@ jobs:
         run: |
           set -euo pipefail
           failed=0
-          for name in app render site mcp; do
+          for name in app render site; do
             if ! kubectl rollout status -n "$NAMESPACE" "deploy/$name" --timeout=600s; then
               echo "::error::Rollout of $name did not complete."
               kubectl describe deploy "$name" -n "$NAMESPACE" || true

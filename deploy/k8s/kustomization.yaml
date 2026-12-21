@@ -13,7 +13,6 @@ resources:
   - app.yaml
   - render.yaml
   - site.yaml
-  - mcp.yaml
   - network-policy.yaml
 images:
   - name: itsademo-platform
@@ -21,9 +20,6 @@ images:
     newTag: latest
   - name: itsademo-site
     newName: ghcr.io/wizeworksllc/itsademo-site
-    newTag: latest
-  - name: itsademo-mcp
-    newName: ghcr.io/wizeworksllc/itsademo-mcp
     newTag: latest
 patches:
   - target: { kind: Deployment, name: app }
