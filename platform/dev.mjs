@@ -251,7 +251,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,mcpOrigin,i
       if(req.method==='GET'&&path==='/recorder-version.json'){
         const {version}=JSON.parse(await readFile(new URL('../extension/manifest.json',import.meta.url),'utf8'))
         // The downloadable recorder ships independently of store review.
-        return reply({version,storeVersion:'0.7.0'})
+        return reply({version,storeVersion:'0.7.1'})
       }
       if(req.method==='GET'&&path==='/recorder.zip'){
         const zip=await readFile(join(local,'recorder.zip')).catch(()=>null)
