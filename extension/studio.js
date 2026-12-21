@@ -2,7 +2,7 @@
 if (window===top && location.pathname==='/workspace' &&
     ['https://studio.itsademo.app','http://127.0.0.1:4175'].includes(location.origin)) {
   let current,origin,approval,repeat,freshLink=false
-  const recorderBuild='0.7.0'
+  const recorderBuild='0.7.1'
   const device=(op,workspace,data={})=>chrome.runtime.sendMessage({channel:'browser-device',op,workspace,...data})
   const devices=(action,cloud,body)=>workspaceApi('browsers/'+action,cloud,body)
   async function workspaceApi(action,{workspace,project},body={}){
@@ -337,7 +337,11 @@ if (window===top && location.pathname==='/workspace' &&
         confirm.disabled=trust.disabled=true
         try{accepted=await waitForRequest(box,plan,paired,choice,id,add,policy)}
         catch(error){reason=error.message}
+        if(!box.open)return
+        // Chrome can defer a dialog's close event until a hidden Workspace
+        // tab is visible again. A claimed ticket must start without focus.
         box.close()
+        finish()
       }
       if(trust)trust.onclick=e=>{if(e.isTrusted&&!document.hidden)void arm()}
       cancel.onclick=()=>box.close()
@@ -346,7 +350,8 @@ if (window===top && location.pathname==='/workspace' &&
         accepted=true
         box.close()
       }
-      box.onclose=()=>{
+      const finish=()=>{
+        box.onclose=null
         if(accepted&&cloud&&!arming){
           cloud.automatic=automatic
           if(paired){
@@ -356,6 +361,7 @@ if (window===top && location.pathname==='/workspace' &&
         }
         approval=null;box.remove();resolve({accepted,reason})
       }
+      box.onclose=finish
       box.showModal()
       if(autoResume)void arm(true)
       else if(resume){reason='Recording trust ended.';box.close()}

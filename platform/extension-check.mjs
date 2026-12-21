@@ -472,7 +472,7 @@ try{
     await page.click('#preapproveTake')
     await page.waitForSelector('#playbackApproval:has-text("Ready for private MCP recordings")')
    }
-   const repeatTake=async(mode,project,version)=>{
+   const repeatTake=async(mode,project,version,leaveOpen=false)=>{
     const {preapproved}= (await call('list_devices')).devices[0]
     assert.equal(preapproved.scope,mode)
     const requestId=randomUUID()
@@ -488,8 +488,10 @@ try{
     assert.equal(status.step,status.totalSteps)
     assert.ok(status.step>0)
     await page.waitForSelector('#playbackApproval:has-text("Ready for private MCP recordings")')
-    await reviewTab().close()
-    await page.bringToFront()
+    if(!leaveOpen){
+     await reviewTab().close()
+     await page.bringToFront()
+    }
     return status.recordingId
    }
    const removeTrust=async()=>{
@@ -526,7 +528,19 @@ try{
      data:{draft:{...clean,name:'Second trusted scenario',scenes:[{name:'Other',steps:[{action:'pause',duration:1600}]}]}}})
    assert.ok(create.ok())
    const other=await create.json()
-   await repeatTake('device',other.project,1)
+   const firstDeviceTake=await repeatTake('device',other.project,1,true)
+   const previousReview=reviewTab()
+   assert.ok(previousReview)
+   // Playwright emulates focus even for background tabs. Reproduce the
+   // deferred close event on just the rearmed dialog, with review still open.
+   await page.locator('#playbackApproval').evaluate(box=>{
+    box.addEventListener('close',event=>event.stopImmediatePropagation(),{capture:true,once:true})
+   })
+   const secondDeviceTake=await repeatTake('device',other.project,1,true)
+   assert.notEqual(firstDeviceTake,secondDeviceTake)
+   await previousReview.close()
+   await reviewTab().close()
+   await page.bringToFront()
    await removeTrust()
    console.log('Repeat recordings and another saved scenario on the same linked browser passed.')
   }
