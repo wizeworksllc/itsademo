@@ -76,3 +76,23 @@ export function monitorRecorder(update){
  void check()
  return check
 }
+// Shared by Workspace and MCP. Only these fixed codes cross the network.
+const stages={
+  review:['Opening the recorder tab','Keep the recorder tab open. If it stays blank, reload the extension and refresh Workspace.'],
+  access:['Requesting tab capture access','Link the website again using the extension in that tab.'],
+  output:['Preparing the recording canvas','Check that the extension is up to date and reload it.'],
+  stream:['Opening the tab video stream','Stop other tab captures and link the website again.'],
+  frame:['Waiting for the first video frame','Bring the website to the front and keep its window visible.'],
+  encoder:['Starting the video encoder','Close other recordings and try a smaller window.']
+}
+const failures={timeout:'timed out',failed:'failed',disconnected:'lost connection'}
+export function startupDetail(code){
+  if(typeof code!=='string')return
+  const match=/^start_([a-z]+)(?:_([a-z]+))?$/.exec(code)
+  if(!match||match[0]!==code)return
+  const [,stage,cause]=match
+  if(!Object.hasOwn(stages,stage)||cause&&!Object.hasOwn(failures,cause))return
+  const [label,advice]=stages[stage]
+  return cause?{startupStage:stage,startupFailure:cause,instructions:label+' · '+failures[cause]+'. '+advice}:
+    {startupStage:stage,instructions:label+'…'}
+}

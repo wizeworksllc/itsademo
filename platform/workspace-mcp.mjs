@@ -2,6 +2,7 @@ import {randomBytes,randomUUID} from 'node:crypto'
 import {row,transaction} from './database.mjs'
 import {requireThat,sha} from './jobs.mjs'
 import {browserDevices,onlineMs} from './browser-devices.mjs'
+import {startupDetail} from './recorder-status.mjs'
 import {sendVideo} from './video.mjs'
 import {readTabDraft} from '../web/public/model.mjs'
 
@@ -30,6 +31,7 @@ const issues={
   sign_in:'Sign-in or verification interrupted playback. Sign in privately.',
   viewport:'Keep the linked tab visible and its size steady.',
   link:'Check the linked tab, extension and Workspace connection.',
+  recorder_disconnected:'The recorder disconnected. Check the review tab. Recorder 0.6.1 or later can identify the startup stage.',
   capture:'The browser could not capture the video. Check the recorder tab.',
   format:'A separate MP4 for private upload could not be created. Save the local copy.',
   storage:'Check available Workspace storage and video size.',
@@ -41,9 +43,11 @@ function progress(r){
   const lastUpdate=Number(r.observed??r.opened)
   const phase=r.phase??'opened'
   const stalled=Date.now()-lastUpdate>90000&&['opened','starting','recording','finalizing','uploading'].includes(phase)
+  const startup=startupDetail(r.issue)
+  const issue=startup&&!startup.startupFailure?null:r.issue
   return {phase,lastUpdate,...(r.step_index?{step:r.step_index,totalSteps:r.step_total}:{}),
-    ...(r.issue?{issue:r.issue}:{}),stalled,
-    instructions:issues[r.issue]??(stalled?'No recent update. Check the original browser and Workspace before retrying.':
+    ...(issue?{issue}:{}),stalled,...startup,
+    instructions:startup?.instructions??issues[r.issue]??(stalled?'No recent update. Check the original browser and Workspace before retrying.':
       phases[phase]??'Open the website in the paired browser. Refresh Workspace before the next request for detailed status.')}
 }
 const day=86400000
@@ -90,8 +94,10 @@ export async function manageMcp(db,user,action,body){
   }
   if(action==='progress'){
     const {ticket,phase,issue=null,step=null,total=null,sequence}=body
+    const startup=startupDetail(issue)
     requireThat(valid(ticket)&&typeof phase==='string'&&Object.hasOwn(phases,phase)&&
-      (issue===null||typeof issue==='string'&&Object.hasOwn(issues,issue))&&
+      (issue===null||typeof issue==='string'&&Object.hasOwn(issues,issue)||
+       startup&&phase===(startup.startupFailure?'failed':'starting'))&&
       Number.isInteger(sequence)&&sequence>0&&sequence<=1000000&&
       (step===null&&total===null||Number.isInteger(step)&&Number.isInteger(total)&&step>0&&total>=step&&total<=6000))
     // Keep newer observations even if an older HTTP request finishes late.

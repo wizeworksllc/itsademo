@@ -103,10 +103,14 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
  const tabs=preview?null:tabAuthoring({signal:sa,control,getDraft:()=>d,report:log,
   reviewRecording:()=>playInTab('all',true),
   onPreapproved:m=>{
-    if(m.version===version)request={tracked:true,id:m.ticket,version}
+    if(m.version===version)request={tracked:true,unattended:true,id:m.ticket,version}
   },
   onProgress:update=>{
-    if(request?.tracked&&request.version===version)return api('mcp/progress',{ticket:request.id,...update})
+    if(!request?.tracked||request.version!==version)return
+    const ticket=request.id
+    // A failed one-shot request must never absorb a subsequent manual take.
+    if(request.unattended&&['cancelled','failed','disconnected','local_only'].includes(update.phase))request=null
+    return api('mcp/progress',{ticket,...update})
   },
   onSubmitted:m=>{
     if(m.workspace!==space||m.project!==item.id||!track(item.id,m.job,'extension',m.focus))return false

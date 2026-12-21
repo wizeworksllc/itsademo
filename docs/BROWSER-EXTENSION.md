@@ -2,7 +2,7 @@
 
 ItsaDemo! Scenario Recorder is a desktop extension for Chrome and Edge. Build steps, rehearse, or record a silent walkthrough in the application tab you choose. Keep the watermarked video on your device, review it before uploading, or approve automatic private upload.
 
-The downloadable 0.6.0 recorder reports progress for paired MCP requests, including private sign-in pauses, the current step, local-only output and upload failures. An open Home or Devices page can also confirm availability when the extension’s background connection fails. This requires the original pairing key and a signed-in owner. It keeps the same browser permissions. Workspace checks store installs against the last published version. Update `storeVersion` in `platform/dev.mjs` after confirming the new version is available in the store.
+The downloadable 0.6.1 recorder reports progress for paired MCP requests, including private sign-in pauses, the current step, local-only output and upload failures. An open Home or Devices page can also confirm availability when the extension’s background connection fails. This requires the original pairing key and a signed-in owner. It keeps the same browser permissions. Workspace checks store installs against the last published version. Update `storeVersion` in `platform/dev.mjs` after confirming the new version is available in the store.
 
 These instructions cover the unpacked extension. See the [store release guide](../browser-stores/README.md) for packaging, testing, reviewer access and browser support.
 
@@ -46,6 +46,12 @@ Use this for a walkthrough you have checked in your signed-in browser. The websi
 3. Review every step. Expand **Preapprove one private MCP recording**, choose the connection and select **Trust this browser for one take**. This choice includes uploading the full video privately, even if you usually review it first. Your usual upload preference stays the same.
 4. Keep the computer awake, Workspace open and the linked tab available. The chosen connection can start this version once within 30 minutes. The website comes to the front automatically. Use **Cancel preapproval** to stop waiting.
 5. Ask your assistant to use the preapproval and check progress. Reloading the tab, losing contact, revoking the connection, unpairing or saving a new scenario version ends the pending approval. For another take, review the steps again.
+
+## If recording stops before the first step
+
+Recorder 0.6.1 shows which part of startup stopped. If the review tab failed to open, reload the extension and refresh Workspace. If Chrome couldn’t grant access or open the stream, stop any other tab recordings and link the website again. If the first frame timed out, keep the website visible in a window that isn’t minimized. For an encoder failure, try a smaller window.
+
+A failed preapproval is spent. Check the site first and review the steps again before approving a new request. An older recorder can report a disconnect without identifying the stage.
 
 ## Pair a browser and request a recording
 

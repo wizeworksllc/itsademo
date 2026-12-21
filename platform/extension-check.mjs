@@ -377,26 +377,68 @@ try{
    await edit('mode:Editor')
    await edit('save')
    await page.waitForSelector('#saved:has-text("v2")')
-   await edit('video')
-   await page.click('#playbackApproval summary')
-   await page.locator('#preapproveTake').evaluate(el=>el.click())
-   assert.equal((await call('list_devices')).devices[0].preapproved,undefined)
-   await page.click('#preapproveTake')
-   await page.waitForSelector('#playbackApproval:has-text("Waiting for one private take")')
-    .catch(async error=>{console.log(await page.locator('.tabAuthor').innerText());throw error})
-   assert.ok(!reviewTab())
-   const {preapproved}=(await call('list_devices')).devices[0]
-   assert.equal(preapproved.version,2)
-   const requestId=randomUUID()
-   const request=await call('request_recording',{requestId,scenarioId:preapproved.scenarioId,version:2,
-    deviceId:device.deviceId,deviceType:'browser',unattended:true})
-   assert.ok(['dispatched','starting'].includes(request.state))
-   let take
-   for(let n=0;n<120;n++){
-    take=await call('get_recording_status',{requestId})
-    if(['failed','completed','declined','expired'].includes(take.state))break
-    await wait(500)
+   const dispatch=async()=>{
+    await page.bringToFront()
+    await edit('video')
+    await page.click('#playbackApproval summary')
+    await page.locator('#preapproveTake').evaluate(el=>el.click())
+    assert.equal((await call('list_devices')).devices[0].preapproved,undefined)
+    await page.click('#preapproveTake')
+    await page.waitForSelector('#playbackApproval:has-text("Waiting for one private take")')
+     .catch(async error=>{console.log(await page.locator('.tabAuthor').innerText());throw error})
+    assert.ok(!reviewTab())
+    const {preapproved}=(await call('list_devices')).devices[0]
+    assert.equal(preapproved.version,2)
+    const requestId=randomUUID()
+    const request=await call('request_recording',{requestId,scenarioId:preapproved.scenarioId,version:2,
+     deviceId:device.deviceId,deviceType:'browser',unattended:true})
+    assert.ok(['dispatched','starting'].includes(request.state))
+    let take
+    for(let n=0;n<120;n++){
+     take=await call('get_recording_status',{requestId})
+     if(['failed','completed','declined','expired'].includes(take.state))break
+     await wait(500)
+    }
+    return take
    }
+   // Simulate a rejected stream ID only in this disposable extension worker.
+   await worker.evaluate(()=>{
+    const capture=chrome.tabCapture.getMediaStreamId
+    chrome.tabCapture.getMediaStreamId=async()=>{
+     chrome.tabCapture.getMediaStreamId=capture
+     throw Error('Private browser error')
+    }
+   })
+   const failed=await dispatch()
+   assert.equal(failed.state,'failed')
+   assert.equal(failed.startupStage,'access')
+   assert.equal(failed.startupFailure,'failed')
+   assert.equal(failed.step,1)
+   await result('Requesting tab capture access')
+   assert.ok(!(await page.locator('.tabAuthor').innerText()).includes('Private browser error'))
+   assert.equal((await call('list_devices')).devices[0].preapproved,undefined)
+   console.log('Rejected capture access reported in Workspace and MCP. Fresh approval required.')
+   if(process.argv.includes('--startup-timeout')){
+    // Keep the real tab stream open but withhold its first frame.
+    const stall=await browser.addInitScript(()=>{
+     if(location.protocol==='chrome-extension:'&&location.pathname==='/review.html'){
+      globalThis.MediaStreamTrackProcessor=class{
+       readable=new ReadableStream()
+      }
+     }
+    })
+    try{
+     const timedOut=await dispatch()
+     assert.equal(timedOut.state,'failed')
+     assert.equal(timedOut.startupStage,'frame')
+     assert.equal(timedOut.startupFailure,'timeout')
+     assert.equal(timedOut.step,1)
+     await result('Waiting for the first video frame')
+     assert.equal(await capturing(),false)
+     console.log('First frame timeout identified and capture released.')
+    }finally{await stall.dispose()}
+   }
+   const take=await dispatch()
    assert.equal(take.state,'completed',JSON.stringify(take))
    assert.equal(take.step,2)
    assert.equal((await call('list_devices')).devices[0].preapproved,undefined)

@@ -3,7 +3,7 @@
 importScripts('playback.js','movie.js')
 // Keep independent of getManifest(). Chrome can load a new manifest while
 // continuing to run the previous background script.
-const recorderBuild='0.6.0'
+const recorderBuild='0.6.1'
 const trusted=new Set(['https://studio.itsademo.app','http://127.0.0.1:4175'])
 importScripts('devices.js')
 let playing
@@ -146,7 +146,7 @@ async function replay(l,plan,run){
     await safeScreen(l)
     await badge(l,'RUN')
   }
-  let index=plan.first,problem
+  let index=plan.first,problem,issue
   try{
     await current()
     await chrome.tabs.update(l.tab,{active:true})
@@ -170,7 +170,11 @@ async function replay(l,plan,run){
         await checkFrame()
         check()
         if(!recording){
-          await movie.start(viewport)
+          await movie.start(viewport,startupStage=>{
+            // Keep startup independent of the status channel. Never forward
+            // Chrome errors, stream IDs or anything from the recorded page.
+            void send(l,'progress',{phase:'starting',startupStage,index,total:plan.steps.length}).catch(()=>{})
+          })
           started=performance.now()
           recording=true
           await progress('capturing')
@@ -232,6 +236,7 @@ async function replay(l,plan,run){
     }
   }catch(e){
     movie?.close()
+    if(!run.cancelled&&e instanceof RecorderStartError)issue=e.issue
     problem=run.cancelled?'Playback stopped.':e.message
     if(!/^(Playback|The |Target |This |Sensitive |Sign-in |More than |Links |Invalid |Action outcome |Workspace )/.test(problem))
       problem='Playback interrupted. Check the tab before retrying.'
@@ -241,7 +246,7 @@ async function replay(l,plan,run){
       playing=null
       if(link?.id!==l.id||link.state!=='running')return
       link.state='ready'
-      link.outcome={index,problem,video:!!movie}
+      link.outcome={index,problem,issue,video:!!movie}
       await send(link,'result',link.outcome)
       await status(link)
     })

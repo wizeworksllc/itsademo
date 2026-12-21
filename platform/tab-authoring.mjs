@@ -1,5 +1,6 @@
 import {esc,ic,verbs,ask,notify,recorderInstallGuide} from './desk-ui.mjs'
 import {step} from './model.mjs'
+import {startupDetail} from './recorder-status.mjs'
 
 // Derive the label entirely from the existing selector. Never collect page text.
 function capturedTarget({by,value}){
@@ -36,6 +37,7 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
     }finally{sending=false}
   }
   function failure(message){
+    if(message?.startsWith('The recorder disconnected.'))return 'recorder_disconnected'
     if(/sign.in|verification/i.test(message))return 'sign_in'
     if(/target|dropdown|selector|option|match/i.test(message))return 'target'
     if(/shape|visible|size|show the application/i.test(message))return 'viewport'
@@ -100,25 +102,30 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
       const offset=m.index-run?.first
       if(!Number.isInteger(offset)||!run?.labels[offset])return
       const passed=m.phase==='passed'
+      const stage=filming&&m.phase==='starting'&&typeof m.startupStage==='string'?'start_'+m.startupStage:null
+      const startup=startupDetail(stage)
       if(filming){
         stepIndex=m.index
         total=run.labels.length
         if(m.phase==='private')capturing=false
         if(m.phase==='capturing'||!details&&m.phase==='running')capturing=true
-        if(!passed)observe(m.phase==='private'?'private_sign_in':capturing?'recording':'starting')
+        if(startup&&!startup.startupFailure)observe('starting',stage)
+        else if(!passed)observe(m.phase==='private'?'private_sign_in':capturing?'recording':'starting')
         else if(capturing&&stepIndex===total)observe('finalizing')
       }
       run.completed=offset+Number(passed)
       run.next=offset+1
       privateStep=m.phase==='private'
-      reason=privateStep?'Sign in on the linked tab. When you’re back on the original website and private details are hidden, open ItsaDemo! there and choose Continue after sign-in.':
-        m.phase==='opening'?'Opening the starting page…':'Step '+m.index+' · '+run.labels[offset]+(passed?' · Passed':' · Running…')
+      reason=startup?.instructions||(privateStep?'Sign in on the linked tab. When you’re back on the original website and private details are hidden, open ItsaDemo! there and choose Continue after sign-in.':
+        m.phase==='opening'?'Opening the starting page…':'Step '+m.index+' · '+run.labels[offset]+(passed?' · Passed':' · Running…'))
       if(passed)report(reason)
     }else if(m.op==='result'&&state==='running'){
       privateStep=false
-      if(filming&&m.problem)observe(m.problem==='Playback stopped.'?'cancelled':'failed',failure(m.problem))
+      const startup=startupDetail(m.issue)
+      if(filming&&m.problem)observe(m.problem==='Playback stopped.'?'cancelled':'failed',
+        startup?.startupFailure?m.issue:failure(m.problem))
       else if(filming&&!details)observe('reviewing')
-      reason=m.problem?'Step '+m.index+' · '+m.problem+(m.video?' Video discarded.':''):
+      reason=m.problem?'Step '+m.index+' · '+(startup?.instructions||m.problem)+(m.video?' Video discarded.':''):
         m.video?'Video ready. Check upload progress or download it in the ItsaDemo recording tab.':'Playback complete through step '+m.index+'.'
       report(reason,!m.problem)
     }else if(m.op==='declined'){
