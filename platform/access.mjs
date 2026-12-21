@@ -117,5 +117,6 @@ export async function access(onLogin) {
   }
   show(initial)
   if (link.has('google-error')) notice('Google sign-in didn’t finish. Try again or sign in with email.',true)
-  return initial!=='login' || link.has('google-error')
+  if (link.has('assistant-error')) notice('This assistant’s sign-in link didn’t work. Remove the connector in your assistant, then add it again.',true)
+  return initial!=='login' || link.has('google-error') || link.has('assistant-error')
 }

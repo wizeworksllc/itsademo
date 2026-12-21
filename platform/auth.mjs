@@ -81,7 +81,11 @@ export async function accounts(db,origin,folder,{google,send,onPasswordReset,cli
         return auth.handler(new Request(url,{method:'POST',headers,
           body:JSON.stringify({provider:'google',callbackURL:origin+'/',disableRedirect:true})}))
       }
-      return auth.handler(request)
+      const response=await auth.handler(request)
+      // A refused assistant link is not a failed Google sign-in.
+      if (path==='oauth2/authorize' && response.headers.get('location')?.startsWith(origin+'/auth-error'))
+        return new Response(null,{status:303,headers:{Location:'/#assistant-error'}})
+      return response
     }),
     async user(req) {
       const session=await auth.api.getSession({headers:fromNodeHeaders(req.headers)})

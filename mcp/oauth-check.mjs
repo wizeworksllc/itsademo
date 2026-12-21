@@ -31,7 +31,7 @@ class Provider {
   get redirectUrl(){return callback}
   get clientMetadata(){return {client_name:this.name,redirect_uris:[callback],grant_types:['authorization_code','refresh_token'],
     response_types:['code'],token_endpoint_auth_method:'none'}}
-  state(){return 'check-state'}
+  state(){return 'check*state'}
   clientInformation(){return this.info}
   saveClientInformation(info){this.info=info}
   tokens(){return this.saved}
@@ -93,16 +93,18 @@ try{
   let returned
   await page.route('http://127.0.0.1:47999/**',route=>{returned=new URL(route.request().url());return route.fulfill({body:'Returned'})})
   // Follow the assistant's own link, sign in when asked, then decide.
-  async function consent(link,{grant=[],workspace,deny=false}={}){
+  async function consent(link,{grant=[],workspace,deny=false,login,before}={}){
     returned=undefined
     await page.goto(link)
     await page.locator('#login:visible, #question').first().waitFor()
+    if(login!==undefined)assert.equal(await page.isVisible('#login'),login)
     if(await page.isVisible('#login')){
       await page.fill('#email',email)
       await page.fill('#password',password)
       await page.click('#enter')
     }
     await page.waitForSelector('#question:has-text("Connect ")')
+    await before?.()
     if(workspace)await page.selectOption('#prompt [name=workspace]',workspace)
     for(const p of grant)await page.check('#prompt [name='+p+']')
     await page.click(deny?'#prompt [data-act=dismiss]':'#prompt button.primary')
@@ -112,7 +114,7 @@ try{
   async function connect(provider,options){
     await assert.rejects(new Client({name:'c',version:'1'}).connect(new StreamableHTTPClientTransport(url,{authProvider:provider})),UnauthorizedError)
     const back=await consent(provider.authUrl.href,options)
-    assert.equal(back.searchParams.get('state'),'check-state')
+    assert.equal(back.searchParams.get('state'),'check*state')
     assert.equal(back.searchParams.get('iss'),origin+'/api/auth')
     const transport=new StreamableHTTPClientTransport(url,{authProvider:provider})
     await transport.finishAuth(back.searchParams.get('code'))
@@ -141,8 +143,11 @@ try{
   console.log('Signed-out sign-in, consent, workspace choice, permissions, PKCE exchange and SDK tool access passed.')
 
   const client_id=provider.info.client_id
-  const renewed=(await form('/api/auth/oauth2/token',{grant_type:'refresh_token',refresh_token:provider.saved.refresh_token,client_id})).body
+  const refresh=()=>form('/api/auth/oauth2/token',{grant_type:'refresh_token',refresh_token:provider.saved.refresh_token,client_id})
+  const renewed=(await refresh()).body
   assert.ok(renewed.access_token&&renewed.access_token!==provider.saved.access_token,JSON.stringify(renewed))
+  // The answer got lost and the assistant asks again: same answer, still connected.
+  assert.equal((await refresh()).body.refresh_token,renewed.refresh_token)
   assert.equal((await bearer(renewed.access_token)).status,200)
   assert.equal((await form('/api/auth/oauth2/revoke',{token:renewed.access_token,token_type_hint:'access_token',client_id})).status,200)
   assert.equal((await bearer(renewed.access_token)).status,401)
@@ -175,17 +180,81 @@ try{
   const wrong=(await consent(link(),{grant:['videos']})).searchParams.get('code')
   assert.ok((await exchange(wrong,randomBytes(32).toString('base64url'))).status>=400)
   // The page shows again right after an approval, and prompt=login does not loop.
-  const code=(await consent(link({prompt:'login'}),{grant:['videos'],workspace:second})).searchParams.get('code')
+  const code=(await consent(link({prompt:'login'}),{grant:['videos'],workspace:second,login:true})).searchParams.get('code')
   const granted=await exchange(code,verifier)
   assert.equal(granted.status,200,JSON.stringify(granted.body))
   assert.equal((await bearer(granted.body.access_token)).status,200)
   assert.ok((await exchange(code,verifier)).status>=400)
   // A replayed code may be stolen, so its tokens end too.
   assert.equal((await bearer(granted.body.access_token)).status,401)
-  // One person holds one connection per assistant: the newest.
-  assert.equal((await db.query('SELECT workspace FROM mcp_connections WHERE client=$1',[manualClient])).rows[0].workspace,second)
-  assert.equal((await db.query('SELECT count(*)::int AS n FROM mcp_connections WHERE client=$1',[manualClient])).rows[0].n,1)
+  const grants=async client=>(await db.query('SELECT workspace FROM mcp_connections WHERE client=$1 ORDER BY created',[client])).rows.map(r=>r.workspace)
+  // Another workspace keeps its connection.
+  assert.deepEqual(await grants(manualClient),[home.active.id,second])
   console.log('Denial, forged consent, wrong verifier and single-use codes passed.')
+
+  // A refused link says so. It is not a failed Google sign-in.
+  await page.goto(link({client_id:'gone'}))
+  await page.waitForSelector('text=Remove the connector in your assistant')
+  // A client that registers and asks for too few scopes still gets a working
+  // token, also with a body of unknown length and a prompt we have no page for.
+  const {client_id:narrow}=(await register({client_name:'Narrow',redirect_uris:['http://127.0.0.1:47999/cb'],
+    token_endpoint_auth_method:'none',scope:'offline_access'})).body
+  const narrowLink=link({client_id:narrow,scope:'offline_access',prompt:'select_account'})
+  const chunked=async code=>{
+    const text=new URLSearchParams({grant_type:'authorization_code',code,code_verifier:verifier,client_id:narrow,
+      redirect_uri:'http://127.0.0.1:47999/cb',resource:url.href}).toString()
+    const r=await fetch(origin+'/api/auth/oauth2/token',{method:'POST',duplex:'half',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(text));c.close()}})})
+    return {status:r.status,body:await r.json().catch(()=>null)}
+  }
+  // The dialog survives a reload.
+  const first=await chunked((await consent(narrowLink,{login:false,before:async()=>{
+    await page.reload()
+    await page.waitForSelector('#question:has-text("Connect ")')
+  }})).searchParams.get('code'))
+  assert.equal(first.status,200,JSON.stringify(first.body))
+  assert.equal((await bearer(first.body.access_token)).status,200)
+  assert.equal((await fetch(origin+'/api/auth/oauth2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'x='+'y'.repeat(70000)})).status,413)
+  // Reconnecting keeps the old connection until the new one is approved.
+  let failed=0
+  await page.route('**/api/auth/oauth2/consent',route=>failed++?route.continue():route.fulfill({status:500,body:'{}'}))
+  const next=await consent(narrowLink,{grant:['edit'],before:async()=>{
+    await page.waitForSelector('#prompt >> text=already connected')
+    await page.check('#prompt [name=edit]')
+    await page.click('#prompt button.primary')
+    await page.waitForSelector('#prompt .error:has-text("Unable to connect")')
+    assert.ok(await page.isChecked('#prompt [name=edit]'))
+    assert.equal((await bearer(first.body.access_token)).status,200)
+  }})
+  await page.unroute('**/api/auth/oauth2/consent')
+  const newer=await chunked(next.searchParams.get('code'))
+  assert.equal((await bearer(newer.body.access_token)).status,200)
+  assert.equal((await bearer(first.body.access_token)).status,401)
+  assert.equal((await grants(narrow)).length,1)
+  // Another open dialog delays the question. It does not refuse the assistant.
+  await page.route('**/api/auth/itsademo/oauth-review',async route=>{
+    await page.evaluate(()=>document.querySelector('#prompt').showModal())
+    await route.continue()
+  })
+  await page.goto(narrowLink)
+  await page.waitForResponse('**/api/auth/itsademo/oauth-review').catch(()=>{})
+  await page.waitForTimeout(500)
+  assert.ok(page.url().startsWith(origin))
+  await page.evaluate(()=>document.querySelector('#prompt').close())
+  await page.waitForSelector('#question:has-text("Connect ")')
+  await page.unroute('**/api/auth/itsademo/oauth-review')
+  // Two assistants at once: each consent gets its own choice.
+  const signed=async address=>{
+    const r=await page.request.get(address,{maxRedirects:0,headers:{accept:'text/html'}})
+    return r.headers().location.split('?').slice(1).join('?')
+  }
+  const [a,b]=[await signed(narrowLink),await signed(link())]
+  const choose=oauth_query=>auth('itsademo/oauth-grant',{oauth_query,workspace:home.active.id,permissions:[],days:90})
+  assert.ok((await choose(a)).ok()&&(await choose(b)).ok())
+  const done=await (await auth('oauth2/consent',{accept:true,oauth_query:a})).json()
+  const both=await chunked(new URL(done.url??done.redirect_uri).searchParams.get('code'))
+  assert.equal((await bearer(both.body.access_token)).status,200)
+  console.log('Refused links, narrow clients, reload, retry, busy dialogs and parallel sign-ins passed.')
 
   const named=new Provider('Metadata assistant')
   named.clientMetadataUrl=document.client_id
@@ -197,9 +266,13 @@ try{
   // Cleanup removes a stranger's old client, not one a person connected.
   const {client_id:unused}=(await register({client_name:'Unused',redirect_uris:['http://127.0.0.1:47999/cb'],token_endpoint_auth_method:'none'})).body
   await db.query(`UPDATE "oauthClient" SET "createdAt"=now()-interval '2 days'`)
+  // The end of a 90-day connection leaves the client time to ask again.
+  await db.query('UPDATE "oauthClient" SET last_grant=$2 WHERE "clientId"=$1',[narrow,Date.now()-91*86400000])
+  await db.query('UPDATE mcp_connections SET expires=1 WHERE client=$1',[narrow])
   await cleanGrants(db)
   const kept=(await db.query('SELECT "clientId" AS id FROM "oauthClient"')).rows.map(r=>r.id)
-  assert.ok(!kept.includes(unused)&&kept.includes(manualClient)&&kept.includes(client_id))
+  assert.ok(!kept.includes(unused)&&kept.includes(manualClient)&&kept.includes(client_id)&&kept.includes(narrow))
+  assert.deepEqual(await grants(narrow),[])
   console.log('Cleanup of unused clients passed.')
 
   // A password reset ends keys and OAuth grants alike.
@@ -208,13 +281,23 @@ try{
   const again=new Provider('Reset assistant')
   await connect(again,{workspace:home.active.id})
   const key=(await api('mcp/create',{name:'Key',permissions:[],days:7})).key
-  assert.deepEqual((await api('mcp/list')).map(c=>c.oauth).sort(),[false,true,true])
+  assert.deepEqual((await api('mcp/list')).map(c=>c.oauth).sort(),[false,true,true,true])
   assert.equal((await bearer(key)).status,200)
   await cleanGrants(db)
   assert.equal((await bearer(again.saved.access_token)).status,200)
+  // The reset time alone cuts off older connections, if the cleanup fails.
+  const changed=async()=>(await db.query(`SELECT "updatedAt" AS at FROM account WHERE "providerId"='credential'`)).rows[0].at
+  const old=await changed()
+  await db.query('UPDATE account SET "updatedAt"=now()')
+  assert.equal((await bearer(key)).status,401)
+  assert.equal((await bearer(again.saved.access_token)).status,401)
+  assert.deepEqual(await api('mcp/list'),[])
+  await db.query('UPDATE account SET "updatedAt"=$1',[old])
+  assert.equal((await bearer(key)).status,200)
   assert.ok((await auth('request-password-reset',{email})).ok())
   const reset=decodeURIComponent(messages.at(-1).text.match(/#reset=(\S+)/)[1])
   assert.ok((await auth('reset-password',{token:reset,newPassword:randomUUID()})).ok())
+  assert.ok(await changed()>old)
   assert.equal((await bearer(key)).status,401)
   for(const p of [again,named])assert.equal((await bearer(p.saved.access_token)).status,401)
   assert.ok((await form('/api/auth/oauth2/token',{grant_type:'refresh_token',refresh_token:again.saved.refresh_token,client_id:again.info.client_id})).status>=400)

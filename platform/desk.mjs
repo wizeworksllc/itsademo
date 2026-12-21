@@ -1067,9 +1067,11 @@ async function boot(){
  if(proposal!==null)history.replaceState(null,'',location.pathname)
  // Better Auth sends an assistant's sign-in here with a signed query.
  const oauth=!preview&&/^#(oauth|oauth-consent)\?(.+)$/.exec(location.hash)
+ if(oauth?.[1]==='oauth')return (await import('./desk-oauth.mjs')).resume(oauth[2])
  if(oauth){
+  // Kept until the owner decides, so a reload does not lose the request.
+  sessionStorage.setItem('assistantRequest',oauth[2])
   history.replaceState(null,'',location.pathname)
-  if(oauth[1]==='oauth')return (await import('./desk-oauth.mjs')).resume(oauth[2])
  }
  const route=!preview&&reviewRoute()
  const section=!preview&&/^#([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/(?:(edit|queue|recordings|tools)|(assemble)(?:\/([a-f0-9-]{36}))?))?$/.exec(location.hash)
@@ -1139,10 +1141,8 @@ async function boot(){
   }catch(e){showError(e)}
   finally{working=false}
  }
- if(oauth){
-  const {connectAssistant}=await import('./desk-oauth.mjs')
-  await connectAssistant(oauth[2],ws).catch(showError)
- }
+ const assistant=!preview&&sessionStorage.getItem('assistantRequest')
+ if(assistant)import('./desk-oauth.mjs').then(m=>m.connectAssistant(assistant,ws)).catch(showError)
  if(!preview)window.addEventListener('popstate',()=>{
   $('#masks[open]')?.close()
   $('#project-review')?.close()

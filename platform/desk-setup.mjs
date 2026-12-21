@@ -159,7 +159,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
  }
  async function logout(){
   await authenticate('sign-out')
-  for(const k of ['space','project','pendingReview','pendingWorkspace'])sessionStorage.removeItem(k)
+  for(const k of ['space','project','pendingReview','pendingWorkspace','assistantRequest'])sessionStorage.removeItem(k)
   changes.postMessage('session')
   location.replace('/')
  }

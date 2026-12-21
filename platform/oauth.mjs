@@ -1,9 +1,9 @@
-import { oauthProvider,getOAuthProviderApi,verifyOAuthQueryParams } from '@better-auth/oauth-provider'
+import { oauthProvider,getOAuthProviderApi,getOAuthProviderState,verifyOAuthQueryParams } from '@better-auth/oauth-provider'
 import { cimd } from '@better-auth/cimd'
 import { fetchClientMetadataResource } from '@better-auth/cimd/node'
-import { APIError,createAuthEndpoint,createAuthMiddleware,isAPIError,sessionMiddleware } from 'better-auth/api'
+import { APIError,createAuthEndpoint,createAuthMiddleware,getSessionFromCtx,isAPIError,sessionMiddleware } from 'better-auth/api'
 import { row,transaction } from './database.mjs'
-import { addConnection,dropConnections,pendingMs } from './workspace-mcp.mjs'
+import { addConnection,consented,dropConnections,pendingMs,replaced,sinceReset } from './workspace-mcp.mjs'
 
 // OAuth for MCP clients, the same setup as WizeLens: Better Auth's OAuth
 // provider (open dynamic registration, PKCE, opaque tokens) plus CIMD. Each
@@ -38,21 +38,30 @@ async function clientOf(ctx,query){
   const params=new URLSearchParams(query),id=params.get('client_id')
   const client=id&&await ctx.context.adapter.findOne({model:'oauthClient',where:[{field:'clientId',value:id}]})
   if(!client||client.disabled)throw bad('This assistant is not registered any more. Connect it again.')
-  return {client,redirect:params.get('redirect_uri')}
+  return {client,redirect:params.get('redirect_uri'),issued:Number(params.get('ba_iat'))}
 }
 
-// The grant the session just chose on the consent page.
-const pendingGrant=async(db,session,now)=>(await row(db,`SELECT id FROM mcp_connections
-  WHERE session_id=$1 AND client IS NOT NULL AND created>$2 ORDER BY created DESC LIMIT 1`,session,now-pendingMs))?.id
+// The grant the session just chose on the consent page for this client. Two
+// assistants may ask at once, in two tabs of one session.
+async function pendingGrant(db,session,now){
+  const client=new URLSearchParams((await getOAuthProviderState())?.query).get('client_id')
+  return client&&(await row(db,`SELECT id FROM mcp_connections
+    WHERE session_id=$1 AND client=$2 AND created>$3 ORDER BY created DESC LIMIT 1`,session,client,now-pendingMs))?.id
+}
 
 function grantPlugin(db){
-  // POST /itsademo/oauth-review: the assistant's name and return address.
+  // POST /itsademo/oauth-review: the assistant's name and return address, the
+  // workspaces it already has, and if the sign-in is newer than the request.
   const review=createAuthEndpoint('/itsademo/oauth-review',{method:'POST',use:[sessionMiddleware]},async ctx=>{
-    const {client,redirect}=await clientOf(ctx,ctx.body?.oauth_query)
-    return ctx.json({name:client.name||'An MCP client',destination:where(redirect)})
+    const {client,redirect,issued}=await clientOf(ctx,ctx.body?.oauth_query)
+    const {user,session}=ctx.context.session
+    const {rows}=await db.query(`SELECT DISTINCT c.workspace FROM mcp_connections c
+      WHERE c.owner_id=$1 AND c.client=$2 AND c.expires>$3 AND ${consented}`,[user.id,client.clientId,Date.now()])
+    return ctx.json({name:client.name||'An MCP client',destination:where(redirect),
+      connected:rows.map(r=>r.workspace),fresh:!(new Date(session.createdAt).getTime()<issued)})
   })
   // POST /itsademo/oauth-grant: the owner's choice, saved before the consent.
-  // An older grant of this person to this client ends with its tokens.
+  // The older grant it replaces ends only after the new consent (settle).
   const grant=createAuthEndpoint('/itsademo/oauth-grant',{method:'POST',use:[sessionMiddleware]},async ctx=>{
     const body=ctx.body??{}
     const {client}=await clientOf(ctx,body.oauth_query)
@@ -66,7 +75,6 @@ function grantPlugin(db){
     const now=Date.now()
     try{
       const connection=await transaction(db,async q=>{
-        await dropConnections(q,'c.owner_id=$1 AND c.client=$2',[user.id,client.clientId])
         await q.query('UPDATE "oauthClient" SET last_grant=$2 WHERE "clientId"=$1',[client.clientId,now])
         return addConnection(q,{workspace:body.workspace,owner:user.id,name:(client.name||'MCP client').slice(0,60),
           permissions:[...new Set(permissions)],days:body.days,now,oauth:{client:client.clientId,session:session.id}})
@@ -87,24 +95,46 @@ function grantPlugin(db){
     try{return ctx.json(await getOAuthProviderApi(ctx,opts).requireActiveAccessToken(token))}
     catch(error){if(isAPIError(error))return ctx.json(null);throw error}
   })
-  // Every authorization asks for refresh tokens, so an assistant keeps access
-  // until the owner ends it or the grant expires. It also always shows the
-  // consent page: without that, a second sign-in within pendingMs reuses the
-  // last choice, and the owner cannot pick another workspace.
+  // Every authorization asks for both scopes: without ours, /mcp refuses the
+  // token, and without refresh tokens an assistant loses access in an hour. It
+  // also always shows the consent page: without that, a second sign-in within
+  // pendingMs reuses the last choice, and the owner cannot pick another
+  // workspace. There is no page to select an account, so that prompt goes.
   const ask={
     matcher:ctx=>ctx.path==='/oauth2/authorize',
     handler:createAuthMiddleware(async ctx=>{
       const query={...ctx.query}
       const words=value=>typeof value==='string'?value.split(' ').filter(Boolean):[]
-      const scope=words(query.scope),prompt=words(query.prompt)
-      if(scope.length&&!scope.includes(OFFLINE_SCOPE))query.scope=[...scope,OFFLINE_SCOPE].join(' ')
+      const prompt=words(query.prompt)
+      query.scope=[...new Set([...words(query.scope),...OAUTH_SCOPES])].join(' ')
       // Better Auth runs this again inside the consent POST. Only the browser's
       // own GET asks, or the consent page would never end.
-      if(ctx.request?.method==='GET'&&!prompt.includes('none')&&!prompt.includes('consent'))query.prompt=[...prompt,'consent'].join(' ')
+      if(ctx.request?.method==='GET'&&!prompt.includes('none'))
+        query.prompt=[...new Set([...prompt.filter(p=>p!=='select_account'),'consent'])].join(' ')
       return {context:{query}}
     })
   }
-  return {id:'itsademo-oauth',endpoints:{itsademoOAuthReview:review,itsademoOAuthGrant:grant,itsademoOAuthVerify:verify},hooks:{before:[ask]}}
+  // A client that registers for fewer scopes could not ask for both later.
+  const register={
+    matcher:ctx=>ctx.path==='/oauth2/register',
+    handler:createAuthMiddleware(async ctx=>{
+      if(typeof ctx.body?.scope!=='string')return
+      const scope=[...new Set([...ctx.body.scope.split(' ').filter(Boolean),...OAUTH_SCOPES])].join(' ')
+      return {context:{body:{...ctx.body,scope}}}
+    })
+  }
+  // The new consent exists now, so the grant it replaces ends. If this fails,
+  // cleanGrants does it within a minute.
+  const settle={
+    matcher:ctx=>ctx.path==='/oauth2/consent',
+    handler:createAuthMiddleware(async ctx=>{
+      try{
+        const user=(await getSessionFromCtx(ctx))?.user
+        if(user)await transaction(db,q=>dropConnections(q,'c.owner_id=$1 AND '+replaced,[user.id]))
+      }catch{console.error('Could not end a replaced assistant connection. Will retry.')}
+    })
+  }
+  return {id:'itsademo-oauth',endpoints:{itsademoOAuthReview:review,itsademoOAuthGrant:grant,itsademoOAuthVerify:verify},hooks:{before:[ask,register],after:[settle]}}
 }
 
 export function oauthPlugins(db,origin,clientMetadata=fetchClientMetadataResource){
@@ -118,6 +148,9 @@ export function oauthPlugins(db,origin,clientMetadata=fetchClientMetadataResourc
       resources:resources.map(identifier=>({identifier,name:'ItsaDemo! Workspace',allowedScopes:OAUTH_SCOPES})),
       resourceSeedMode:'merge',
       accessTokenExpiresIn:HOUR,refreshTokenExpiresIn:90*DAY,
+      // A refresh whose answer got lost may be sent again and gets the same
+      // answer. Later reuse is still theft.
+      refreshTokenReuseInterval:30,
       clientPrivileges:()=>false,
       postLogin:{page:CONSENT_PAGE,shouldRedirect:()=>false,consentReferenceId:({session})=>pendingGrant(db,session.id,Date.now())},
       customAccessTokenClaims:({referenceId})=>referenceId?{[GRANT_CLAIM]:referenceId}:{},
@@ -147,22 +180,26 @@ export async function tokenGrant(api,origin,token){
 export const resourceMetadata=origin=>({resource:mcpResource(origin),authorization_servers:[origin+'/api/auth'],
   scopes_supported:OAUTH_SCOPES,bearer_methods_supported:['header'],resource_name:'ItsaDemo! Workspace'})
 
-// A password reset ends every assistant connection, token and consent of that person.
+// A password reset ends every assistant connection, token and consent of that
+// person. The password is already changed here, so a failure must not fail the
+// reset: sinceReset refuses the old connections, and cleanGrants removes them.
 export const forgetAssistants=(db,owner)=>transaction(db,async q=>{
   await dropConnections(q,'c.owner_id=$1',[owner])
   for(const table of ['oauthAccessToken','oauthRefreshToken','oauthConsent'])
     await q.query(`DELETE FROM "${table}" WHERE "userId"=$1`,[owner])
-})
+}).catch(()=>console.error('Could not remove assistant connections after a password reset. Will retry.'))
 
-// Ended and never-consented grants, expired tokens, and clients that nobody
-// connected. Anyone may register, so unused clients go after a day. A client a
-// person once connected stays 90 days, so the assistant can ask again.
+// Ended, replaced and never-consented grants, expired tokens, and clients that
+// nobody connected. Anyone may register, so unused clients go after a day. A
+// client a person once connected stays 90 days after its longest grant, so the
+// assistant can ask again.
 export async function cleanGrants(db){
   const now=Date.now()
-  await transaction(db,q=>dropConnections(q,`c.client IS NOT NULL AND (c.expires<=$1 OR c.created<$2
-    AND NOT EXISTS(SELECT 1 FROM "oauthConsent" k WHERE k."referenceId"=c.id))`,[now,now-pendingMs]))
+  await transaction(db,q=>dropConnections(q,`c.client IS NOT NULL AND (c.expires<=$1 OR ${replaced} OR c.created<$2
+    AND NOT ${consented})`,[now,now-pendingMs]))
+  await transaction(db,q=>dropConnections(q,'NOT '+sinceReset,[]))
   for(const table of ['oauthAccessToken','oauthRefreshToken','oauthClientAssertion'])
     await db.query(`DELETE FROM "${table}" WHERE "expiresAt"<$1`,[new Date(now)])
   await db.query(`DELETE FROM "oauthClient" c WHERE c."createdAt"<$1 AND (c.last_grant IS NULL OR c.last_grant<$2)
-    AND NOT EXISTS(SELECT 1 FROM mcp_connections m WHERE m.client=c."clientId")`,[new Date(now-DAY*1000),now-90*DAY*1000])
+    AND NOT EXISTS(SELECT 1 FROM mcp_connections m WHERE m.client=c."clientId")`,[new Date(now-DAY*1000),now-180*DAY*1000])
 }

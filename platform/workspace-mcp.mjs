@@ -62,12 +62,24 @@ export const pendingMs=10*60000
 // An OAuth grant counts once Better Auth has tied a consent to it.
 export const consented=`(c.client IS NULL OR EXISTS(SELECT 1 FROM "oauthConsent" k WHERE k."referenceId"=c.id))`
 
+// A password reset ends every earlier connection. The reset time itself is the
+// cut-off, so it holds even when the cleanup after a reset fails.
+export const sinceReset=`NOT EXISTS(SELECT 1 FROM account a WHERE a."userId"=c.owner_id
+  AND a."providerId"='credential' AND a."updatedAt">to_timestamp(c.created/1000.0))`
+// An older grant of the same client in the same workspace, once a newer one
+// has its consent. Clients named by a metadata address share one id on every
+// computer, so other workspaces keep theirs.
+export const replaced=`(c.client IS NOT NULL AND EXISTS(SELECT 1 FROM mcp_connections n JOIN "oauthConsent" k ON k."referenceId"=n.id
+  WHERE n.owner_id=c.owner_id AND n.workspace=c.workspace AND n.client=c.client AND (n.created,n.id)>(c.created,c.id)))`
+
 // Keys and OAuth grants share one limit of ten per member and workspace.
 // A key has a fingerprint. An OAuth grant has a client and only gets tokens.
 export async function addConnection(client,{workspace,owner,name,permissions,days,fingerprint=null,now,oauth}){
   await client.query('SELECT pg_advisory_xact_lock(12,hashtext($1))',[owner])
   await dropConnections(client,`c.owner_id=$1 AND (c.expires<=$2 OR NOT ${consented} AND c.created<=$3)`,[owner,now,now-pendingMs])
-  requireThat(!await row(client,'SELECT id FROM mcp_connections WHERE owner_id=$1 AND workspace=$2 OFFSET 9',owner,workspace),
+  // A new sign-in of the same client takes the place of its older grant.
+  requireThat(!await row(client,`SELECT id FROM mcp_connections WHERE owner_id=$1 AND workspace=$2
+    AND ($3::text IS NULL OR client IS DISTINCT FROM $3) OFFSET 9`,owner,workspace,oauth?.client??null),
     409,'Revoke an old connection before creating another.')
   return row(client,`INSERT INTO mcp_connections
     (id,workspace,owner_id,name,fingerprint,permissions,created,expires,client,session_id)
@@ -95,7 +107,7 @@ export async function manageMcp(db,user,action,body){
   const {workspace,id,project,version}=user
   const now=Date.now()
   if(action==='list')return (await db.query(`SELECT ${fields} FROM mcp_connections c
-    WHERE workspace=$1 AND owner_id=$2 AND expires>$3 AND ${consented} ORDER BY created DESC`,[workspace,id,now])).rows
+    WHERE workspace=$1 AND owner_id=$2 AND expires>$3 AND ${consented} AND ${sinceReset} ORDER BY created DESC`,[workspace,id,now])).rows
   if(action==='create'){
     const {name,permissions,days}=body
     requireThat(typeof name==='string'&&name.trim()&&name.length<=60&&[7,30,90].includes(days))
@@ -150,7 +162,7 @@ export async function manageMcp(db,user,action,body){
 const access=where=>`SELECT c.id AS connection,c.workspace,c.owner_id AS id,c.permissions,c.client,w.name
   FROM mcp_connections c JOIN members m ON (m.workspace,m.user_id)=(c.workspace,c.owner_id)
   JOIN "user" u ON u.id=c.owner_id JOIN workspaces w ON w.id=c.workspace
-  WHERE ${where} AND c.expires>$2 AND m.role='owner' AND u."emailVerified"`
+  WHERE ${where} AND c.expires>$2 AND ${sinceReset} AND m.role='owner' AND u."emailVerified"`
 
 export function workspaceMcp({db,origin,library,jobs,validate,changed,oauthGrant,oauthScope}){
   const editLink=(w,p)=>origin+'/workspace#'+w+'/'+p+'/edit'

@@ -224,8 +224,18 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
           res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'public, max-age=300','X-Content-Type-Options':'nosniff'})
           return res.end(JSON.stringify(data))
         }
-        requireThat(authorize || Number(req.headers['content-length'])<=65536,413)
-        if (!authorize) delete req.headers.cookie
+        if (!authorize) {
+          delete req.headers.cookie
+          // Better Auth takes a body that was already read. Some clients send no length.
+          const chunks=[]
+          let size=0
+          for await (const chunk of req) {
+            size+=chunk.length
+            requireThat(size<=65536,413)
+            chunks.push(chunk)
+          }
+          req.body=Buffer.concat(chunks).toString('utf8')
+        }
         req.headers['x-itsademo-peer']=(clientIpHeader && req.headers[clientIpHeader]) || req.socket.remoteAddress
         res.setHeader('Cache-Control','no-store')
         res.setHeader('Referrer-Policy','no-referrer')

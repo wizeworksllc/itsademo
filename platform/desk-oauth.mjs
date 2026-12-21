@@ -16,12 +16,20 @@ async function auth(path,body){
 
 // Signed in now: start the assistant's authorization again. Better Auth
 // sends the browser on to the consent page with a fresh signature.
-export function resume(query){
+export async function resume(query){
  const params=new URLSearchParams([...new URLSearchParams(query)].filter(([key])=>!signing.has(key)))
- // This page has just checked the sign-in. Asking for it again would loop.
+ const prompts=(params.get('prompt')??'').split(' ').filter(Boolean)
+ if(params.has('max_age')||prompts.includes('login')){
+  // The assistant wants a new sign-in. An older session does not count.
+  if(!(await auth('itsademo/oauth-review',{oauth_query:query})).fresh){
+   await auth('sign-out',{})
+   return location.replace('/?workspace#oauth?'+query)
+  }
+ }
+ // That sign-in is done. Asking for it again would loop.
  params.delete('max_age')
- const prompt=(params.get('prompt')??'').split(' ').filter(p=>p&&p!=='login'&&p!=='create').join(' ')
- if(prompt)params.set('prompt',prompt)
+ const rest=prompts.filter(p=>p!=='login'&&p!=='create').join(' ')
+ if(rest)params.set('prompt',rest)
  else params.delete('prompt')
  location.replace('/api/auth/oauth2/authorize?'+params)
 }
@@ -30,35 +38,56 @@ async function finish(query,accept){
  const done=await auth('oauth2/consent',{accept,oauth_query:query})
  const target=done?.url??done?.redirect_uri
  if(!target)throw Error('Unable to return to the assistant. Connect it again.')
+ sessionStorage.removeItem('assistantRequest')
  notify(accept?'Connected. Returning to your assistant.':'Declined. Returning to your assistant.')
  location.assign(target)
+}
+
+// Another dialog may be open. ask() would answer null, which means Cancel here.
+async function free(){
+ const box=document.querySelector('#prompt')
+ while(box.open)await new Promise(done=>box.addEventListener('close',done,{once:true}))
 }
 
 // The owner picks the workspace, permissions and expiry, then approves.
 // The choice is saved first, as one connection that the consent refers to.
 export async function connectAssistant(query,ws){
- let client
- try{client=await auth('itsademo/oauth-review',{oauth_query:query})}
- catch(e){notify(e.message);return}
+ const drop=message=>{sessionStorage.removeItem('assistantRequest');notify(message)}
+ if(Number(new URLSearchParams(query).get('exp'))*1000<Date.now())
+  return drop('This sign-in link has expired. Connect the assistant again.')
+ const client=await auth('itsademo/oauth-review',{oauth_query:query})
  const owned=ws.spaces.filter(s=>s.role==='owner')
- const name=esc(client.name)
  if(!owned.length){
   notify('Only a workspace owner can connect an assistant.')
   return finish(query,false)
  }
  const current=owned.some(s=>s.id===ws.active.id)?ws.active.id:owned[0].id
- const form=await ask('Connect '+client.name+'?',`<p><strong>${name}</strong> wants to use ItsaDemo! through MCP.
+ const connected=owned.filter(s=>client.connected.includes(s.id)).map(s=>esc(s.name))
+ const content=`<p><strong>${esc(client.name)}</strong> wants to use ItsaDemo! through MCP.
    After you connect, you go back to ${where(client.destination)}. Only connect if you started this in your assistant just now.</p>
   <label>Workspace<select name="workspace">${owned.map(s=>
    `<option value="${esc(s.id)}"${s.id===current?' selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
+  ${connected.length?`<p>It is already connected to <strong>${connected.join(', ')}</strong>. Connecting it to the same workspace again replaces that connection, also on your other computers.</p>`:''}
   <p>It can read all scenarios in this workspace, including URLs and sample text.</p>
   <strong>Additional permissions</strong>
   ${Object.entries(permissions).map(([p,text])=>`<label class="row"><input type="checkbox" name="${p}"> ${text}</label>`).join('')}
   <label>Connection expires in<select name="days"><option value="7">7 days</option><option selected value="30">30 days</option><option value="90">90 days</option></select></label>
-  <small>Edits save immediately. You approve each recording on the device. Video access includes private recordings. Revoke this connection in Settings at any time.</small>`,'Connect')
- try{
-  if(form)await auth('itsademo/oauth-grant',{oauth_query:query,workspace:form.workspace,days:Number(form.days),
-   permissions:Object.keys(permissions).filter(p=>form[p])})
-  await finish(query,!!form)
- }catch(e){notify(e.message)}
+  <small>Edits save immediately. You approve each recording on the device. Video access includes private recordings. Revoke this connection in Settings at any time.</small>`
+ // After a failure the same choices come back with the reason, to try again.
+ for(let last,problem='';;){
+  await free()
+  const form=await ask('Connect '+client.name+'?',content,'Connect',undefined,element=>{
+   for(const [key,value] of Object.entries(last??{})){
+    const field=element.elements[key]
+    if(field.type==='checkbox')field.checked=true
+    else field.value=value
+   }
+   element.querySelector('.error').textContent=problem
+  })
+  try{
+   if(form)await auth('itsademo/oauth-grant',{oauth_query:query,workspace:form.workspace,days:Number(form.days),
+    permissions:Object.keys(permissions).filter(p=>form[p])})
+   return await finish(query,!!form)
+  }catch(e){last=form??last;problem=e.message}
+ }
 }
