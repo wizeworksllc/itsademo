@@ -1,9 +1,0 @@
-**
-!mcp/
-!mcp/package.json
-!mcp/package-lock.json
-!mcp/server.mjs
-!mcp/guide.mjs
-!web/
-!web/public/
-!web/public/model.mjs

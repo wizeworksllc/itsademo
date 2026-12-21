@@ -57,6 +57,10 @@ try{
     return rsp.json()
   }
   assert.equal((await page.request.post(url.href,{data:{}})).status(),401)
+  // One origin: the endpoint, its metadata and sign-in share it.
+  const metadata=origin+'/.well-known/oauth-protected-resource/mcp'
+  assert.ok((await fetch(url,{method:'POST'})).headers.get('www-authenticate').includes(`resource_metadata="${metadata}"`))
+  assert.equal((await (await fetch(metadata)).json()).resource,url.href)
   assert.equal((await fetch(url,{method:'POST',headers:{...bearer(key),origin:'https://foreign.example'}})).status,403)
   assert.equal((await fetch(url,{method:'POST',headers:bearer(sha(randomUUID()))})).status,401)
   const connect=async token=>{

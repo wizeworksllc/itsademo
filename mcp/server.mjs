@@ -131,14 +131,14 @@ export function handler(origin,authorize,scope) {
     const end = status => res.writeHead(status).end()
     res.setHeader('Cache-Control','no-store')
     if (req.url === '/healthz' && req.method === 'GET') return end(204)
-    if (req.url !== '/mcp') return end(404)
+    if (req.url !== '/' && req.url !== '/mcp') return end(404)
     if (req.headers.host !== origin.host ||
         (req.headers.origin && req.headers.origin !== origin.origin)) return end(403)
     const workspace=authorize?await authorize(req):null
     if (authorize && !workspace) {
       // RFC 9728: point OAuth clients at the sign-in metadata for this resource.
       res.setHeader('WWW-Authenticate','Bearer realm="ItsaDemo Workspace", resource_metadata="'+
-        new URL('/.well-known/oauth-protected-resource/mcp',origin).href+'"'+(scope?', scope="'+scope+'"':'')+
+        new URL('/.well-known/oauth-protected-resource'+(req.url==='/mcp'?'/mcp':''),origin).href+'"'+(scope?', scope="'+scope+'"':'')+
         (req.headers.authorization?', error="invalid_token"':''))
       return end(401)
     }

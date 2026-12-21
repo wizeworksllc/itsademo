@@ -1,19 +1,19 @@
 # Deploying ItsaDemo!
 
-ItsaDemo runs on the shared WizeWorks AKS cluster (`aks-sparx-prod-cus`) in namespace `itsademo`. [The workflow](../.github/workflows/deploy.yml) builds four images on each push to `main`. The browser image stays outside the normal rollout.
+ItsaDemo runs on the shared WizeWorks AKS cluster (`aks-sparx-prod-cus`) in namespace `itsademo`. [The workflow](../.github/workflows/deploy.yml) builds three images on each push to `main`. The browser image stays outside the normal rollout.
 
 | Host | Service | Source |
 | --- | --- | --- |
 | `itsademo.app` (`www` redirects) | `site` | [deploy/site](site/) — the home and "your AI" pages from `web/public` |
 | `studio.itsademo.app` | `app` | [platform/serve.mjs](../platform/serve.mjs) — API and Studio |
-| `mcp.itsademo.app` | `mcp` | [mcp/server.mjs](../mcp/server.mjs) |
+| `mcp.itsademo.app` | `mcp`, which selects the `app` pods | [platform/workspace-mcp.mjs](../platform/workspace-mcp.mjs) — the MCP endpoint only |
 | (none) | `render` | [platform/render-worker.mjs](../platform/render-worker.mjs) — exports, previews and probes |
 
 The database, vault, storage, routes, DNS and deploy identity live in `wizeworksllc/wize-infrastructure` (`terraform/envs/azure/itsademo.tf`, `terraform/bootstrap-azure/itsademo.tf`). Change them there and release that repository first.
 
 ## How a release works
 
-1. Build `itsademo-platform`, `itsademo-site`, `itsademo-mcp` and `itsademo-record`. Each Dockerfile runs an import check. Pull requests build without pushing.
+1. Build `itsademo-platform`, `itsademo-site` and `itsademo-record`. Each Dockerfile runs an import check. Pull requests build without pushing.
 2. Read secrets from `kv-itsademo-prod-cus`. A missing required secret stops the release.
 3. A Job creates the `itsademo_app` role and gives it the `itsademo` database. The API runs its own migrations at startup as that owner, like the local preview.
 4. Apply [deploy/k8s](k8s/) with every image pinned to the commit SHA.
@@ -38,7 +38,7 @@ Mail is required: without it nobody can verify an account, so the API refuses to
 
 ## Network policy
 
-[network-policy.yaml](k8s/network-policy.yaml) denies all traffic, then allows Caddy to `site`, `app` and `mcp`, `render` to `app`, and `app` to its database subnet and public HTTPS. Cilium is active on the shared cluster. Before another cluster-wide node replacement, review the [ingress interruptions and recording checks](../docs/AKS-RECORDING.md#production-trial-results).
+[network-policy.yaml](k8s/network-policy.yaml) denies all traffic, then allows Caddy to `site` and `app`, `render` to `app`, and `app` to its database subnet and public HTTPS. Cilium is active on the shared cluster. Before another cluster-wide node replacement, review the [ingress interruptions and recording checks](../docs/AKS-RECORDING.md#production-trial-results).
 
 ## Recording and review
 
@@ -48,7 +48,7 @@ The optional API settings `ITSADEMO_CLOUD_STARTS_24H` and `ITSADEMO_WORKSPACE_ME
 
 ## Workspace MCP
 
-The platform image also installs the locked MCP package. Deploy migrations through 024 before serving the new API. Keep `/mcp` and `/mcp/videos/{id}` on the Workspace host, preserve the Authorization header, and exclude those headers and request bodies from logs. The public MCP deployment remains anonymous and needs no new network access. Verify the private endpoint returns 401 without credentials, then test one disposable [Workspace connection](../mcp/README.md#connect-an-assistant-to-workspace) and revoke it.
+The platform image also installs the locked MCP package. The API serves the endpoint on the host in `ITSADEMO_MCP_ORIGIN`, at `/` and `/mcp`, with videos at `/mcp/videos/{id}`. Sign-in stays on the Studio host. Preserve the Authorization header, and exclude those headers and request bodies from logs. The release check verifies that the endpoint returns 401 without credentials and that both metadata addresses answer. After a change, then test one disposable [Workspace connection](../mcp/README.md#connect-an-assistant-to-workspace) and revoke it.
 
 ## External recording rollout
 

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { betterAuth } from 'better-auth'
 import { fromNodeHeaders,toNodeHandler } from 'better-auth/node'
 import { mailer } from './mail.mjs'
-import { oauthPlugins,resourceMetadata,tokenGrant } from './oauth.mjs'
+import { mcpAddresses,oauthPlugins,resourceMetadata,tokenGrant } from './oauth.mjs'
 
 async function signingKey(folder) {
   if (process.env.BETTER_AUTH_SECRET) {
@@ -19,7 +19,8 @@ async function signingKey(folder) {
   return key
 }
 
-export async function accounts(db,origin,folder,{google,send,onPasswordReset,clientMetadata}={}) {
+export async function accounts(db,origin,folder,{google,send,onPasswordReset,clientMetadata,mcpOrigin}={}) {
+  const resources=mcpAddresses(origin,mcpOrigin)
   const secret=await signingKey(folder)
   const mail=mailer(origin,folder,send)
   // A welcome is a courtesy: never let it fail a sign-up or a verification.
@@ -46,7 +47,7 @@ export async function accounts(db,origin,folder,{google,send,onPasswordReset,cli
     user:{create:{after:async user=>{if (user.emailVerified) await welcome(user)}}}},
     rateLimit:{enabled:true,storage:'database',window:60,max:60},
     telemetry:{enabled:false},
-    plugins:oauthPlugins(db,origin,clientMetadata)
+    plugins:oauthPlugins(db,resources,clientMetadata)
   })
   const paths=new Set(['sign-up/email','sign-in/email','sign-out','send-verification-email',
     'verify-email','request-password-reset','reset-password',
@@ -55,15 +56,16 @@ export async function accounts(db,origin,folder,{google,send,onPasswordReset,cli
   if (google) paths.add('sign-in/social')
   return {
     watchKey:createHmac('sha256',secret).update('itsademo/watch/v1').digest(),
-    settings:{google:!!google,localMail:!send},
+    settings:{google:!!google,localMail:!send,mcp:resources[0]},
     deliver:mail.deliver,
     paths,
     // Metadata for MCP clients (RFC 8414 and 9728), and the grant behind a token.
     async metadata(path) {
-      if (path.startsWith('/.well-known/oauth-protected-resource')) return resourceMetadata(origin)
+      if (path.startsWith('/.well-known/oauth-protected-resource'))
+        return resourceMetadata(origin,path.endsWith('/mcp')?resources.at(-1):resources[0])
       return await auth.api.getOAuthServerConfig({request:new Request(origin+path,{headers:{accept:'application/json'}}),asResponse:false})
     },
-    grant:token=>tokenGrant(auth.api,origin,token),
+    grant:token=>tokenGrant(auth.api,resources,token),
     handle:toNodeHandler(async request=>{
       const url=new URL(request.url)
       const path=url.pathname.slice('/api/auth/'.length)

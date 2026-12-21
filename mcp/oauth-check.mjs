@@ -7,6 +7,8 @@ import {randomUUID,createHash,randomBytes} from 'node:crypto'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
+import {createServer} from 'node:net'
+import {once} from 'node:events'
 import {chromium} from 'playwright'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -42,8 +44,14 @@ class Provider {
   invalidateCredentials(){}
 }
 try{
-  server=await start({folder,database:config,port:0,workers:false,authOptions:{send:async m=>messages.push(m),clientMetadata}})
-  const {origin}=server,url=new URL(origin+'/mcp')
+  // As in production, assistants use their own host and sign-in stays on Studio.
+  const probe=createServer().listen(0,'127.0.0.1')
+  await once(probe,'listening')
+  const {port}=probe.address()
+  await new Promise(done=>probe.close(done))
+  const mcpOrigin='http://localhost:'+port
+  server=await start({folder,database:config,port,mcpOrigin,workers:false,authOptions:{send:async m=>messages.push(m),clientMetadata}})
+  const {origin}=server,url=new URL(mcpOrigin)
   const json=async(path,init)=>{const r=await fetch(origin+path,init);return {status:r.status,body:await r.json().catch(()=>null),headers:r.headers}}
   const form=(path,values)=>json(path,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(values)})
   const register=body=>json('/api/auth/oauth2/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
@@ -53,11 +61,22 @@ try{
   assert.equal(refused.status,401)
   assert.match(challenge,/scope="itsademo:workspace offline_access"/)
   const pointer=/resource_metadata="([^"]+)"/.exec(challenge)?.[1]
-  assert.equal(pointer,origin+'/.well-known/oauth-protected-resource/mcp')
+  assert.equal(pointer,mcpOrigin+'/.well-known/oauth-protected-resource')
+  const withPath=await fetch(mcpOrigin+'/mcp',{method:'POST'})
+  assert.ok(withPath.headers.get('www-authenticate').includes(pointer+'/mcp"'))
+  assert.equal((await (await fetch(pointer+'/mcp')).json()).resource,mcpOrigin+'/mcp')
+  // Each host serves only its own part.
+  for(const path of ['/workspace','/desk.mjs','/auth-settings','/api/auth/oauth2/authorize','/api/auth/get-session','/v1/workspace','/?x=1','/mcp/other'])
+    assert.equal((await fetch(mcpOrigin+path)).status,404,path)
+  for(const path of ['/mcp','/mcp/videos/'+randomUUID(),'/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp'])
+    assert.equal((await fetch(origin+path)).status,404,path)
+  assert.equal((await fetch(mcpOrigin+'/mcp/videos/'+randomUUID())).status,401)
+  assert.equal((await (await fetch(origin+'/auth-settings')).json()).mcp,mcpOrigin)
+  assert.equal((await (await fetch(mcpOrigin+'/.well-known/oauth-authorization-server')).json()).issuer,origin+'/api/auth')
   assert.match((await fetch(url,{method:'POST',headers:{Authorization:'Bearer iad_at_'+'x'.repeat(40)}})).headers.get('www-authenticate'),/error="invalid_token"/)
-  const resource=await json(new URL(pointer).pathname)
-  assert.deepEqual([resource.body.resource,resource.body.authorization_servers],[url.href,[origin+'/api/auth']])
-  assert.equal(resource.headers.get('access-control-allow-origin'),'*')
+  const found=await fetch(pointer),resource=await found.json()
+  assert.deepEqual([resource.resource,resource.authorization_servers],[mcpOrigin,[origin+'/api/auth']])
+  assert.equal(found.headers.get('access-control-allow-origin'),'*')
   const meta=(await json('/.well-known/oauth-authorization-server/api/auth')).body
   assert.equal(meta.issuer,origin+'/api/auth')
   assert.deepEqual(meta.code_challenge_methods_supported,['S256'])
@@ -350,6 +369,9 @@ try{
   scope['X-Project']=home.selected.id
   const again=new Provider('Reset assistant')
   await connect(again,{workspace:home.active.id})
+  // Clients from before the endpoint moved have no link to its new address.
+  // They can still sign in, and refresh below.
+  await db.query('DELETE FROM "oauthClientResource"')
   const {sealed,query}=await (await auth('itsademo/oauth-review',{oauth_query:await signed(link())})).json()
   assert.equal((await (await auth('itsademo/oauth-review',{sealed})).json()).query,query)
   // Signing out of the browser does not disconnect an assistant.

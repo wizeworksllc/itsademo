@@ -217,7 +217,7 @@ test('email confirmation, recovery, session revocation and Google redirect',asyn
   })
   const auth=(path,data={})=>fetch(origin+'/api/auth/'+path,{method:'POST',
     headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(data)})
-  assert.deepEqual(await (await fetch(origin+'/auth-settings')).json(),{google:true,localMail:false})
+  assert.deepEqual(await (await fetch(origin+'/auth-settings')).json(),{google:true,localMail:false,mcp:origin+'/mcp'})
   const redirect=await auth('sign-in/social',{provider:'other',callbackURL:'https://foreign.invalid',scopes:['extra']})
   assert.equal(redirect.status,200)
   const url=new URL((await redirect.json()).url)

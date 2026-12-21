@@ -4,17 +4,17 @@ Use the assistant that already understands the feature. It can get a machine-rea
 
 ## Connect an assistant to Workspace
 
-The private endpoint runs in the Workspace API at `https://studio.itsademo.app/mcp`. A local preview uses its own origin. The anonymous service stays separate and receives no workspace key. There are two ways to connect. Both create a connection in Settings with the same permissions, limit and revocation.
+The hosted endpoint is `https://mcp.itsademo.app`. The Workspace API serves it on that host, and sign-in stays on `https://studio.itsademo.app`. `https://mcp.itsademo.app/mcp` is the same endpoint, for clients that expect a path. Every call needs a connection. A local preview has one origin and serves the endpoint at `/mcp`. Settings always shows the right address. There are two ways to connect. Both create a connection in Settings with the same permissions, limit and revocation.
 
 1. **OAuth sign-in.** Use this for Claude, ChatGPT and other clients that add a remote MCP server by URL. Add the server URL as a custom connector. The client discovers sign-in, registers itself and opens Workspace. Sign in, choose the workspace, permissions and expiry, then choose **Connect**. **Cancel** tells the client that access was denied. Only connect if you started the sign-in in your assistant just now.
-2. **Access key.** Use this for clients that accept a bearer token, such as Claude Code. Open **Settings → AI assistant connections → Manage connections → New connection**. Give each client its own name and expiry. Put the one-time key in the client's protected bearer token field, for example `claude mcp add --transport http itsademo https://studio.itsademo.app/mcp --header "Authorization: Bearer <key>"`. Never include the key in a prompt, file committed to Git, query parameter or project.
+2. **Access key.** Use this for clients that accept a bearer token, such as Claude Code. Open **Settings → AI assistant connections → Manage connections → New connection**. Give each client its own name and expiry. Put the one-time key in the client's protected bearer token field, for example `claude mcp add --transport http itsademo https://mcp.itsademo.app --header "Authorization: Bearer <key>"`. Never include the key in a prompt, file committed to Git, query parameter or project.
 3. Reading scenarios includes saved URLs, inputs and narration. Grant **Create and edit**, **Request recordings**, or **View and download videos** only as needed. Edits take effect immediately. Video access covers all completed videos in the workspace, including private ones.
 4. Ask your assistant to list scenarios and confirm the workspace, then create or edit a scenario. Review the steps and choose a paired device. Explicitly approve the actions on that device. For an extension take, choose private upload and keep the original Workspace tab open. Local-only files are never retrieved.
 5. Revoke a connection in the same panel. Revocation blocks subsequent calls and clears pending browser invitations. Already approved work can finish. Use the queue to cancel an existing computer job. Revoke immediately if you lose a key. A password reset revokes every key and OAuth connection of that account.
 
 ### OAuth details
 
-Sign-in uses Better Auth with `@better-auth/oauth-provider` and `@better-auth/cimd`, the same setup as WizeLens. `platform/oauth.mjs` holds the options and the consent rules. The flow follows the [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization). A call without a valid token gets `401` with `resource_metadata` pointing at `/.well-known/oauth-protected-resource/mcp`. The issuer is `<origin>/api/auth`. Its metadata is at `/.well-known/oauth-authorization-server/api/auth`.
+Sign-in uses Better Auth with `@better-auth/oauth-provider` and `@better-auth/cimd`, the same setup as WizeLens. `platform/oauth.mjs` holds the options and the consent rules. The flow follows the [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization). A call without a valid token gets `401` with `resource_metadata` pointing at `/.well-known/oauth-protected-resource` on the host it called, plus `/mcp` if the call used that path. The issuer is `https://studio.itsademo.app/api/auth`. Its metadata is at `/.well-known/oauth-authorization-server/api/auth`. The assistant host serves only the endpoint and metadata. The Studio host then answers 404 at `/mcp`.
 
 | Item | Behavior |
 | --- | --- |
@@ -54,11 +54,11 @@ A browser invitation lasts ten minutes. While awaiting approval, `deviceOnline` 
 
 Recorder 0.5.8 and later also report `local_only` and bind the exact job at upload start. With older versions, `reviewing` can include local processing or transfer until submission. Follow `uploading`, `queued` and `rendering` through `completed`. Only `completed` confirms a finished video. For `failed`, `declined`, `cancelled`, `disconnected` or `no_upload` (two hours), check the instructions and local review tab. If Workspace was closed, check `list_recordings` and verify the specific ID before downloading. Avoid polling more often than every few seconds. Never retry a failed take automatically. CLI requests use a fresh profile, require confirmation in the terminal and save privately to Workspace. A private sign-in step needs a browser.
 
-Give the person the signed-in `reviewUrl`. For programmatic transfers, call `get_recording`, then use MCP `resources/read` on `resourceTemplate` with zero-based part numbers through `parts - 1`. Decode each blob from base64 and concatenate in order. Verify the byte count and SHA-256 checksum. A client can also stream the MP4 from `downloadUrl` using the same bearer header at the configured Workspace origin. Range requests are supported. Keep the key out of URLs, logs and redirects. No public link is created.
+Give the person the signed-in `reviewUrl`. For programmatic transfers, call `get_recording`, then use MCP `resources/read` on `resourceTemplate` with zero-based part numbers through `parts - 1`. Decode each blob from base64 and concatenate in order. Verify the byte count and SHA-256 checksum. A client can also stream the MP4 from `downloadUrl` using the same bearer header. Range requests are supported. Keep the key out of URLs, logs and redirects. No public link is created.
 
 ### Local verification
 
-Install the root, platform and MCP packages, start local PostgreSQL, and run `npm run test:mcp --prefix platform`. This uses disposable accounts, a test database and a real CLI recording. Run `npm run test:devices --prefix platform` for extension approval, private upload, exact take tracking and playback. The OAuth check signs in through a real browser with the SDK client. Production deployment requires migrations through 027 and the platform image with MCP dependencies. The public service can be deployed independently.
+Install the root, platform and MCP packages, start local PostgreSQL, and run `npm run test:mcp --prefix platform`. This uses disposable accounts, a test database and a real CLI recording. Run `npm run test:devices --prefix platform` for extension approval, private upload, exact take tracking and playback. The OAuth check signs in through a real browser with the SDK client. Production deployment requires migrations through 027 and the platform image with MCP dependencies.
 
 ## Work from a checkout
 
@@ -75,9 +75,9 @@ Use only test values. Leave voice off for model-free recording. The CLI has an o
 
 For [private sign-in in the extension](../docs/BROWSER-EXTENSION.md), put `{"action":"signIn"}` before any login interaction. Add a visibility check after the checkpoint. The author signs in privately and resumes in their application tab. For these projects, `compile_demo` returns `script: null`. Validate the project with `node bin/itsademo.js validate demo.itsademo.json`, import it and use **Record video** in the linked tab.
 
-## Public Streamable HTTP service
+## Authoring tools
 
-The hosted endpoint is `https://mcp.itsademo.app/mcp`. Use tool discovery to check which features are available on the connected release.
+These three tools read nothing from the workspace. Every connection has them.
 
 | Tool | Input | Result |
 | --- | --- | --- |
@@ -87,9 +87,9 @@ The hosted endpoint is `https://mcp.itsademo.app/mcp`. Use tool discovery to che
 
 The review link contains the entire draft in its URL fragment. Anyone who sees the link can decode it. It can appear in browser history, chat transcripts and logs. Never include private data. Start addresses with query strings or fragments are rejected. Payloads over 8,000 encoded characters require a project file. Use **Scenarios → Import** for local files. The recording browser always requires confirmation.
 
-The HTTP process uses the [MCP SDK](https://modelcontextprotocol.io/docs/sdk). Each request gets a new transport. The three public tools are deterministic, stateless and read-only. They do not open target URLs, execute commands, access profiles, save files, retrieve private workspace state or take a full chat transcript as input. The compiler checks the supported Workspace subset. Use the actual CLI for final validation.
+Each request gets a new transport from the [MCP SDK](https://modelcontextprotocol.io/docs/sdk). The three authoring tools are deterministic, stateless and read-only. They do not open target URLs, execute commands, access profiles, save files, retrieve private workspace state or take a full chat transcript as input. The compiler checks the supported Workspace subset. Use the actual CLI for final validation.
 
-A remote tool receives the arguments the client sends. Keep secrets, customer data and private addresses out of those arguments. The service holds input in memory for processing and returns a response. Infrastructure and client logging need separate review.
+A remote tool receives the arguments the client sends. Keep secrets, customer data and private addresses out of those arguments. The endpoint holds input in memory for processing and returns a response. Infrastructure and client logging need separate review.
 
 ## Verify locally
 
@@ -101,18 +101,13 @@ node mcp/check.mjs
 node mcp/server.mjs
 ```
 
-The check starts a temporary loopback endpoint and runs an SDK client through discovery, compilation, error handling and CLI parsing. The standalone server defaults to `http://127.0.0.1:4180/mcp` for development. A cloud client needs a reachable HTTPS deployment.
+The check starts a temporary loopback endpoint and runs an SDK client through discovery, compilation, error handling and CLI parsing. `node mcp/server.mjs` serves only the three authoring tools, without sign-in, at `http://127.0.0.1:4180/mcp`. It is for local development and is not deployed.
 
-## Deploy the public service separately
+## Deploy
 
-```powershell
-docker build -f mcp/Dockerfile -t itsademo-mcp:preview .
-docker run --rm --read-only -p 127.0.0.1:4180:4180 -e MCP_ORIGIN=https://mcp.itsademo.app itsademo-mcp:preview
-```
+The platform image contains the endpoint. Set `ITSADEMO_MCP_ORIGIN` to its HTTPS origin and send that host to the same service as Studio. Leave the setting out to serve `/mcp` on the public origin.
 
-The container uses a non-root user, the dedicated lockfile and a small allowlist of files. It contains no recorder or customer footage. The example binds the host port on loopback for a reverse proxy on the same machine. Supply `MCP_ORIGIN` as the exact external HTTPS origin without a path. `PORT` defaults to 4180. External binding requires an HTTPS origin. TLS terminates at the proxy.
-
-- Forward `POST /mcp` and preserve the public Host, content type, Accept and MCP headers. Use `GET /healthz` for readiness. The stateless service does not provide a persistent event stream. GET and DELETE at the MCP endpoint return 405.
-- Requests are limited to 64 KiB of JSON. An Origin header, when present, must match the configured public origin. Keep proxy body logging off. Set a rate limit, concurrency limit and timeouts at the gateway. Permit no outbound connections from this service.
-- Keep this public host anonymous. The separate Workspace endpoint authenticates each request, uses hashed keys with workspace permissions and never accepts browser cookies as MCP authorization. Recheck the public endpoint through actual assistant clients before advertising it.
+- Preserve the Host, Authorization, content type, Accept and MCP headers. There is no persistent event stream, so GET and DELETE return 405 for a connected client.
+- Exclude Authorization headers and request bodies from proxy logs.
+- An Origin header, when present, must match the assistant host. Browser cookies are never accepted as MCP authorization.
 - Publish privacy and support information, prepare a test workflow, review the [OpenAI plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines) and [Claude directory submission process](https://claude.com/changelog/claude-directory-submission-portal), then submit separately. A working MCP endpoint alone does not confer a listing.

@@ -38,6 +38,7 @@ import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 // OAuth routes for MCP clients. The consent page's own routes stay same-origin.
 const wellKnown=/^\/\.well-known\/oauth-(?:protected-resource(?:\/mcp)?|authorization-server(?:\/api\/auth)?)$/
+const assistantPath=/^\/(?:mcp(?:\/videos\/[^/]+)?)?$/
 const authorizePath='/api/auth/oauth2/authorize'
 const openOAuth=new Set([authorizePath,'/api/auth/oauth2/token','/api/auth/oauth2/register','/api/auth/oauth2/revoke'])
 const assets=new Map([
@@ -100,7 +101,7 @@ export function recordingTrial(value,now=Date.now()) {
 }
 
 // Hosted settings come from serve.mjs. Keep loopback defaults for the preview.
-export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHost,clientIpHeader,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
+export async function start({port=4175,host='127.0.0.1',publicOrigin,mcpOrigin,internalHost,clientIpHeader,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
   dockerRender=false,dockerRecord=false,recordWorkers=1,runnerToken,runnerTrial,site,liveSites,publicSites=false,liveMicrosoft=false,
   projectResources=false,authOptions,storage={},database,sessionCache,launchRecorder,cloudStarts,mediaBytes}={}) {
   const trial=recordingTrial(runnerTrial)
@@ -207,8 +208,13 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       }
       // In-cluster workers reach the API by its Service name. That host only serves worker routes.
       const internal=!!internalHost && req.headers.host===internalHost
-      requireThat(origin && library && (internal?/^\/v1\/(render|runner)\//.test(path):req.headers.host===new URL(origin).host),403)
+      // Assistants have their own host in production. It serves the MCP endpoint and
+      // its metadata, never Studio, and Studio then has no MCP endpoint.
+      const assistant=!!mcpOrigin && req.headers.host===new URL(mcpOrigin).host
+      requireThat(origin && library && (internal?/^\/v1\/(render|runner)\//.test(path):assistant || req.headers.host===new URL(origin).host),403)
       const pathname=path.split('?')[0]
+      if (assistant) requireThat(assistantPath.test(path) || wellKnown.test(pathname),404)
+      else if (mcpOrigin) requireThat(!/^\/(mcp|\.well-known\/oauth-protected-resource)(\/|$)/.test(pathname),404)
       if (wellKnown.test(pathname) || openOAuth.has(pathname)) {
         // MCP clients call these from servers or other origins, never with our cookies.
         const authorize=pathname===authorizePath
@@ -241,7 +247,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
         res.setHeader('Referrer-Policy','no-referrer')
         return await identity.handle(req,res)
       }
-      if (path==='/mcp' || path.startsWith('/mcp/videos/')) return await mcp(req,res)
+      if (assistant || path==='/mcp' || path.startsWith('/mcp/videos/')) return await mcp(req,res)
       if(req.method==='GET'&&path==='/recorder-version.json'){
         const {version}=JSON.parse(await readFile(new URL('../extension/manifest.json',import.meta.url),'utf8'))
         // The downloadable recorder ships independently of store review.
@@ -632,10 +638,10 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     await once(server,'listening')
     origin=publicOrigin ?? 'http://127.0.0.1:'+server.address().port
     await validate(fixtureRevision(origin))
-    identity=await accounts(db,origin,folder,{...authOptions,onPasswordReset:user=>forgetAssistants(db,user.id)})
+    identity=await accounts(db,origin,folder,{...authOptions,mcpOrigin,onPasswordReset:user=>forgetAssistants(db,user.id)})
     shares=sharing(db,identity.watchKey,origin)
     library=workspaces(db,origin,brands)
-    mcp=workspaceMcp({db,origin,library,jobs,validate,changed:(w,p)=>hints.changed(w,p),oauthGrant:identity.grant,
+    mcp=workspaceMcp({db,origin,mcpOrigin,library,jobs,validate,changed:(w,p)=>hints.changed(w,p),oauthGrant:identity.grant,
       oauthScope:OAUTH_SCOPES.join(' ')})
     const notify=notices(db,identity.deliver,origin,{inline:pictures.inline,picture:async(workspace,id)=>{
       const token=await pictures.create(workspace,id)

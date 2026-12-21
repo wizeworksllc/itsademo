@@ -20,7 +20,11 @@ const LOGIN_PAGE='/workspace#oauth'
 const CONSENT_PAGE='/workspace#oauth-consent'
 const extra=['edit','record','videos']
 const HOUR=3600,DAY=24*HOUR
-export const mcpResource=origin=>origin+'/mcp'
+// The hosted endpoint has its own host, with sign-in on the Studio host. A local
+// preview has one origin and serves it at /mcp. People get the first address.
+// Clients may also name the others (RFC 8707), and URL parsers add the slash.
+export const mcpAddresses=(origin,mcpOrigin=origin)=>mcpOrigin===origin?[origin+'/mcp']:
+  [mcpOrigin,mcpOrigin+'/',mcpOrigin+'/mcp']
 
 const bad=message=>new APIError('BAD_REQUEST',{message})
 const where=uri=>{
@@ -157,8 +161,7 @@ function grantPlugin(db){
   return {id:'itsademo-oauth',endpoints:{itsademoOAuthReview:review,itsademoOAuthGrant:grant,itsademoOAuthVerify:verify},hooks:{before:[ask,register],after:[settle]}}
 }
 
-export function oauthPlugins(db,origin,clientMetadata=fetchClientMetadataResource){
-  const resources=[mcpResource(origin)]
+export function oauthPlugins(db,resources,clientMetadata=fetchClientMetadataResource){
   return [
     oauthProvider({
       scopes:OAUTH_SCOPES,loginPage:LOGIN_PAGE,consentPage:CONSENT_PAGE,disableJwtPlugin:true,
@@ -166,7 +169,9 @@ export function oauthPlugins(db,origin,clientMetadata=fetchClientMetadataResourc
       allowDynamicClientRegistration:true,allowUnauthenticatedClientRegistration:true,
       clientRegistrationDefaultApplicationType:'infer',clientRegistrationDefaultResources:resources,
       resources:resources.map(identifier=>({identifier,name:'ItsaDemo! Workspace',allowedScopes:OAUTH_SCOPES})),
-      resourceSeedMode:'merge',
+      // Every address is this one endpoint. A client that signed in before an
+      // address changed must be able to ask for the new one.
+      resourceSeedMode:'merge',enforcePerClientResources:false,
       accessTokenExpiresIn:HOUR,refreshTokenExpiresIn:90*DAY,
       // A refresh whose answer got lost may be sent again and gets the same
       // answer. Later reuse is still theft.
@@ -186,18 +191,18 @@ export function oauthPlugins(db,origin,clientMetadata=fetchClientMetadataResourc
 }
 
 // The grant behind an access token that names this MCP endpoint, or null.
-export async function tokenGrant(api,origin,token){
+export async function tokenGrant(api,resources,token){
   const claims=await api.itsademoOAuthVerify({body:{token}})
   if(!claims)return null
   const scopes=typeof claims.scope==='string'?claims.scope.split(' '):[]
   const aud=claims.aud===undefined?[]:[claims.aud].flat()
-  if(!scopes.includes(MCP_SCOPE)||!aud.every(a=>a===mcpResource(origin))||typeof claims[GRANT_CLAIM]!=='string'||
+  if(!scopes.includes(MCP_SCOPE)||!aud.every(a=>resources.includes(a))||typeof claims[GRANT_CLAIM]!=='string'||
      typeof claims.sub!=='string'||typeof claims.client_id!=='string')return null
   return {grant:claims[GRANT_CLAIM],user:claims.sub,client:claims.client_id}
 }
 
 // RFC 9728: where a client that got a 401 finds how to sign in.
-export const resourceMetadata=origin=>({resource:mcpResource(origin),authorization_servers:[origin+'/api/auth'],
+export const resourceMetadata=(origin,resource)=>({resource,authorization_servers:[origin+'/api/auth'],
   scopes_supported:OAUTH_SCOPES,bearer_methods_supported:['header'],resource_name:'ItsaDemo! Workspace'})
 
 // A password reset ends every assistant connection, token and consent of that

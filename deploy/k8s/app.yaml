@@ -34,6 +34,7 @@ spec:
           ports: [{ name: http, containerPort: 4175 }]
           env:
             - { name: ITSADEMO_PUBLIC_ORIGIN, value: https://studio.itsademo.app }
+            - { name: ITSADEMO_MCP_ORIGIN, value: https://mcp.itsademo.app }
             - { name: ITSADEMO_INTERNAL_HOST, value: app.itsademo.svc.cluster.local }
             - { name: ITSADEMO_DATA_DIR, value: /tmp/itsademo }
             - { name: ITSADEMO_MEDIA_CONTAINER, value: itsademo-private }
@@ -64,6 +65,16 @@ apiVersion: v1
 kind: Service
 metadata:
   name: app
+spec:
+  selector: { app.kubernetes.io/name: app }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+# Caddy sends mcp.itsademo.app here. The API serves the MCP endpoint on that host.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp
 spec:
   selector: { app.kubernetes.io/name: app }
   ports:
