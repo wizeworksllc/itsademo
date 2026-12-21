@@ -18,7 +18,7 @@ Sign-in uses Better Auth with `@better-auth/oauth-provider` and `@better-auth/ci
 
 | Item | Behavior |
 | --- | --- |
-| Registration | A client names itself with an HTTPS metadata address (CIMD) or registers at `/api/auth/oauth2/register` (RFC 7591). Clients that nobody connects are removed after a day. |
+| Registration | A client names itself with an HTTPS metadata address (CIMD) or registers at `/api/auth/oauth2/register` (RFC 7591). Clients that nobody connects are removed after a day. A metadata document is read once an hour. While its site is down, the last good one counts for a day. |
 | Sign-in | `/api/auth/oauth2/authorize`, authorization code with PKCE `S256`. The consent page is in Workspace and receives a signed query in the URL fragment. |
 | Connection | The owner's choice of workspace, permissions and expiry is saved as one connection. Every token refers to it. Each MCP call checks the token, the connection and the workspace ownership again. |
 | Scopes | `itsademo:workspace` and `offline_access`. Tool permissions belong to the connection, not to the scope. |

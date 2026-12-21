@@ -25,8 +25,12 @@ const callback='http://127.0.0.1:47999/callback'
 // reads public addresses, so the test answers this one itself.
 const document={client_id:'https://client.example/oauth/client.json',client_name:'Metadata assistant',redirect_uris:[callback],
   grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none'}
-const clientMetadata=async input=>String(input instanceof Request?input.url:input)===document.client_id?
-  Response.json(document,{headers:{'Cache-Control':'max-age=300'}}):new Response('no',{status:404})
+const site={asked:0,status:200}
+const clientMetadata=async input=>{
+  if(String(input instanceof Request?input.url:input)!==document.client_id)return new Response('no',{status:404})
+  site.asked++
+  return site.status===200?Response.json(document,{headers:{'Cache-Control':'no-store'}}):new Response('down',{status:site.status})
+}
 let server,browser
 class Provider {
   constructor(name){this.name=name}
@@ -246,6 +250,9 @@ try{
   const wrong=(await consent(link(),{grant:['videos']})).searchParams.get('code')
   assert.ok((await exchange(wrong,randomBytes(32).toString('base64url'))).status>=400)
   // The page shows again right after an approval, and prompt=login does not loop.
+  const silent=await page.request.get(link({prompt:'none'}),{maxRedirects:0,headers:{accept:'text/html'}})
+  const answer=new URL(silent.headers().location)
+  assert.deepEqual([answer.searchParams.get('error'),answer.searchParams.get('code')],['consent_required',null])
   const code=(await consent(link({prompt:'login'}),{grant:['videos'],workspace:second,login:true})).searchParams.get('code')
   const granted=await exchange(code,verifier)
   assert.equal(granted.status,200,JSON.stringify(granted.body))
@@ -376,7 +383,29 @@ try{
   await connect(named,{workspace:home.active.id})
   assert.equal(named.info.client_id,document.client_id)
   assert.equal((await db.query('SELECT name FROM mcp_connections WHERE client=$1',[document.client_id])).rows[0].name,'Metadata assistant')
-  console.log('Sign-in of a client named by its metadata address passed.')
+  // Its document says no-store, but each call does not ask for it again.
+  const asked=site.asked
+  for(let i=0;i<3;i++)assert.equal((await bearer(named.saved.access_token)).status,200)
+  assert.equal(site.asked,asked)
+  // Its site goes down. The last good document counts for a day. After that
+  // the answer is "try again", never "bad token", which drops the connection.
+  // The server's clock moves, because its cache is in memory. The token's end moves too.
+  const realNow=Date.now
+  const later=async hours=>{
+    Date.now=()=>realNow()+hours*3600000
+    try{return (await bearer(named.saved.access_token)).status}
+    finally{Date.now=realNow}
+  }
+  await db.query(`UPDATE "oauthAccessToken" SET "expiresAt"=now()+interval '3 days' WHERE "clientId"=$1`,[document.client_id])
+  site.status=503
+  assert.equal(await later(2),200)
+  assert.ok(site.asked>asked)
+  assert.equal(await later(30),503)
+  site.status=200
+  assert.equal(await later(31),200)
+  assert.equal((await bearer('iad_at_'+'x'.repeat(40))).status,401)
+  await db.query(`UPDATE "oauthAccessToken" SET "expiresAt"=now()+interval '1 hour' WHERE "clientId"=$1`,[document.client_id])
+  console.log('Sign-in of a client named by its metadata address, also while its site is down, passed.')
 
   // Cleanup removes a stranger's old client, not one a person connected.
   const {client_id:unused}=(await register({client_name:'Unused',redirect_uris:['http://127.0.0.1:47999/cb'],token_endpoint_auth_method:'none'})).body
