@@ -10,7 +10,8 @@ const where=d=>d.kind==='web'?`<strong>${esc(d.name)}</strong>`:
 async function auth(path,body){
  const res=await fetch('/api/auth/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
  const result=await res.json().catch(()=>null)
- if(!res.ok)throw Error(res.status===429?'Too many attempts. Wait a minute and try again.':result?.message||'Unable to connect the assistant. Try again.')
+ if(!res.ok)throw Object.assign(Error(res.status===429?'Too many attempts. Wait a minute and try again.':
+  result?.message||'Unable to connect the assistant. Try again.'),{status:res.status})
  return result
 }
 
@@ -20,8 +21,14 @@ export async function resume(query){
  const params=new URLSearchParams([...new URLSearchParams(query)].filter(([key])=>!signing.has(key)))
  const prompts=(params.get('prompt')??'').split(' ').filter(Boolean)
  if(params.has('max_age')||prompts.includes('login')){
-  // The assistant wants a new sign-in. An older session does not count.
-  if(!(await auth('itsademo/oauth-review',{oauth_query:query})).fresh){
+  // The assistant wants a new sign-in. An older session does not count. Anyone
+  // can make such a link, so only the person ends the session. An expired link
+  // (400) starts again below with a fresh signature.
+  const client=await auth('itsademo/oauth-review',{oauth_query:query}).catch(e=>{if(e.status===400)return null;throw e})
+  if(!client)return location.replace('/api/auth/oauth2/authorize?'+params)
+  if(!client.fresh){
+   if(!await ask('Sign in again?',`<p><strong>${esc(client.name)}</strong> asks you to sign in again before it connects. This signs you out of ItsaDemo! in this browser.</p>`,'Sign in again'))
+    return location.replace('/workspace')
    await auth('sign-out',{})
    return location.replace('/?workspace#oauth?'+query)
   }
@@ -53,9 +60,13 @@ async function free(){
 // The choice is saved first, as one connection that the consent refers to.
 export async function connectAssistant(query,ws){
  const drop=message=>{sessionStorage.removeItem('assistantRequest');notify(message)}
- if(Number(new URLSearchParams(query).get('exp'))*1000<Date.now())
-  return drop('This sign-in link has expired. Connect the assistant again.')
- const client=await auth('itsademo/oauth-review',{oauth_query:query})
+ let client
+ try{client=await auth('itsademo/oauth-review',{oauth_query:query})}
+ catch(e){
+  // Only the server knows if the link still counts. Other failures keep it for a reload.
+  if(e.status===400)return drop(e.message)
+  throw e
+ }
  const owned=ws.spaces.filter(s=>s.role==='owner')
  if(!owned.length){
   notify('Only a workspace owner can connect an assistant.')
@@ -88,6 +99,11 @@ export async function connectAssistant(query,ws){
    if(form)await auth('itsademo/oauth-grant',{oauth_query:query,workspace:form.workspace,days:Number(form.days),
     permissions:Object.keys(permissions).filter(p=>form[p])})
    return await finish(query,!!form)
-  }catch(e){last=form??last;problem=e.message}
+  }catch(e){
+   // Cancel always closes, also when the assistant cannot be told.
+   if(!form)return drop('Not connected. You can close the request in your assistant.')
+   last=form
+   problem=e.message
+  }
  }
 }

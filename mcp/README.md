@@ -22,7 +22,7 @@ Sign-in uses Better Auth with `@better-auth/oauth-provider` and `@better-auth/ci
 | Sign-in | `/api/auth/oauth2/authorize`, authorization code with PKCE `S256`. The consent page is in Workspace and receives a signed query in the URL fragment. |
 | Connection | The owner's choice of workspace, permissions and expiry is saved as one connection. Every token refers to it. Each MCP call checks the token, the connection and the workspace ownership again. |
 | Scopes | `itsademo:workspace` and `offline_access`. Tool permissions belong to the connection, not to the scope. |
-| Tokens | `/api/auth/oauth2/token`. Opaque and stored hashed. Access tokens last one hour. Refresh tokens rotate. A repeated refresh within 30 seconds gets the same answer. Later reuse ends the client's tokens. The connection expiry (7, 30 or 90 days) ends both. |
+| Tokens | `/api/auth/oauth2/token`. Opaque and stored hashed. Access tokens last one hour. Refresh tokens rotate. A repeated refresh within 30 seconds gets the same answer. That answer is kept encrypted until the next cleanup. Later reuse looks like theft and ends all of the account's tokens for that client, on every computer. The assistant then signs in again. The connection expiry (7, 30 or 90 days) ends both. |
 | Revocation | `/api/auth/oauth2/revoke` (RFC 7009) ends a token. Settings ends the connection with its tokens and consent. |
 
 Only a workspace owner with a verified email can approve. An account holds one OAuth connection per client and workspace. A new sign-in replaces the older one after you approve it. Some clients share one identity on every computer, so this can disconnect another computer. Each connection counts toward the limit of ten per account and workspace.

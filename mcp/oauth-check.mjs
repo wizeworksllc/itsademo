@@ -97,6 +97,13 @@ try{
     returned=undefined
     await page.goto(link)
     await page.locator('#login:visible, #question').first().waitFor()
+    if(login&&await page.isVisible('#question')){
+      // A link alone never ends the session.
+      assert.match(await page.textContent('#question'),/Sign in again/)
+      assert.equal((await (await page.request.get(origin+'/auth-session')).json()).signedIn,true)
+      await page.click('#prompt button.primary')
+      await page.waitForSelector('#login:visible')
+    }
     if(login!==undefined)assert.equal(await page.isVisible('#login'),login)
     if(await page.isVisible('#login')){
       await page.fill('#email',email)
@@ -231,6 +238,35 @@ try{
   assert.equal((await bearer(newer.body.access_token)).status,200)
   assert.equal((await bearer(first.body.access_token)).status,401)
   assert.equal((await grants(narrow)).length,1)
+  // Failed attempts do not pile up, and Cancel closes even when the server refuses.
+  await page.route('**/api/auth/oauth2/consent',route=>route.fulfill({status:500,body:'{}'}))
+  await page.goto(narrowLink)
+  await page.waitForSelector('#question:has-text("Connect ")')
+  for(let i=0;i<3;i++){
+    await Promise.all([page.waitForResponse('**/api/auth/oauth2/consent'),page.click('#prompt button.primary')])
+    await page.waitForSelector('#prompt .error:has-text("Unable to connect")')
+  }
+  assert.equal((await grants(narrow)).length,2)
+  await Promise.all([page.waitForResponse('**/api/auth/oauth2/consent'),page.click('#prompt [data-act=dismiss]')])
+  await page.waitForSelector('#notice:has-text("Not connected")')
+  assert.equal(await page.isVisible('#question'),false)
+  await page.unroute('**/api/auth/oauth2/consent')
+  // The next person in this tab does not get this person's request.
+  await page.goto(narrowLink)
+  await page.waitForSelector('#question:has-text("Connect ")')
+  await page.evaluate(()=>{
+    const request=JSON.parse(sessionStorage.getItem('assistantRequest'))
+    sessionStorage.setItem('assistantRequest',JSON.stringify({...request,account:'someone-else'}))
+  })
+  await page.reload()
+  await page.waitForFunction(()=>!sessionStorage.getItem('assistantRequest'))
+  assert.equal(await page.isVisible('#question'),false)
+  // A wrong computer clock does not matter. The server decides.
+  await page.addInitScript(()=>{const now=Date.now;Date.now=()=>now()+(sessionStorage.getItem('fast')?3600000:0)})
+  await page.evaluate(()=>sessionStorage.setItem('fast','1'))
+  await page.goto(narrowLink)
+  await page.waitForSelector('#question:has-text("Connect ")')
+  await page.evaluate(()=>sessionStorage.removeItem('fast'))
   // Another open dialog delays the question. It does not refuse the assistant.
   await page.route('**/api/auth/itsademo/oauth-review',async route=>{
     await page.evaluate(()=>document.querySelector('#prompt').showModal())
@@ -273,6 +309,13 @@ try{
   const kept=(await db.query('SELECT "clientId" AS id FROM "oauthClient"')).rows.map(r=>r.id)
   assert.ok(!kept.includes(unused)&&kept.includes(manualClient)&&kept.includes(client_id)&&kept.includes(narrow))
   assert.deepEqual(await grants(narrow),[])
+  // A connection without any live token leaves Settings. No refresh answer stays behind.
+  assert.ok((await grants(manualClient)).includes(second))
+  await db.query('UPDATE mcp_connections SET created=created-3600000 WHERE client=$1',[manualClient])
+  await db.query(`UPDATE "oauthRefreshToken" SET "rotationReplayExpiresAt"=now()-interval '1 second' WHERE "rotationReplayExpiresAt" IS NOT NULL`)
+  await cleanGrants(db)
+  assert.deepEqual(await grants(manualClient),[])
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM "oauthRefreshToken" WHERE "rotationReplayResponse" IS NOT NULL')).rows[0].n,0)
   console.log('Cleanup of unused clients passed.')
 
   // A password reset ends keys and OAuth grants alike.
@@ -280,8 +323,21 @@ try{
   scope['X-Project']=home.selected.id
   const again=new Provider('Reset assistant')
   await connect(again,{workspace:home.active.id})
+  // Signing out of the browser does not disconnect an assistant.
+  assert.ok((await auth('sign-out',{})).ok())
+  for(const p of [named,again]){
+    p.saved=(await form('/api/auth/oauth2/token',{grant_type:'refresh_token',refresh_token:p.saved.refresh_token,client_id:p.info.client_id})).body
+    assert.equal((await bearer(p.saved.access_token)).status,200)
+  }
+  let signIn=await auth('sign-in/email',{email,password})
+  if(signIn.status()===429){
+    // Three sign-ins per ten seconds is the ordinary limit.
+    await page.waitForTimeout(11000)
+    signIn=await auth('sign-in/email',{email,password})
+  }
+  assert.equal(signIn.status(),200)
   const key=(await api('mcp/create',{name:'Key',permissions:[],days:7})).key
-  assert.deepEqual((await api('mcp/list')).map(c=>c.oauth).sort(),[false,true,true,true])
+  assert.deepEqual((await api('mcp/list')).map(c=>c.oauth).sort(),[false,true,true])
   assert.equal((await bearer(key)).status,200)
   await cleanGrants(db)
   assert.equal((await bearer(again.saved.access_token)).status,200)

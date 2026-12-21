@@ -1070,7 +1070,7 @@ async function boot(){
  if(oauth?.[1]==='oauth')return (await import('./desk-oauth.mjs')).resume(oauth[2])
  if(oauth){
   // Kept until the owner decides, so a reload does not lose the request.
-  sessionStorage.setItem('assistantRequest',oauth[2])
+  sessionStorage.setItem('assistantRequest',JSON.stringify({query:oauth[2]}))
   history.replaceState(null,'',location.pathname)
  }
  const route=!preview&&reviewRoute()
@@ -1141,8 +1141,13 @@ async function boot(){
   }catch(e){showError(e)}
   finally{working=false}
  }
- const assistant=!preview&&sessionStorage.getItem('assistantRequest')
- if(assistant)import('./desk-oauth.mjs').then(m=>m.connectAssistant(assistant,ws)).catch(showError)
+ const assistant=!preview&&JSON.parse(sessionStorage.getItem('assistantRequest'))
+ // The request belongs to the person it first opened for, not to the next one in this tab.
+ if(assistant&&(assistant.account??ws.account.id)!==ws.account.id)sessionStorage.removeItem('assistantRequest')
+ else if(assistant){
+  sessionStorage.setItem('assistantRequest',JSON.stringify({query:assistant.query,account:ws.account.id}))
+  import('./desk-oauth.mjs').then(m=>m.connectAssistant(assistant.query,ws)).catch(showError)
+ }
  if(!preview)window.addEventListener('popstate',()=>{
   $('#masks[open]')?.close()
   $('#project-review')?.close()
@@ -1162,7 +1167,7 @@ async function boot(){
   }catch(e){showError(e)}
  },5000)
 }
-if(changes)changes.onmessage=()=>{editor?.dispose();editor=null;document.body.hidden=true;location.replace('/') }
+if(changes)changes.onmessage=()=>{sessionStorage.removeItem('assistantRequest');editor?.dispose();editor=null;document.body.hidden=true;location.replace('/') }
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 window.addEventListener('beforeunload',e=>{if(editor?.dirty()){e.preventDefault();e.returnValue=true}})
 boot().catch(e=>{$('#main').textContent=e.message})

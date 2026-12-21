@@ -3,7 +3,7 @@ import { cimd } from '@better-auth/cimd'
 import { fetchClientMetadataResource } from '@better-auth/cimd/node'
 import { APIError,createAuthEndpoint,createAuthMiddleware,getSessionFromCtx,isAPIError,sessionMiddleware } from 'better-auth/api'
 import { row,transaction } from './database.mjs'
-import { addConnection,consented,dropConnections,pendingMs,replaced,sinceReset } from './workspace-mcp.mjs'
+import { addConnection,consented,dropConnections,pendingMs,replaced,sinceReset,spent } from './workspace-mcp.mjs'
 
 // OAuth for MCP clients, the same setup as WizeLens: Better Auth's OAuth
 // provider (open dynamic registration, PKCE, opaque tokens) plus CIMD. Each
@@ -189,15 +189,18 @@ export const forgetAssistants=(db,owner)=>transaction(db,async q=>{
     await q.query(`DELETE FROM "${table}" WHERE "userId"=$1`,[owner])
 }).catch(()=>console.error('Could not remove assistant connections after a password reset. Will retry.'))
 
-// Ended, replaced and never-consented grants, expired tokens, and clients that
+// Ended, spent, replaced and never-consented grants, expired tokens, and clients that
 // nobody connected. Anyone may register, so unused clients go after a day. A
 // client a person once connected stays 90 days after its longest grant, so the
 // assistant can ask again.
 export async function cleanGrants(db){
   const now=Date.now()
   await transaction(db,q=>dropConnections(q,`c.client IS NOT NULL AND (c.expires<=$1 OR ${replaced} OR c.created<$2
-    AND NOT ${consented})`,[now,now-pendingMs]))
+    AND (NOT ${consented} OR ${spent}))`,[now,now-pendingMs]))
   await transaction(db,q=>dropConnections(q,'NOT '+sinceReset,[]))
+  // The answer kept for a repeated refresh can be decrypted. Its time is over.
+  await db.query(`UPDATE "oauthRefreshToken" SET "rotationReplayResponse"=NULL
+    WHERE "rotationReplayResponse" IS NOT NULL AND "rotationReplayExpiresAt"<$1`,[new Date(now)])
   for(const table of ['oauthAccessToken','oauthRefreshToken','oauthClientAssertion'])
     await db.query(`DELETE FROM "${table}" WHERE "expiresAt"<$1`,[new Date(now)])
   await db.query(`DELETE FROM "oauthClient" c WHERE c."createdAt"<$1 AND (c.last_grant IS NULL OR c.last_grant<$2)
