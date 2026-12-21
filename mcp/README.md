@@ -58,7 +58,7 @@ Give the person the signed-in `reviewUrl`. For programmatic transfers, call `get
 
 ### Local verification
 
-Install the root, platform and MCP packages, start local PostgreSQL, and run `npm run test:mcp --prefix platform`. This uses disposable accounts, a test database and a real CLI recording. Run `npm run test:devices --prefix platform` for extension approval, private upload, exact take tracking and playback. The OAuth check signs in through a real browser with the SDK client. Production deployment requires migrations through 026 and the platform image with MCP dependencies. The public service can be deployed independently.
+Install the root, platform and MCP packages, start local PostgreSQL, and run `npm run test:mcp --prefix platform`. This uses disposable accounts, a test database and a real CLI recording. Run `npm run test:devices --prefix platform` for extension approval, private upload, exact take tracking and playback. The OAuth check signs in through a real browser with the SDK client. Production deployment requires migrations through 027 and the platform image with MCP dependencies. The public service can be deployed independently.
 
 ## Work from a checkout
 

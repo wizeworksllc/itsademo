@@ -95,7 +95,7 @@ export async function connectAssistant(sealed,ws){
   <strong>Additional permissions</strong>
   ${Object.entries(permissions).map(([p,text])=>`<label class="row"><input type="checkbox" name="${p}"> ${text}</label>`).join('')}
   <label>Connection expires in<select name="days"><option value="7">7 days</option><option selected value="30">30 days</option><option value="90">90 days</option></select></label>
-  <small>Edits save immediately. You approve each recording on the device. Video access includes private recordings. Revoke this connection in Settings at any time.</small>`
+  <small>Edits save immediately. Recordings need device approval unless you enable repeat access for this connection in Record video. Manage browser trust in Devices. Video access includes private recordings. Revoke this connection in Settings at any time.</small>`
  // After a failure the same choices come back with the reason, to try again.
  for(let last,problem='';;){
   await free()
