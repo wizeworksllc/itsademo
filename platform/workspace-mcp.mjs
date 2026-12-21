@@ -1,7 +1,7 @@
 import {randomBytes,randomUUID} from 'node:crypto'
 import {row,transaction} from './database.mjs'
 import {requireThat,sha} from './jobs.mjs'
-import {browserDevices} from './browser-devices.mjs'
+import {browserDevices,onlineMs} from './browser-devices.mjs'
 import {sendVideo} from './video.mjs'
 import {readTabDraft} from '../web/public/model.mjs'
 
@@ -142,7 +142,7 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed}){
     return summary(w,job)
   }
   async function status(grant,requestId){
-    const r=await row(db,`SELECT r.*,b.request_id AS pending,p.version AS current_version
+    const r=await row(db,`SELECT r.*,b.request_id AS pending,b.last_seen AS seen,p.version AS current_version
       FROM mcp_requests r JOIN projects p ON p.workspace=r.workspace AND p.id=r.project
       LEFT JOIN browser_devices b ON b.workspace=r.workspace AND b.id=r.device
       WHERE r.connection=$1 AND r.request=$2 AND r.workspace=$3`,grant.connection,requestId,grant.workspace)
@@ -171,8 +171,10 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed}){
     }
     const expires=Number(r.created)+600000
     if(expires<=Date.now()||r.pending!==r.ticket)return {...info,state:'expired'}
-    return {...info,state:'awaiting_approval',expires,reviewUrl:origin+'/workspace#devices/'+r.workspace,
-      instructions:'Review the request on the selected browser, confirm the actions and choose private upload.'}
+    const deviceOnline=Number(r.seen)>Date.now()-onlineMs
+    return {...info,state:'awaiting_approval',expires,deviceOnline,checkedInSinceRequest:Number(r.seen)>Number(r.created),reviewUrl:origin+'/workspace#devices/'+r.workspace,
+      instructions:deviceOnline?'Review the request on the selected browser, confirm the actions and choose private upload.':
+        'This browser has stopped checking in. Open Workspace in the paired profile before the invitation expires.'}
   }
   async function call(grant,hash,tool,args){
     const {workspace:w,id,permissions,connection}=grant
