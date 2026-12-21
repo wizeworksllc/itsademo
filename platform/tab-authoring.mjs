@@ -14,15 +14,44 @@ function capturedTarget({by,value}){
 // Captures stay in this editor tab until the author reviews and inserts them.
 // The extension receives reviewed actions, never Workspace credentials or a
 // workspace recording token. Local video bytes stay in the extension.
-export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSubmitted,reviewRecording}){
+export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSubmitted,onProgress,reviewRecording}){
   let available=false,playback=false,id,state='',address,reason='',pending=[]
   let video=false,filming=false,privateStep=false,requested=false
   let run,intent
+  // Keep only the newest pending update if a slow network falls behind.
+  // Neither the target, its input nor arbitrary error text leaves the editor.
+  let sequence=0,latest,sending=false,phase='',stepIndex,total,details=false,capturing=false
+  async function observe(next,issue){
+    if(!onProgress||signal.aborted)return
+    phase=next
+    latest={sequence:++sequence,phase,issue,step:stepIndex,total}
+    if(sending)return
+    sending=true
+    try{
+      while(latest&&!signal.aborted){
+        const event=latest
+        latest=null
+        try{await onProgress(event)}catch{/* Tracking never blocks recording. */}
+      }
+    }finally{sending=false}
+  }
+  function failure(message){
+    if(/sign.in|verification/i.test(message))return 'sign_in'
+    if(/target|dropdown|selector|option|match/i.test(message))return 'target'
+    if(/shape|visible|size|show the application/i.test(message))return 'viewport'
+    if(/connect|linked|reload|extension/i.test(message))return 'link'
+    return /record|capture|video/i.test(message)?'capture':'action'
+  }
+  function ended(){
+    if(['linking','confirming','starting','recording','private_sign_in','finalizing','reviewing','uploading'].includes(phase))
+      observe('disconnected','link')
+  }
   const reviewing=()=>state==='review'||state==='ended'
   const post=(op,data)=>window.postMessage({source:'itsademo-studio',op,id,...data,
     ...(op==='pair'?{origin:new URL(address).origin,name:getDraft().name}:{})},location.origin)
   const stop=()=>{if(id&&state!=='ended')post('stop')}
   const clear=()=>{
+    ended()
     stop()
     id=null;state='';reason='';pending=[];run=null
   }
@@ -36,12 +65,19 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
       available=true
       playback=m.playback===true
       video=m.video===true
+      details=m.takeProgress===true
       if(requested){requested=false;void action('start','video').catch(e=>report(e.message,false))}
       if(first&&!id)refresh()
       return
     }
     if(!id||m.id!==id||state==='ended')return
+    if(m.op==='take'&&filming){
+      if(['confirming','reviewing','uploading','failed','cancelled','local_only'].includes(m.phase))
+        observe(m.phase,m.issue)
+      return
+    }
     if(m.op==='submitted'){
+      phase='submitted'
       if(onSubmitted?.(m)){
         reason='Local video ready. Uploaded privately for editing in Workspace.'
         if(!m.focus)report(reason)
@@ -59,6 +95,14 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
       const offset=m.index-run?.first
       if(!Number.isInteger(offset)||!run?.labels[offset])return
       const passed=m.phase==='passed'
+      if(filming){
+        stepIndex=m.index
+        total=run.labels.length
+        if(m.phase==='private')capturing=false
+        if(m.phase==='capturing'||!details&&m.phase==='running')capturing=true
+        if(!passed)observe(m.phase==='private'?'private_sign_in':capturing?'recording':'starting')
+        else if(capturing&&stepIndex===total)observe('finalizing')
+      }
       run.completed=offset+Number(passed)
       run.next=offset+1
       privateStep=m.phase==='private'
@@ -67,13 +111,18 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
       if(passed)report(reason)
     }else if(m.op==='result'&&state==='running'){
       privateStep=false
+      if(filming&&m.problem)observe(m.problem==='Playback stopped.'?'cancelled':'failed',failure(m.problem))
+      else if(filming&&!details)observe('reviewing')
       reason=m.problem?'Step '+m.index+' · '+m.problem+(m.video?' Video discarded.':''):
         m.video?'Video ready. Check upload progress or download it in the ItsaDemo recording tab.':'Playback complete through step '+m.index+'.'
       report(reason,!m.problem)
     }else if(m.op==='declined'){
+      if(filming)observe(m.reason==='Playback cancelled.'?'declined':'failed')
       run=null
       reason=m.reason
     }else if(m.op==='ended'||m.op==='error'){
+      if(m.op==='error')observe('failed',failure(m.error))
+      else ended()
       reason=m.error||m.reason
       if(state==='running')report(reason,false)
       state='ended'
@@ -86,7 +135,7 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
       if(state!=='waiting')intent=null
       if(review){
         refresh()
-        try{reviewRecording()}catch(error){report(error.message,false);notify(error.message)}
+        try{reviewRecording()}catch(error){observe('failed','action');report(error.message,false);notify(error.message)}
         return
       }
     }else return
@@ -158,6 +207,7 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
       address=url.href
       id=crypto.randomUUID()
       state='opening'
+      if(intent==='video')observe('linking')
       post('pair')
       const attempt=id
       setTimeout(()=>{
@@ -204,6 +254,10 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
         throw Error('Connect a tab for this website before running.')
       if(!video&&(plan.video||plan.steps.some(s=>s.action==='signIn')))throw Error('Update the browser extension and refresh Workspace first.')
       filming=!!plan.video
+      if(filming){
+        stepIndex=null;total=null;capturing=false
+        observe('confirming')
+      }
       run={first:plan.first,labels:plan.steps.map(s=>verbs[s.action]),completed:0}
       privateStep=false
       post('play',{plan})

@@ -31,6 +31,12 @@ function previewCorner(movie){
 
 // Approval comes from the trusted record dialog or the review form. Use the pinned
 // Workspace document rather than a host permission, access token or cookie API.
+function reportTake(cloud,phase,issue){
+  if(!cloud?.ticket)return
+  chrome.tabs.sendMessage(cloud.studio,{channel:'tab-upload',id:cloud.link,action:'progress',
+    workspace:cloud.workspace,project:cloud.project,data:{phase,issue}},
+    {documentId:cloud.document}).catch(()=>{})
+}
 function offerUpload(cloud,movie){
   previewCorner(movie)
   const $=id=>document.getElementById(id)
@@ -62,10 +68,11 @@ function offerUpload(cloud,movie){
     }
     $('cancel').onclick=()=>{stopped=true;progress('Cancelling upload…')}
     try{
+      reportTake(cloud,'uploading')
       progress('Checking the video…')
       digest??=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await movie.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('')
-      if(stopped)return progress('Upload cancelled.')
-      const result=await send('begin',{request,bytes:movie.size,checksum:digest,version:cloud.version,marks:cloud.marks,settings,
+      if(stopped){reportTake(cloud,'cancelled');return progress('Upload cancelled.')}
+      const result=await send('begin',{request,ticket:cloud.ticket,bytes:movie.size,checksum:digest,version:cloud.version,marks:cloud.marks,settings,
         ...(automatic&&cloud.device?{device:cloud.device}:{})})
       job=result.id
       if(!result.queued){
@@ -103,6 +110,7 @@ function offerUpload(cloud,movie){
         }
       }
     }catch(e){
+      reportTake(cloud,'failed',/storage|size/i.test(e.message)?'storage':'upload')
       progress(e.message+' You can still download your local video.')
     }finally{
       $('cancel').hidden=true
@@ -114,4 +122,5 @@ function offerUpload(cloud,movie){
     if(event.isTrusted&&$('consent').checked)void transfer(false)
   }
   if(cloud.automatic===true)void transfer(true)
+  else reportTake(cloud,'reviewing')
 }

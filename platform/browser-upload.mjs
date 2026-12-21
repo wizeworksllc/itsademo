@@ -72,6 +72,16 @@ export function browserUploads(db,jobs,media){
         [id,workspace,project,author,request,revision,now,'tab-'+id,randomUUID(),now+ttl,JSON.stringify(plan)])
       await client.query(`INSERT INTO recording_files(id,workspace,job,backend,movie_bytes,report_bytes,report_sha,block_size,movie_sha)
         VALUES($1,$2,$3,$4,$5,0,'',$6,$7)`,[key,workspace,id,media.id,bytes,blockSize,checksum])
+      // Associate the exact upload atomically, before any chunks arrive. A missing,
+      // expired or revoked assistant connection never blocks a normal private upload.
+      if(typeof body.ticket==='string'&&/^[a-f0-9-]{36}$/.test(body.ticket)&&body.screen!==true){
+        await client.query(`UPDATE mcp_requests r SET job=$7,phase='uploading',observed=$3,issue=NULL
+          FROM mcp_connections c WHERE c.id=r.connection AND c.owner_id=$1 AND c.workspace=$2 AND c.expires>$3
+          AND r.workspace=$2 AND r.ticket=$4 AND r.project=$5 AND r.version=$6
+          AND r.kind='browser' AND r.opened>$3-7200000 AND NOT r.cancelled
+          AND (r.job IS NULL OR EXISTS(SELECT 1 FROM jobs WHERE id=r.job AND state IN ('failed','interrupted','cancelled')))`,
+          [author,workspace,now,body.ticket,project,version,id])
+      }
       return {id,blockSize,next:0}
     })
   }

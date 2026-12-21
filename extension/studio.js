@@ -2,7 +2,7 @@
 if (window===top && location.pathname==='/workspace' &&
     ['https://studio.itsademo.app','http://127.0.0.1:4175'].includes(location.origin)) {
   let current,origin,approval
-  const recorderBuild='0.5.7'
+  const recorderBuild='0.5.8'
   const device=(op,workspace,data={})=>chrome.runtime.sendMessage({channel:'browser-device',op,workspace,...data})
   async function devices(action,{workspace,project},body={}){
     const response=await fetch('/v1/browsers/'+action,{method:'POST',redirect:'error',
@@ -36,6 +36,12 @@ if (window===top && location.pathname==='/workspace' &&
     if(sender.id!==chrome.runtime.id||message.channel!=='tab-upload'||!current||message.id!==current)return
     const {action,job,data,workspace,project}=message
     const submitted=id=>deliver({op:'submitted',id:message.id,workspace,project,job:id,focus:action==='return'})
+    const progress=(phase,issue)=>deliver({op:'take',id:message.id,phase,issue})
+    if(action==='progress'){
+      progress(data.phase,data.issue)
+      respond({ok:true})
+      return
+    }
     if(action==='return'){
       submitted(job)
       respond({ok:true})
@@ -52,9 +58,12 @@ if (window===top && location.pathname==='/workspace' &&
         const response=await fetch('/v1/tab-video/'+action,{method:'POST',credentials:'same-origin',redirect:'error',
           headers,signal:AbortSignal.timeout(60000),body:binary?Uint8Array.from(atob(data.chunk),c=>c.charCodeAt(0)):JSON.stringify(data)})
         const result=await response.json()
+        if(!response.ok)progress('failed',response.status===413?'storage':'upload')
+        else if(action==='cancel')progress('cancelled')
+        else if(action==='begin')progress('uploading')
         if(response.ok&&(action==='finish'||action==='begin'&&result.queued))submitted(action==='begin'?result.id:job)
         return response.ok?result:{error:result.error||'Upload declined. Check Workspace.'}
-      }catch{return {error:'Transfer interrupted. Check Workspace and retry.'}}
+      }catch{progress('failed','upload');return {error:'Transfer interrupted. Check Workspace and retry.'}}
     }
     transfer().then(respond)
     return true
@@ -165,7 +174,7 @@ if (window===top && location.pathname==='/workspace' &&
     const m=event.data
     if(event.source!==window || event.origin!==location.origin || m?.source!=='itsademo-studio')return
     if(m.op==='hello'){
-      deliver({op:'available',playback:true,video:true,devices:true,build:recorderBuild})
+      deliver({op:'available',playback:true,video:true,devices:true,takeProgress:true,build:recorderBuild})
       if(typeof m.probe==='string'&&m.probe.length===36){
         const report=info=>deliver({op:'recorder-status',probe:m.probe,bridge:recorderBuild,...info})
         try{

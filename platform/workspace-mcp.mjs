@@ -10,6 +10,42 @@ const rights={
   list_devices:'record',request_recording:'record',get_recording_status:'record',
   list_recordings:'videos',get_recording:'videos'
 }
+const phases={
+  linking:'Open the website and link its tab using the extension.',
+  confirming:'Review the steps and confirm recording in Workspace.',
+  starting:'Waiting for the recorder to start.',
+  recording:'Keep the linked tab in front and Workspace open.',
+  private_sign_in:'Capture is off. Sign in privately, then resume in the extension.',
+  finalizing:'The extension is preparing the video.',
+  reviewing:'Review the local video and choose Upload and render.',
+  uploading:'Keep the review and Workspace tabs open during private upload.',
+  local_only:'Download the local video. This take cannot be uploaded by the extension.',
+  declined:'The recording was declined on the device.',
+  cancelled:'The recording or upload was stopped.',
+  failed:'Check the recorder before starting another take.',
+  disconnected:'The recording tab or Workspace closed. Check for a local video.'
+}
+const issues={
+  target:'Check the target or dropdown option for this step.',
+  sign_in:'Sign-in or verification interrupted playback. Sign in privately.',
+  viewport:'Keep the linked tab visible and its size steady.',
+  link:'Check the linked tab, extension and Workspace connection.',
+  capture:'The browser could not capture the video. Check the recorder tab.',
+  format:'A separate MP4 for private upload could not be created. Save the local copy.',
+  storage:'Check available Workspace storage and video size.',
+  upload:'Check the upload in the review tab before retrying.',
+  action:'Playback stopped. Check the last reported step before retrying.'
+}
+function progress(r){
+  if(!r.opened)return {}
+  const lastUpdate=Number(r.observed??r.opened)
+  const phase=r.phase??'opened'
+  const stalled=Date.now()-lastUpdate>90000&&['opened','starting','recording','finalizing','uploading'].includes(phase)
+  return {phase,lastUpdate,...(r.step_index?{step:r.step_index,totalSteps:r.step_total}:{}),
+    ...(r.issue?{issue:r.issue}:{}),stalled,
+    instructions:issues[r.issue]??(stalled?'No recent update. Check the original browser and Workspace before retrying.':
+      phases[phase]??'Open the website in the paired browser. Refresh Workspace before the next request for detailed status.')}
+}
 const day=86400000
 const partBytes=512*1024
 const cliBusy=`EXISTS(SELECT 1 FROM jobs j WHERE j.workspace=d.workspace AND j.device=d.id
@@ -51,6 +87,22 @@ export async function manageMcp(db,user,action,body){
       await client.query('DELETE FROM mcp_connections WHERE id=$1',[body.id])
       return {revoked:true}
     })
+  }
+  if(action==='progress'){
+    const {ticket,phase,issue=null,step=null,total=null,sequence}=body
+    requireThat(valid(ticket)&&typeof phase==='string'&&Object.hasOwn(phases,phase)&&
+      (issue===null||typeof issue==='string'&&Object.hasOwn(issues,issue))&&
+      Number.isInteger(sequence)&&sequence>0&&sequence<=1000000&&
+      (step===null&&total===null||Number.isInteger(step)&&Number.isInteger(total)&&step>0&&total>=step&&total<=6000))
+    // Keep newer observations even if an older HTTP request finishes late.
+    await db.query(`UPDATE mcp_requests r SET phase=$7,issue=$8,step_index=$9,step_total=$10,
+        sequence_no=$11,observed=$3 FROM mcp_connections c
+      WHERE c.id=r.connection AND c.owner_id=$1 AND c.workspace=$2 AND c.expires>$3
+        AND r.workspace=$2 AND r.ticket=$4 AND r.project=$5 AND r.version=$6
+        AND r.kind='browser' AND r.opened>$3-7200000 AND r.sequence_no<$11 AND NOT r.cancelled
+        AND (r.job IS NULL OR EXISTS(SELECT 1 FROM jobs WHERE id=r.job AND state='uploading'))`,
+      [id,workspace,now,ticket,project,version,phase,issue,step,total,sequence])
+    return {received:true}
   }
   if(action==='submitted'){
     requireThat(valid(body.ticket)&&valid(body.job))
@@ -98,15 +150,25 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed}){
     const info={requestId,scenarioId:r.project,version:r.version,deviceType:r.kind,deviceId:r.device}
     if(r.job){
       const job=await jobs.get(r.workspace,r.job)
+      const browser=r.kind==='browser'
+      const stalledUpload=browser&&job.state==='uploading'&&r.phase==='failed'&&Number(r.observed)>=job.updated
       return {...info,state:job.state,recordingId:r.job,
+        ...(browser?{lastUpdate:Math.max(Number(r.observed||0),job.updated),
+          ...(r.step_index?{step:r.step_index,totalSteps:r.step_total}:{}),
+          ...(job.state==='uploading'?{stalled:stalledUpload||Date.now()-job.updated>90000,
+            ...(stalledUpload?{issue:r.issue,instructions:issues[r.issue]}:{})}:{})}:{}),
         ...(r.kind==='cli'&&['queued','awaiting'].includes(job.state)?
           {instructions:'Review and approve the take in the terminal on the paired computer.'}:{}),
         ...(job.state==='completed'&&grant.permissions.includes('videos')?await video(r.workspace,r.job):{})}
     }
     if(r.cancelled)return {...info,state:'declined'}
     if(r.version!==r.current_version)return {...info,state:'scenario_changed'}
-    if(r.opened)return {...info,state:Date.now()-Number(r.opened)>7200000?'no_upload':'opened',
-      instructions:'Recording requires local approval. Choose private upload in the paired browser. Local-only videos stay on the device.'}
+    if(r.opened){
+      const detail=progress(r)
+      if(Date.now()-Number(r.opened)>7200000&&!['failed','cancelled','declined','local_only','disconnected'].includes(detail.phase))
+        return {...info,...detail,state:'no_upload',instructions:'No upload received. Check for a local copy on the device.'}
+      return {...info,...detail,state:detail.phase}
+    }
     const expires=Number(r.created)+600000
     if(expires<=Date.now()||r.pending!==r.ticket)return {...info,state:'expired'}
     return {...info,state:'awaiting_approval',expires,reviewUrl:origin+'/workspace#devices/'+r.workspace,
