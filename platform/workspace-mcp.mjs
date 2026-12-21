@@ -73,9 +73,12 @@ export const replaced=`(c.client IS NOT NULL AND EXISTS(SELECT 1 FROM mcp_connec
   WHERE n.owner_id=c.owner_id AND n.workspace=c.workspace AND n.client=c.client AND (n.created,n.id)>(c.created,c.id)))`
 
 // A grant whose tokens all ended, such as after a stolen refresh token. The
-// assistant must sign in again, so Settings must not call it connected.
+// assistant must sign in again, so Settings must not call it connected. A
+// refresh first revokes the old token and then saves the new one, so a token
+// counts for five more minutes.
 export const spent=`(c.client IS NOT NULL${['oauthAccessToken','oauthRefreshToken'].map(table=>
-  ` AND NOT EXISTS(SELECT 1 FROM "${table}" t WHERE t."referenceId"=c.id AND t.revoked IS NULL AND t."expiresAt">now())`).join('')})`
+  ` AND NOT EXISTS(SELECT 1 FROM "${table}" t WHERE t."referenceId"=c.id AND t."expiresAt">now()
+    AND (t.revoked IS NULL OR t.revoked>now()-interval '5 minutes'))`).join('')})`
 
 // Keys and OAuth grants share one limit of ten per member and workspace.
 // A key has a fingerprint. An OAuth grant has a client and only gets tokens.
@@ -83,8 +86,10 @@ export async function addConnection(client,{workspace,owner,name,permissions,day
   await client.query('SELECT pg_advisory_xact_lock(12,hashtext($1))',[owner])
   await dropConnections(client,`c.owner_id=$1 AND (c.expires<=$2 OR NOT ${consented} AND c.created<=$3)`,[owner,now,now-pendingMs])
   // A new sign-in of the same client takes the place of its older grant, and
-  // of a choice that never got its consent.
-  if(oauth)await dropConnections(client,`c.owner_id=$1 AND c.workspace=$2 AND c.client=$3 AND NOT ${consented}`,[owner,workspace,oauth.client])
+  // of a choice in this session that never got its consent. Another computer
+  // may be about to approve its own.
+  if(oauth)await dropConnections(client,`c.owner_id=$1 AND c.workspace=$2 AND c.client=$3 AND c.session_id=$4 AND NOT ${consented}`,
+    [owner,workspace,oauth.client,oauth.session])
   requireThat(!await row(client,`SELECT id FROM mcp_connections WHERE owner_id=$1 AND workspace=$2
     AND ($3::text IS NULL OR client IS DISTINCT FROM $3) OFFSET 9`,owner,workspace,oauth?.client??null),
     409,'Revoke an old connection before creating another.')

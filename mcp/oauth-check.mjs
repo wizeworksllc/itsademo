@@ -79,6 +79,8 @@ try{
   const auth=(path,data)=>page.request.post(origin+'/api/auth/'+path,{headers:{origin},data})
   assert.ok((await auth('sign-up/email',{email,password,name:'OAuth owner'})).ok())
   await db.query('UPDATE "user" SET "emailVerified"=true WHERE email=$1',[email])
+  // Later steps make connections look an hour old. The password must be older.
+  await db.query(`UPDATE account SET "updatedAt"=now()-interval '2 hours'`)
   assert.ok((await auth('sign-in/email',{email,password})).ok())
   const home=(await (await page.request.post(origin+'/v1/workspace',{headers:{origin,'X-Itsademo':'preview'},data:{}})).json())
   const scope={'X-Workspace':home.active.id,'X-Project':home.selected.id}
@@ -267,6 +269,14 @@ try{
   await page.goto(narrowLink)
   await page.waitForSelector('#question:has-text("Connect ")')
   await page.evaluate(()=>sessionStorage.removeItem('fast'))
+  // A sign-in in another tab reloads this one. The question comes back.
+  await page.goto(narrowLink)
+  await page.waitForSelector('#question:has-text("Connect ")')
+  const other=await context.newPage()
+  await other.goto(origin+'/auth-settings')
+  await Promise.all([page.waitForEvent('load'),other.evaluate(()=>new BroadcastChannel('itsademo-platform').postMessage('session'))])
+  await page.waitForSelector('#question:has-text("Connect ")')
+  await other.close()
   // Another open dialog delays the question. It does not refuse the assistant.
   await page.route('**/api/auth/itsademo/oauth-review',async route=>{
     await page.evaluate(()=>document.querySelector('#prompt').showModal())
@@ -288,6 +298,15 @@ try{
   const choose=oauth_query=>auth('itsademo/oauth-grant',{oauth_query,workspace:home.active.id,permissions:[],days:90})
   assert.ok((await choose(a)).ok()&&(await choose(b)).ok())
   const done=await (await auth('oauth2/consent',{accept:true,oauth_query:a})).json()
+  // The same client on another computer does not remove a choice that waits here.
+  assert.ok((await choose(a)).ok())
+  const waiting=async()=>(await db.query(`SELECT count(*)::int AS n FROM mcp_connections c WHERE client=$1
+    AND NOT EXISTS(SELECT 1 FROM "oauthConsent" k WHERE k."referenceId"=c.id)`,[narrow])).rows[0].n
+  assert.equal(await waiting(),1)
+  await db.query(`UPDATE mcp_connections c SET session_id='other-computer' WHERE client=$1
+    AND NOT EXISTS(SELECT 1 FROM "oauthConsent" k WHERE k."referenceId"=c.id)`,[narrow])
+  assert.ok((await choose(a)).ok())
+  assert.equal(await waiting(),2)
   const both=await chunked(new URL(done.url??done.redirect_uri).searchParams.get('code'))
   assert.equal((await bearer(both.body.access_token)).status,200)
   console.log('Refused links, narrow clients, reload, retry, busy dialogs and parallel sign-ins passed.')
@@ -311,10 +330,15 @@ try{
   assert.deepEqual(await grants(narrow),[])
   // A connection without any live token leaves Settings. No refresh answer stays behind.
   assert.ok((await grants(manualClient)).includes(second))
-  await db.query('UPDATE mcp_connections SET created=created-3600000 WHERE client=$1',[manualClient])
+  await db.query('UPDATE mcp_connections SET created=created-3600000 WHERE client=ANY($1)',[[manualClient,document.client_id]])
+  // Halfway through a refresh, the old token is revoked and the new one is not saved yet.
+  await db.query('UPDATE "oauthAccessToken" SET "expiresAt"=now() WHERE "clientId"=$1',[document.client_id])
+  await db.query('UPDATE "oauthRefreshToken" SET revoked=now() WHERE "clientId"=$1',[document.client_id])
   await db.query(`UPDATE "oauthRefreshToken" SET "rotationReplayExpiresAt"=now()-interval '1 second' WHERE "rotationReplayExpiresAt" IS NOT NULL`)
   await cleanGrants(db)
   assert.deepEqual(await grants(manualClient),[])
+  assert.equal((await grants(document.client_id)).length,1)
+  await db.query('UPDATE "oauthRefreshToken" SET revoked=NULL WHERE "clientId"=$1',[document.client_id])
   assert.equal((await db.query('SELECT count(*)::int AS n FROM "oauthRefreshToken" WHERE "rotationReplayResponse" IS NOT NULL')).rows[0].n,0)
   console.log('Cleanup of unused clients passed.')
 

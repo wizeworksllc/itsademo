@@ -1167,7 +1167,7 @@ async function boot(){
   }catch(e){showError(e)}
  },5000)
 }
-if(changes)changes.onmessage=()=>{sessionStorage.removeItem('assistantRequest');editor?.dispose();editor=null;document.body.hidden=true;location.replace('/') }
+if(changes)changes.onmessage=()=>{editor?.dispose();editor=null;document.body.hidden=true;location.replace('/') }
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 window.addEventListener('beforeunload',e=>{if(editor?.dirty()){e.preventDefault();e.returnValue=true}})
 boot().catch(e=>{$('#main').textContent=e.message})
