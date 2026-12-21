@@ -488,8 +488,9 @@ try{
     assert.equal(status.step,status.totalSteps)
     assert.ok(status.step>0)
     if(mode==='device'){
-      const report=await page.request.get(origin+'/v1/media/'+workspace+'/'+project+'/'+status.recordingId+'/report')
-      assert.ok(report.ok())
+      const report=await page.request.post(origin+'/v1/jobs/'+status.recordingId+'/report',
+        {headers:{origin,'X-Itsademo':'preview','X-Workspace':workspace,'X-Project':project},data:{}})
+      assert.ok(report.ok(),'Reading the timing report returned '+report.status())
       const last=(await report.json()).tabTiming.at(-1).steps.at(-1)
       assert.equal(last.action,'pause')
       assert.ok(status.seconds*1000>=last.at+1350+850-1,'The final wait must fit in the MP4')
