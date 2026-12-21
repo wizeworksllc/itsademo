@@ -31,6 +31,7 @@ import { notices } from './notices.mjs'
 import { catalog } from './catalog.mjs'
 import { browserUploads } from './browser-upload.mjs'
 import { manageMcp,workspaceMcp } from './workspace-mcp.mjs'
+import { oauthServer,forgetAssistants } from './oauth.mjs'
 import { browserDevices,browserPulse,cliBrowsers } from './browser-devices.mjs'
 import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
 
@@ -38,7 +39,7 @@ const local=fileURLToPath(new URL('./.local/',import.meta.url))
 const assets=new Map([
   ['/recorder-status.mjs','recorder-status.mjs'],
   ['/workspace/tools','desk.html'],['/desk-tools.mjs','desk-tools.mjs'],['/desk-tools.css','desk-tools.css'],
-  ['/workspace','desk.html'],...['desk.css','desk.mjs','desk-devices.mjs','desk-setup.mjs','desk-handoff.mjs','desk-screen.mjs','desk-website.mjs','desk-review.mjs','scenario-videos.mjs','scenario-videos.css','review-markers.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
+  ['/workspace','desk.html'],...['desk.css','desk.mjs','desk-devices.mjs','desk-setup.mjs','desk-handoff.mjs','desk-screen.mjs','desk-website.mjs','desk-review.mjs','desk-oauth.mjs','scenario-videos.mjs','scenario-videos.css','review-markers.mjs','scenario-editor.mjs','editor-browser.mjs','tab-authoring.mjs','desk-ui.mjs'].map(file=>['/'+file,file]),
   ['/watch','watch.html'],['/watch.mjs','watch.mjs'],
   ['/watch-access.mjs','watch-access.mjs'],
   ['/site-connections','../web/public/site-connections.html'],
@@ -170,7 +171,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     if (!stopped) return
     await Promise.all([hints.drop(stopped.id),stopped.interactive && controls.drop(stopped.id)])
   }
-  let origin,identity,library,mcp,cleanupTimer,cleaning,noticeTimer,noticing
+  let origin,identity,library,mcp,oauth,cleanupTimer,cleaning,noticeTimer,noticing
   async function validate(revision,workspace) {
     const temp=await mkdtemp(join(folder,'validate-'))
     try {
@@ -203,6 +204,9 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       // In-cluster workers reach the API by its Service name. That host only serves worker routes.
       const internal=!!internalHost && req.headers.host===internalHost
       requireThat(origin && library && (internal?/^\/v1\/(render|runner)\//.test(path):req.headers.host===new URL(origin).host),403)
+      // OAuth metadata, registration and tokens. Sign-in consent runs in Workspace.
+      if (path.startsWith('/.well-known/oauth-') || path.startsWith('/oauth/'))
+        return await oauth.handle(req,res,(clientIpHeader && req.headers[clientIpHeader]) || req.socket.remoteAddress)
       if (path==='/mcp' || path.startsWith('/mcp/videos/')) return await mcp(req,res)
       if(req.method==='GET'&&path==='/recorder-version.json'){
         const {version}=JSON.parse(await readFile(new URL('../extension/manifest.json',import.meta.url),'utf8'))
@@ -426,6 +430,10 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
       const scope=await library.resolve(account,workspace,project)
       const {spaces,projects,active,selected,revision}=scope
       const user={id:account.id,workspace:active.id,project:selected.id,version:selected.version}
+      if(path.startsWith('/v1/oauth/')){
+        requireThat(active.role==='owner',403,'Only a workspace owner can connect an assistant.')
+        return reply(await oauth.consent(user,path.slice('/v1/oauth/'.length),body))
+      }
       if(path.startsWith('/v1/mcp/')){
         requireThat(active.role==='owner',403)
         return reply(await manageMcp(db,user,path.slice('/v1/mcp/'.length),body))
@@ -581,7 +589,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     controls=controlRelay(jobs,Date.now,cache)
     hints=connectionHints(Date.now,cache)
     await migrate(db)
-    const cleanup=()=>Promise.all([jobs.cleanup(),links.clean(),pictures.clean()])
+    const cleanup=()=>Promise.all([jobs.cleanup(),links.clean(),pictures.clean(),oauth?.clean()])
     await cleanup()
     // A lease held by a previous process may still be valid at startup.
     cleanupTimer=setInterval(()=>{
@@ -594,10 +602,11 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,internalHos
     await once(server,'listening')
     origin=publicOrigin ?? 'http://127.0.0.1:'+server.address().port
     await validate(fixtureRevision(origin))
-    identity=await accounts(db,origin,folder,authOptions)
+    identity=await accounts(db,origin,folder,{...authOptions,onPasswordReset:user=>forgetAssistants(db,user.id)})
     shares=sharing(db,identity.watchKey,origin)
     library=workspaces(db,origin,brands)
     mcp=workspaceMcp({db,origin,library,jobs,validate,changed:(w,p)=>hints.changed(w,p)})
+    oauth=oauthServer({db,origin})
     const notify=notices(db,identity.deliver,origin,{inline:pictures.inline,picture:async(workspace,id)=>{
       const token=await pictures.create(workspace,id)
       return token && previewLink(origin,token)

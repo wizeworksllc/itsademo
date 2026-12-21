@@ -18,7 +18,7 @@ async function signingKey(folder) {
   return key
 }
 
-export async function accounts(db,origin,folder,{google,send}={}) {
+export async function accounts(db,origin,folder,{google,send,onPasswordReset}={}) {
   const secret=await signingKey(folder)
   const mail=mailer(origin,folder,send)
   // A welcome is a courtesy: never let it fail a sign-up or a verification.
@@ -29,7 +29,9 @@ export async function accounts(db,origin,folder,{google,send}={}) {
     advanced:{cookiePrefix:'itsademo_'+new URL(origin).port,ipAddress:{ipAddressHeaders:['x-itsademo-peer']}},
     emailAndPassword:{enabled:true,minPasswordLength:12,maxPasswordLength:128,
       requireEmailVerification:true,sendResetPassword:mail('reset'),
-      resetPasswordTokenExpiresIn:900,revokeSessionsOnPasswordReset:true},
+      resetPasswordTokenExpiresIn:900,revokeSessionsOnPasswordReset:true,
+      // A new password also ends every assistant connection of that person.
+      onPasswordReset:onPasswordReset&&(({user})=>onPasswordReset(user))},
     emailVerification:{sendOnSignUp:true,sendOnSignIn:false,expiresIn:3600,
       autoSignInAfterVerification:false,sendVerificationEmail:mail('verify'),
       afterEmailVerification:user=>welcome(user)},

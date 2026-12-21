@@ -83,8 +83,8 @@ node bin/itsademo.js record demo.json --out tour.mp4</pre>
   <section id="mcp" class="wrap split">
     <div><div class="kicker">Connect your assistant</div><h2>Choose what your assistant can do</h2></div>
     <div>
-      <p>Open <b>Settings → AI assistant connections</b> in Workspace. Choose <b>Manage connections</b>, then <b>New connection</b>. Your assistant can read scenarios in this workspace. You decide whether it can also edit them, request recordings, or download videos, including private ones.</p>
-      <p>Use an assistant that supports MCP with a bearer token. Copy the server URL and key into its connection settings. Keep the key out of chat. You can revoke access in Workspace at any time.</p>
+      <p>Add <code>https://studio.itsademo.app/mcp</code> as a custom connector in Claude, ChatGPT or another assistant that supports MCP sign-in. It opens Workspace. Sign in and choose what the assistant can do. It can always read scenarios in the chosen workspace. You decide whether it can also edit them, request recordings, or download videos, including private ones.</p>
+      <p>For an assistant without sign-in, open <b>Settings → AI assistant connections</b> in Workspace and create a key. Put the key in the assistant's bearer token setting. Keep the key out of chat. You can revoke any connection in Workspace at any time.</p>
       <p>Ask your assistant to show you the planned steps and available devices. Approve the recording on your chosen browser or computer. Choose private upload so your assistant can find the finished video.</p>
       <p>For a public example, ask your assistant to use <code>prepare_browser_recording</code>. Open its link, check the proposed scenario and choose where to save it. Anyone with that link can read the whole draft. For private work, use a workspace connection or import a project file.</p>
       <p>Your browser session stays on your device. Handle sign-in privately there.</p>

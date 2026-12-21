@@ -55,7 +55,30 @@ const partBytes=512*1024
 const cliBusy=`EXISTS(SELECT 1 FROM jobs j WHERE j.workspace=d.workspace AND j.device=d.id
   AND (j.state='queued' OR j.lease IS NOT NULL))`
 const valid=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)
-const fields='id,name,permissions,expires::float8 AS expires,last_used::float8 AS "lastUsed"'
+const fields='id,name,permissions,expires::float8 AS expires,last_used::float8 AS "lastUsed",client IS NOT NULL AS oauth'
+
+// Keys and OAuth grants share one limit of ten per member and workspace.
+export async function addConnection(client,{workspace,owner,name,permissions,days,fingerprint,now,oauth}){
+  await client.query('SELECT pg_advisory_xact_lock(12,hashtext($1))',[owner])
+  await client.query('DELETE FROM mcp_connections WHERE owner_id=$1 AND expires<=$2',[owner,now])
+  requireThat(!await row(client,'SELECT id FROM mcp_connections WHERE owner_id=$1 AND workspace=$2 OFFSET 9',owner,workspace),
+    409,'Revoke an old connection before creating another.')
+  return row(client,`INSERT INTO mcp_connections
+    (id,workspace,owner_id,name,fingerprint,permissions,created,expires,client,refresh_fingerprint,access_expires)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING ${fields}`,
+    randomUUID(),workspace,owner,name,fingerprint,[...new Set(['read',...permissions])],now,now+days*day,
+    oauth?.client??null,oauth?.refresh??null,oauth?Math.min(oauth.accessExpires,now+days*day):null)
+}
+
+// Revocation also clears pending browser invitations from those grants.
+export async function dropConnections(client,where,params){
+  const ids=(await client.query(`SELECT id FROM mcp_connections WHERE ${where} FOR UPDATE`,params)).rows.map(r=>r.id)
+  if(!ids.length)return 0
+  await client.query(`UPDATE browser_devices b SET request_id=NULL,project=NULL,version=NULL,expires=NULL
+    FROM mcp_requests r WHERE r.connection=ANY($1) AND b.workspace=r.workspace AND b.request_id=r.ticket`,[ids])
+  await client.query('DELETE FROM mcp_connections WHERE id=ANY($1)',[ids])
+  return ids.length
+}
 
 // These operations are only mounted behind the ordinary same-origin, verified
 // Workspace session. An assistant cannot issue or upgrade its own credentials.
@@ -69,26 +92,13 @@ export async function manageMcp(db,user,action,body){
     requireThat(typeof name==='string'&&name.trim()&&name.length<=60&&[7,30,90].includes(days))
     requireThat(Array.isArray(permissions)&&permissions.length<=3&&permissions.every(p=>['edit','record','videos'].includes(p)))
     const key='iad_mcp_'+randomBytes(32).toString('hex')
-    return transaction(db,async client=>{
-      await client.query('SELECT pg_advisory_xact_lock(12,hashtext($1))',[id])
-      await client.query('DELETE FROM mcp_connections WHERE owner_id=$1 AND expires<=$2',[id,now])
-      requireThat(!await row(client,'SELECT id FROM mcp_connections WHERE owner_id=$1 AND workspace=$2 OFFSET 9',id,workspace),
-        409,'Revoke an old connection before creating another.')
-      const connection=await row(client,`INSERT INTO mcp_connections
-        (id,workspace,owner_id,name,fingerprint,permissions,created,expires)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${fields}`,
-        randomUUID(),workspace,id,name.trim(),sha(key),[...new Set(['read',...permissions])],now,now+days*day)
-      return {...connection,key}
-    })
+    return transaction(db,async client=>({...await addConnection(client,{workspace,owner:id,name:name.trim(),
+      permissions,days,fingerprint:sha(key),now}),key}))
   }
   if(action==='revoke'){
     requireThat(valid(body.id))
     return transaction(db,async client=>{
-      const grant=await row(client,'SELECT id FROM mcp_connections WHERE workspace=$1 AND owner_id=$2 AND id=$3 FOR UPDATE',workspace,id,body.id)
-      requireThat(grant,404)
-      await client.query(`UPDATE browser_devices SET request_id=NULL,project=NULL,version=NULL,expires=NULL
-        WHERE workspace=$1 AND owner_id=$2 AND request_id IN (SELECT ticket FROM mcp_requests WHERE connection=$3)`,[workspace,id,body.id])
-      await client.query('DELETE FROM mcp_connections WHERE id=$1',[body.id])
+      requireThat(await dropConnections(client,'workspace=$1 AND owner_id=$2 AND id=$3',[workspace,id,body.id]),404)
       return {revoked:true}
     })
   }
@@ -130,7 +140,8 @@ export async function manageMcp(db,user,action,body){
 const access=`SELECT c.id AS connection,c.workspace,c.owner_id AS id,c.permissions,w.name
   FROM mcp_connections c JOIN members m ON (m.workspace,m.user_id)=(c.workspace,c.owner_id)
   JOIN "user" u ON u.id=c.owner_id JOIN workspaces w ON w.id=c.workspace
-  WHERE c.fingerprint=$1 AND c.expires>$2 AND m.role='owner' AND u."emailVerified"`
+  WHERE c.fingerprint=$1 AND c.expires>$2 AND (c.access_expires IS NULL OR c.access_expires>$2)
+    AND m.role='owner' AND u."emailVerified"`
 
 export function workspaceMcp({db,origin,library,jobs,validate,changed}){
   const editLink=(w,p)=>origin+'/workspace#'+w+'/'+p+'/edit'

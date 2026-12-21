@@ -136,7 +136,10 @@ export function handler(origin,authorize) {
         (req.headers.origin && req.headers.origin !== origin.origin)) return end(403)
     const workspace=authorize?await authorize(req):null
     if (authorize && !workspace) {
-      res.setHeader('WWW-Authenticate','Bearer realm="ItsaDemo Workspace"')
+      // RFC 9728: point OAuth clients at the sign-in metadata for this resource.
+      res.setHeader('WWW-Authenticate','Bearer realm="ItsaDemo Workspace", resource_metadata="'+
+        new URL('/.well-known/oauth-protected-resource/mcp',origin).href+'"'+
+        (req.headers.authorization?', error="invalid_token"':''))
       return end(401)
     }
     if (!authorize && req.headers.authorization) return end(403)

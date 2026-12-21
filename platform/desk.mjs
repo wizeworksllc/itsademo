@@ -1065,6 +1065,8 @@ document.addEventListener('change',async e=>{
 async function boot(){
  const proposal=!preview&&location.hash.startsWith('#prepare/')?location.hash.slice(9):null
  if(proposal!==null)history.replaceState(null,'',location.pathname)
+ const consent=!preview&&/^#authorize\/([a-f0-9-]{36})$/.exec(location.hash)?.[1]
+ if(consent)history.replaceState(null,'',location.pathname)
  const route=!preview&&reviewRoute()
  const section=!preview&&/^#([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/(?:(edit|queue|recordings|tools)|(assemble)(?:\/([a-f0-9-]{36}))?))?$/.exec(location.hash)
  if(section){space=section[1];current=section[2]}
@@ -1132,6 +1134,10 @@ async function boot(){
    if(incoming.choose)await execute([project])
   }catch(e){showError(e)}
   finally{working=false}
+ }
+ if(consent){
+  const {connectAssistant}=await import('./desk-oauth.mjs')
+  await connectAssistant(consent,{api,ws}).catch(showError)
  }
  if(!preview)window.addEventListener('popstate',()=>{
   $('#masks[open]')?.close()
