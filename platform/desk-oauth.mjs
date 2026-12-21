@@ -56,17 +56,29 @@ async function free(){
  while(box.open)await new Promise(done=>box.addEventListener('close',done,{once:true}))
 }
 
+// Keep the request until the owner decides, so a reload does not lose it. The
+// server encrypts it for this person. The tab never stores the request itself.
+export async function keep(query){
+ try{sessionStorage.setItem('assistantRequest',(await auth('itsademo/oauth-review',{oauth_query:query})).sealed)}
+ catch(e){
+  if(e.status!==400)throw e
+  sessionStorage.removeItem('assistantRequest')
+  notify(e.message)
+ }
+}
+
 // The owner picks the workspace, permissions and expiry, then approves.
 // The choice is saved first, as one connection that the consent refers to.
-export async function connectAssistant(query,ws){
+export async function connectAssistant(sealed,ws){
  const drop=message=>{sessionStorage.removeItem('assistantRequest');notify(message)}
  let client
- try{client=await auth('itsademo/oauth-review',{oauth_query:query})}
+ try{client=await auth('itsademo/oauth-review',{sealed})}
  catch(e){
   // Only the server knows if the link still counts. Other failures keep it for a reload.
   if(e.status===400)return drop(e.message)
   throw e
  }
+ const {query}=client
  const owned=ws.spaces.filter(s=>s.role==='owner')
  if(!owned.length){
   notify('Only a workspace owner can connect an assistant.')

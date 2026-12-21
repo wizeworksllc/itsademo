@@ -1069,8 +1069,7 @@ async function boot(){
  const oauth=!preview&&/^#(oauth|oauth-consent)\?(.+)$/.exec(location.hash)
  if(oauth?.[1]==='oauth')return (await import('./desk-oauth.mjs')).resume(oauth[2])
  if(oauth){
-  // Kept until the owner decides, so a reload does not lose the request.
-  sessionStorage.setItem('assistantRequest',JSON.stringify({query:oauth[2]}))
+  await (await import('./desk-oauth.mjs')).keep(oauth[2])
   history.replaceState(null,'',location.pathname)
  }
  const route=!preview&&reviewRoute()
@@ -1141,13 +1140,9 @@ async function boot(){
   }catch(e){showError(e)}
   finally{working=false}
  }
- const assistant=!preview&&JSON.parse(sessionStorage.getItem('assistantRequest'))
- // The request belongs to the person it first opened for, not to the next one in this tab.
- if(assistant&&(assistant.account??ws.account.id)!==ws.account.id)sessionStorage.removeItem('assistantRequest')
- else if(assistant){
-  sessionStorage.setItem('assistantRequest',JSON.stringify({query:assistant.query,account:ws.account.id}))
-  import('./desk-oauth.mjs').then(m=>m.connectAssistant(assistant.query,ws)).catch(showError)
- }
+ // Encrypted by the server for one person. It does not open for the next one in this tab.
+ const waiting=!preview&&sessionStorage.getItem('assistantRequest')
+ if(waiting)import('./desk-oauth.mjs').then(m=>m.connectAssistant(waiting,ws)).catch(showError)
  if(!preview)window.addEventListener('popstate',()=>{
   $('#masks[open]')?.close()
   $('#project-review')?.close()

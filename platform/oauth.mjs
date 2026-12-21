@@ -1,3 +1,4 @@
+import { createCipheriv,createDecipheriv,hkdfSync,randomBytes } from 'node:crypto'
 import { oauthProvider,getOAuthProviderApi,getOAuthProviderState,verifyOAuthQueryParams } from '@better-auth/oauth-provider'
 import { cimd } from '@better-auth/cimd'
 import { fetchClientMetadataResource } from '@better-auth/cimd/node'
@@ -30,6 +31,23 @@ const where=uri=>{
   return {kind:'app',name:url.protocol.slice(0,-1)}
 }
 
+// The page keeps a waiting request in its tab, so a reload does not lose it. It
+// only gets this encrypted form, which opens for the same person alone.
+const sealKey=secret=>Buffer.from(hkdfSync('sha256',secret,'','itsademo/assistant-request/v1',32))
+function seal(secret,person,query){
+  const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',sealKey(secret),iv).setAAD(Buffer.from(person))
+  const text=Buffer.concat([cipher.update(query,'utf8'),cipher.final()])
+  return Buffer.concat([iv,cipher.getAuthTag(),text]).toString('base64url')
+}
+function unseal(secret,person,sealed){
+  try{
+    const data=Buffer.from(sealed,'base64url')
+    const cipher=createDecipheriv('aes-256-gcm',sealKey(secret),data.subarray(0,12),{authTagLength:16})
+      .setAAD(Buffer.from(person)).setAuthTag(data.subarray(12,28))
+    return Buffer.concat([cipher.update(data.subarray(28)),cipher.final()]).toString('utf8')
+  }catch{throw bad('This sign-in link is not valid any more. Connect the assistant again.')}
+}
+
 // The client of a signed query from the consent page. Throws when the
 // signature or its time is off.
 async function clientOf(ctx,query){
@@ -52,12 +70,14 @@ async function pendingGrant(db,session,now){
 function grantPlugin(db){
   // POST /itsademo/oauth-review: the assistant's name and return address, the
   // workspaces it already has, and if the sign-in is newer than the request.
+  // Takes the signed query, or its sealed form after a reload. Answers both.
   const review=createAuthEndpoint('/itsademo/oauth-review',{method:'POST',use:[sessionMiddleware]},async ctx=>{
-    const {client,redirect,issued}=await clientOf(ctx,ctx.body?.oauth_query)
-    const {user,session}=ctx.context.session
+    const {user,session}=ctx.context.session,{secret}=ctx.context
+    const query=typeof ctx.body?.sealed==='string'?unseal(secret,user.id,ctx.body.sealed):ctx.body?.oauth_query
+    const {client,redirect,issued}=await clientOf(ctx,query)
     const {rows}=await db.query(`SELECT DISTINCT c.workspace FROM mcp_connections c
       WHERE c.owner_id=$1 AND c.client=$2 AND c.expires>$3 AND ${consented}`,[user.id,client.clientId,Date.now()])
-    return ctx.json({name:client.name||'An MCP client',destination:where(redirect),
+    return ctx.json({query,sealed:seal(secret,user.id,query),name:client.name||'An MCP client',destination:where(redirect),
       connected:rows.map(r=>r.workspace),fresh:!(new Date(session.createdAt).getTime()<issued)})
   })
   // POST /itsademo/oauth-grant: the owner's choice, saved before the consent.

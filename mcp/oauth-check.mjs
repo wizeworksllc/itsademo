@@ -253,12 +253,15 @@ try{
   await page.waitForSelector('#notice:has-text("Not connected")')
   assert.equal(await page.isVisible('#question'),false)
   await page.unroute('**/api/auth/oauth2/consent')
-  // The next person in this tab does not get this person's request.
+  // The tab keeps only an encrypted request. A changed one does not open.
   await page.goto(narrowLink)
   await page.waitForSelector('#question:has-text("Connect ")')
+  const inTab=await page.evaluate(()=>sessionStorage.getItem('assistantRequest'))
+  assert.match(inTab,/^[\w-]{100,}$/)
+  for(const text of [narrow,'client_id','sig='])assert.ok(!Buffer.from(inTab,'base64url').toString('latin1').includes(text))
   await page.evaluate(()=>{
-    const request=JSON.parse(sessionStorage.getItem('assistantRequest'))
-    sessionStorage.setItem('assistantRequest',JSON.stringify({...request,account:'someone-else'}))
+    const text=sessionStorage.getItem('assistantRequest')
+    sessionStorage.setItem('assistantRequest',text.slice(0,60)+(text[60]==='A'?'B':'A')+text.slice(61))
   })
   await page.reload()
   await page.waitForFunction(()=>!sessionStorage.getItem('assistantRequest'))
@@ -347,26 +350,38 @@ try{
   scope['X-Project']=home.selected.id
   const again=new Provider('Reset assistant')
   await connect(again,{workspace:home.active.id})
+  const {sealed,query}=await (await auth('itsademo/oauth-review',{oauth_query:await signed(link())})).json()
+  assert.equal((await (await auth('itsademo/oauth-review',{sealed})).json()).query,query)
   // Signing out of the browser does not disconnect an assistant.
   assert.ok((await auth('sign-out',{})).ok())
   for(const p of [named,again]){
     p.saved=(await form('/api/auth/oauth2/token',{grant_type:'refresh_token',refresh_token:p.saved.refresh_token,client_id:p.info.client_id})).body
     assert.equal((await bearer(p.saved.access_token)).status,200)
   }
-  let signIn=await auth('sign-in/email',{email,password})
-  if(signIn.status()===429){
-    // Three sign-ins per ten seconds is the ordinary limit.
-    await page.waitForTimeout(11000)
-    signIn=await auth('sign-in/email',{email,password})
+  const signIn=async who=>{
+    let r=await auth('sign-in/email',{email:who,password})
+    if(r.status()===429){
+      // Three sign-ins per ten seconds is the ordinary limit.
+      await page.waitForTimeout(11000)
+      r=await auth('sign-in/email',{email:who,password})
+    }
+    assert.equal(r.status(),200)
   }
-  assert.equal(signIn.status(),200)
+  // The next person in this browser cannot open this person's request.
+  const nextPerson='oauth-next@example.com'
+  assert.ok((await auth('sign-up/email',{email:nextPerson,password,name:'Next person'})).ok())
+  await db.query('UPDATE "user" SET "emailVerified"=true WHERE email=$1',[nextPerson])
+  await signIn(nextPerson)
+  assert.equal((await auth('itsademo/oauth-review',{sealed})).status(),400)
+  assert.ok((await auth('sign-out',{})).ok())
+  await signIn(email)
   const key=(await api('mcp/create',{name:'Key',permissions:[],days:7})).key
   assert.deepEqual((await api('mcp/list')).map(c=>c.oauth).sort(),[false,true,true])
   assert.equal((await bearer(key)).status,200)
   await cleanGrants(db)
   assert.equal((await bearer(again.saved.access_token)).status,200)
   // The reset time alone cuts off older connections, if the cleanup fails.
-  const changed=async()=>(await db.query(`SELECT "updatedAt" AS at FROM account WHERE "providerId"='credential'`)).rows[0].at
+  const changed=async()=>(await db.query(`SELECT a."updatedAt" AS at FROM account a JOIN "user" u ON u.id=a."userId" WHERE u.email=$1`,[email])).rows[0].at
   const old=await changed()
   await db.query('UPDATE account SET "updatedAt"=now()')
   assert.equal((await bearer(key)).status,401)
