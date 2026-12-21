@@ -487,6 +487,13 @@ try{
     assert.equal(status.scenarioId,project)
     assert.equal(status.step,status.totalSteps)
     assert.ok(status.step>0)
+    if(mode==='device'){
+      const report=await page.request.get(origin+'/v1/media/'+workspace+'/'+project+'/'+status.recordingId+'/report')
+      assert.ok(report.ok())
+      const last=(await report.json()).tabTiming.at(-1).steps.at(-1)
+      assert.equal(last.action,'pause')
+      assert.ok(status.seconds*1000>=last.at+1350+850-1,'The final wait must fit in the MP4')
+    }
     await page.waitForSelector('#playbackApproval:has-text("Ready for private MCP recordings")')
     if(!leaveOpen){
      await reviewTab().close()
@@ -525,7 +532,9 @@ try{
    await removeTrust()
    await trustMode('device')
    const create=await page.request.post(origin+'/v1/projects/create',{headers:{origin,'X-Itsademo':'preview','X-Workspace':workspace,'X-Project':scenarioId},
-     data:{draft:{...clean,name:'Second trusted scenario',scenes:[{name:'Other',steps:[{action:'pause',duration:1600}]}]}}})
+     data:{draft:{...clean,name:'Second trusted scenario',scenes:[{name:'Other',steps:[
+       {action:'focus',by:'heading',value:'Store'},{action:'pause',duration:1600},
+       {action:'wide'},{action:'pause',duration:1350}]}]}}})
    assert.ok(create.ok())
    const other=await create.json()
    const firstDeviceTake=await repeatTake('device',other.project,1,true)

@@ -262,7 +262,8 @@ export async function compose(tmp, draft, spec, camera, cues) {
     '-xerror', '-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0',
     '-max_pixels', camera.tabSource.screen ? '8912896' : '2228224', '-threads', '2',
     ...(camera.tabSource.screen ? [] : ['-noautorotate']), '-i', draft,
-    '-map', '0:v:0', '-an', '-sn', '-dn', '-vf', 'fps=30,tpad=stop_mode=clone:stop_duration=1,scale=' + width + ':' + height,
+    '-map', '0:v:0', '-an', '-sn', '-dn', '-vf',
+    'fps=30,tpad=stop_mode=clone:stop=' + (fps + (camera.tabSource.extraFrames ?? 0)) + ',scale=' + width + ':' + height,
     '-frames:v', String(camera.tabSource.frames), '-threads', '2'
   ] : ['-i', draft];
   const decoder = spawn(ffmpeg, ['-v', 'error', ...decode, ...raw, 'pipe:1'], { windowsHide: true });

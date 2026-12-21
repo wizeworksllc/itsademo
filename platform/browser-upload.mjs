@@ -15,12 +15,13 @@ function renderPlan(draft,body){
     return {kind:'browser',screen:true,scenes:[],settings:{embedded:false,zoom:false,highlights:false,captions:false}}
   }
   const {brand,...fields}=draft
-  try{readTabDraft(fields)}catch{requireThat(false,422,'Save a valid scenario before recording.')}
+  let saved
+  try{saved=readTabDraft(fields)}catch{requireThat(false,422,'Save a valid scenario before recording.')}
   const {marks,settings}=body
   requireThat(settings&&options.every(k=>typeof settings[k]==='boolean')&&
     Array.isArray(marks)&&marks.length>0&&marks.length<=1000,422)
   let last=0,n=0
-  const scenes=draft.scenes.map(scene=>{
+  const scenes=saved.scenes.map(scene=>{
     const steps=[]
     for(const s of scene.steps){
       if(s.action==='signIn')continue
@@ -34,7 +35,11 @@ function renderPlan(draft,body){
     return {name:scene.name,line:settings.captions?scene.line:'',steps}
   }).filter(s=>s.steps.length)
   requireThat(n===marks.length,409,'The saved steps do not match this recording.')
-  return {kind:'browser',brand:brand?.id,scenes,settings:Object.fromEntries(options.map(k=>[k,settings[k]]))}
+  // Marks are starts. Keep the saved final wait plus the recorder's
+  // 850 ms closing hold (extension/worker.js), never a client-supplied end.
+  const final=saved.scenes.at(-1).steps.at(-1)
+  const closingHoldMs=final.action==='pause'?final.duration+850:final.action==='wide'?850:0
+  return {kind:'browser',brand:brand?.id,scenes,closingHoldMs,settings:Object.fromEntries(options.map(k=>[k,settings[k]]))}
 }
 export function browserUploads(db,jobs,media){
   async function begin(user,draft,body){
@@ -43,7 +48,10 @@ export function browserUploads(db,jobs,media){
     requireThat(typeof request==='string'&&/^[a-f0-9-]{36}$/.test(request)&&
       Number.isSafeInteger(bytes)&&bytes>8&&bytes<=256*1024**2&&typeof checksum==='string'&&/^[a-f0-9]{64}$/.test(checksum),422)
     const plan=renderPlan(draft,body)
-    const revision=sha('browser:'+JSON.stringify({draft,plan,checksum}))
+    // The draft already pins the hold. Keep the existing upload identity
+    // so a request begun before this release can resume across the rollout.
+    const {closingHoldMs,...identity}=plan
+    const revision=sha('browser:'+JSON.stringify({draft,plan:identity,checksum}))
     return transaction(db,async client=>{
       await client.query('SELECT pg_advisory_xact_lock(5,hashtext($1))',[workspace])
       if(body.device!==undefined)requireThat(typeof body.device==='string'&&await row(client,
