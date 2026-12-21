@@ -17,7 +17,7 @@ function validPlan(plan,origin){
   })
 }
 
-function applyInTab(origin,step,clean){
+function applyInTab(origin,step,clean,unattended){
   if(location.origin!==origin||self!==top)return {error:'The linked site changed.'}
   if(document.readyState==='loading')return {waiting:true}
   const {action,by,input}=step
@@ -76,6 +76,8 @@ function applyInTab(origin,step,clean){
   if(action==='click'){
     const link=el.closest('a[href]')
     const button=el.closest('button,input[type=submit],input[type=image]')||field
+    if(unattended&&!link&&button.form&&['submit','image'].includes(button.type))
+      return {error:'Submitting a form requires a supervised recording.'}
     if(link||button.form){
       const dest=link?.getAttribute('href')??button.getAttribute('formaction')??button.form.action
       const url=URL.parse(dest,document.baseURI)

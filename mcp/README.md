@@ -23,6 +23,8 @@ Example request for your assistant
 | Record | `list_devices`, `request_recording`, `get_recording_status` | Choose an online browser or CLI paired by this account. Pass scenarioId, version, deviceId, deviceType and a fresh UUID requestId. Reuse that UUID only for retries of the same take. |
 | Videos | `list_recordings`, `get_recording` | List by scenarioId and retrieve by recordingId. Only completed videos can be downloaded. |
 
+For [one preapproved browser take](../docs/BROWSER-EXTENSION.md#preapprove-one-private-recording), use the 0.6.0 or newer extension. Only the chosen connection sees `preapproved` with `scenarioId`, `version` and `expires` (Unix milliseconds) on its reserved browser. `busy` excludes ordinary invitations. Send `unattended: true` with the exact IDs and version. Poll the same request through `dispatched`, `starting`, recording, upload and completion. Missing, stale or mismatched approvals fail without sending a manual invitation. MCP cannot grant approval or change the steps of a reserved take.
+
 A browser invitation lasts ten minutes. While awaiting approval, `deviceOnline` reports recent presence and `checkedInSinceRequest` reports a check-in after dispatch. Neither proves the user saw the request. `opened` means the device opened the request. Watch `linking`, `confirming`, `starting`, `recording`, `private_sign_in`, `finalizing` and `reviewing` for the next action. The extension can skip review with approved automatic private upload. Check `step`, `totalSteps`, `lastUpdate` (Unix milliseconds) and `instructions`. A `stalled` flag signals a long gap in updates. Check the browser before retrying. Page contents and sign-in details stay out of progress reports.
 
 Recorder 0.5.8 and later also report `local_only` and bind the exact job at upload start. With older versions, `reviewing` can include local processing or transfer until submission. Follow `uploading`, `queued` and `rendering` through `completed`. Only `completed` confirms a finished video. For `failed`, `declined`, `cancelled`, `disconnected` or `no_upload` (two hours), check the instructions and local review tab. If Workspace was closed, check `list_recordings` and verify the specific ID before downloading. Avoid polling more often than every few seconds. Never retry a failed take automatically. CLI requests use a fresh profile, require confirmation in the terminal and save privately to Workspace. A private sign-in step needs a browser.
@@ -31,7 +33,7 @@ Give the person the signed-in `reviewUrl`. For programmatic transfers, call `get
 
 ### Local verification
 
-Install the root, platform and MCP packages, start local PostgreSQL, and run `npm run test:mcp --prefix platform`. This uses disposable accounts, a test database and a real CLI recording. Run `npm run test:devices --prefix platform` for extension approval, private upload, exact take tracking and playback. Production deployment requires migrations through 024 and the platform image with MCP dependencies. The public service can be deployed independently.
+Install the root, platform and MCP packages, start local PostgreSQL, and run `npm run test:mcp --prefix platform`. This uses disposable accounts, a test database and a real CLI recording. Run `npm run test:devices --prefix platform` for extension approval, private upload, exact take tracking and playback. Production deployment requires migrations through 025 and the platform image with MCP dependencies. The public service can be deployed independently.
 
 ## Work from a checkout
 

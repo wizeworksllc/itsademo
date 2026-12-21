@@ -14,7 +14,7 @@ function capturedTarget({by,value}){
 // Captures stay in this editor tab until the author reviews and inserts them.
 // The extension receives reviewed actions, never Workspace credentials or a
 // workspace recording token. Local video bytes stay in the extension.
-export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSubmitted,onProgress,reviewRecording}){
+export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSubmitted,onProgress,onPreapproved,reviewRecording}){
   let available=false,playback=false,id,state='',address,reason='',pending=[]
   let video=false,filming=false,privateStep=false,requested=false
   let run,intent
@@ -71,6 +71,11 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
       return
     }
     if(!id||m.id!==id||state==='ended')return
+    if(m.op==='preapproved'&&filming&&run){
+      onPreapproved?.(m)
+      observe('starting')
+      return
+    }
     if(m.op==='take'&&filming){
       if(['confirming','reviewing','uploading','failed','cancelled','local_only'].includes(m.phase))
         observe(m.phase,m.issue)

@@ -142,12 +142,14 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed}){
     return summary(w,job)
   }
   async function status(grant,requestId){
-    const r=await row(db,`SELECT r.*,b.request_id AS pending,b.last_seen AS seen,p.version AS current_version
+    const r=await row(db,`SELECT r.*,b.request_id AS pending,b.last_seen AS seen,p.version AS current_version,
+      a.expires AS approval_expires,a.seen AS approval_seen
       FROM mcp_requests r JOIN projects p ON p.workspace=r.workspace AND p.id=r.project
       LEFT JOIN browser_devices b ON b.workspace=r.workspace AND b.id=r.device
+      LEFT JOIN browser_approvals a ON a.ticket=r.ticket
       WHERE r.connection=$1 AND r.request=$2 AND r.workspace=$3`,grant.connection,requestId,grant.workspace)
     requireThat(r,404,'Recording request unavailable.')
-    const info={requestId,scenarioId:r.project,version:r.version,deviceType:r.kind,deviceId:r.device}
+    const info={requestId,scenarioId:r.project,version:r.version,deviceType:r.kind,deviceId:r.device,unattended:r.unattended}
     if(r.job){
       const job=await jobs.get(r.workspace,r.job)
       const browser=r.kind==='browser'
@@ -170,6 +172,11 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed}){
       return {...info,...detail,state:detail.phase}
     }
     const expires=Number(r.created)+600000
+    if(r.unattended){
+      const deadline=Math.min(expires,Number(r.approval_expires),Number(r.approval_seen)+onlineMs)
+      return deadline>Date.now()?{...info,state:'dispatched',expires:deadline,
+        instructions:'Waiting for the preapproved tab to pick up this take.'}:{...info,state:'expired'}
+    }
     if(expires<=Date.now()||r.pending!==r.ticket)return {...info,state:'expired'}
     const deviceOnline=Number(r.seen)>Date.now()-onlineMs
     return {...info,state:'awaiting_approval',expires,deviceOnline,checkedInSinceRequest:Number(r.seen)>Number(r.created),reviewUrl:origin+'/workspace#devices/'+r.workspace,
@@ -208,7 +215,9 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed}){
       const {rows}=await db.query(`SELECT id,name,coalesce(last_seen>$3,false) AS online,${cliBusy} AS busy FROM device_links d
         WHERE workspace=$1 AND owner_id=$2 AND token_hash IS NOT NULL AND NOT revoked ORDER BY name,id`,[w,id,Date.now()-6000])
       return {workspace:grant.name,devices:[
-        ...browsers.map(d=>({deviceId:d.id,deviceType:'browser',name:d.name,online:d.online,busy:!!d.request})),
+        ...browsers.map(d=>({deviceId:d.id,deviceType:'browser',name:d.name,online:d.online,busy:!!d.request||!!d.approval,
+          ...(d.approval?.connection===connection&&!d.approval.reserved?{preapproved:{
+            scenarioId:d.approval.scenarioId,version:d.approval.version,expires:d.approval.expires}}:{})})),
         ...rows.map(d=>({deviceId:d.id,deviceType:'cli',name:d.name,online:d.online,busy:d.busy}))]}
     }
     const scope=await library.resolve({id},w,p)
@@ -226,13 +235,15 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed}){
       return {scenarioId:saved.project,version:saved.version,editUrl:editLink(w,saved.project)}
     }
     requireThat(tool==='request_recording',404)
+    const unattended=args.unattended===true
+    requireThat(!unattended||deviceType==='browser',409,'Only linked browsers support preapproval.')
     const user={workspace:w,id,project:p,version}
     if(deviceType==='cli'&&revision&&version===selected.version)await validate(revision,w)
     await write(async client=>{
       await client.query('SELECT pg_advisory_xact_lock(13,hashtext($1))',[connection])
       const existing=await row(client,'SELECT * FROM mcp_requests WHERE connection=$1 AND request=$2',connection,requestId)
       if(existing){
-        requireThat(existing.project===p&&existing.version===version&&existing.device===deviceId&&existing.kind===deviceType,
+        requireThat(existing.project===p&&existing.version===version&&existing.device===deviceId&&existing.kind===deviceType&&existing.unattended===unattended,
           409,'This request ID already refers to another take.')
         return
       }
@@ -241,7 +252,12 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed}){
       let ticket,job
       if(deviceType==='browser'){
         try{readTabDraft(project)}catch{requireThat(false,422,'Finish the scenario before recording.')}
-        ticket=(await browserDevices(client,user,'send',{id:deviceId,version},now)).request
+        if(unattended){
+          requireThat(!project.scenes.some(s=>s.steps.some(step=>step.action==='signIn')),409,'Sign-in needs a supervised recording.')
+          requireThat(await row(client,`SELECT id FROM browser_devices WHERE workspace=$1 AND owner_id=$2 AND id=$3
+            AND (expires IS NULL OR expires<=$4) FOR UPDATE`,w,id,deviceId,now),409,'Browser unavailable.')
+          ticket=randomUUID()
+        }else ticket=(await browserDevices(client,user,'send',{id:deviceId,version},now)).request
       }else{
         requireThat(revision?.plan,422,'Choose a browser for sign-in steps or finish this scenario first.')
         requireThat(await row(client,`SELECT id FROM device_links WHERE workspace=$1 AND owner_id=$2
@@ -253,8 +269,14 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed}){
         const input={target:'device',device:deviceId,revision:revision.id,request:ticket,storage:'workspace',profile:false}
         job=(await jobs.submit(user,input,revision.plan,{},client)).id
       }
-      await client.query(`INSERT INTO mcp_requests(connection,request,workspace,project,version,device,kind,ticket,created,job)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[connection,requestId,w,p,version,deviceId,deviceType,ticket,now,job])
+      await client.query(`INSERT INTO mcp_requests(connection,request,workspace,project,version,device,kind,ticket,created,job,unattended)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,[connection,requestId,w,p,version,deviceId,deviceType,ticket,now,job,unattended])
+      if(unattended)requireThat(await row(client,`UPDATE browser_approvals SET ticket=$6
+        WHERE device=$1 AND connection=$2 AND workspace=$3 AND project=$4 AND version=$5
+        AND ticket IS NULL AND expires>$7 AND seen>$8
+        AND EXISTS (SELECT 1 FROM projects WHERE workspace=$3 AND id=$4 AND version=$5)
+        RETURNING device`,deviceId,connection,w,p,version,ticket,now,now-onlineMs),409,
+        'No matching preapproval. Link the tab and preapprove this version for this connection in Workspace.')
     })
     return status(grant,requestId)
   }

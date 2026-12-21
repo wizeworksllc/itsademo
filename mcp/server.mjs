@@ -33,7 +33,7 @@ function tools(workspace) {
   }, () => result(workspace?{...guide,
     workspace:workspace.name,permissions:workspace.permissions,
     browser:'Use list_scenarios and get_scenario before editing. Use the current version. Never put a saved scenario into a public handoff link.',
-    recording:'Confirm the scenario and device with the author. Request one take. Reuse its requestId on retry. Approve locally and upload privately. Check get_recording_status for the exact result. Do not attempt to sign in or approve actions for the author.',
+    recording:'Confirm the scenario and device with the author. Request one take. Reuse its requestId on retry. Approve locally and upload privately, or use unattended=true for one matching preapproved browser take. Check get_recording_status for the exact result. Do not attempt to sign in or approve actions for the author.',
     video:'Return reviewUrl for people. Use get_recording and resources/read for file transfers. Only send a key in the MCP transport, never in a message, project or URL.'
   }:guide))
   server.registerTool('compile_demo', {
@@ -105,8 +105,8 @@ function tools(workspace) {
     add('create_scenario','Save a new scenario in the connected workspace. Use signIn checkpoints. Never store secrets.',{project:draft},'edit',true)
     add('update_scenario','Replace the complete project after reading it. Pass its exact version. Keeps the saved brand and creates a version checkpoint.',{...scenario,version,project:draft},'edit',true)
     add('list_devices','List your paired browsers and CLI computers with availability. Choose an online device with the user.',{},'record')
-    add('request_recording','Request a private take of the reviewed version on a specific device. Requires approval on the device. Use a fresh UUID as requestId per take and reuse it for retries. For browsers choose private upload to get a video here.',
-      {...scenario,version,deviceId:id,deviceType:z.enum(['browser','cli']),requestId:id},'record',true)
+    add('request_recording','Request a private take of the reviewed version on a specific device. Normally requires approval on the device. Set unattended=true only for a matching preapproved entry in list_devices, even when busy. Consumes one private take. Use a fresh UUID as requestId per take and reuse it for retries. For browsers choose private upload to get a video here.',
+      {...scenario,version,deviceId:id,deviceType:z.enum(['browser','cli']),requestId:id,unattended:z.boolean().optional()},'record',true)
     add('get_recording_status','Check the current phase, last reported step, device instructions and exact recording ID. Poll every few seconds. Stalled means no recent progress. Only completed confirms an uploaded video. Never automatically retry.',{requestId:id},'record')
     add('list_recordings','List saved videos and in-progress recordings for a scenario, newest first. Includes previous takes.',{...scenario,...page},'videos')
     add('get_recording','Get a finished MP4, checksum and private review link. The download endpoint needs the same authorization header. Never expose the key or append it to a URL.',{recordingId:id},'videos')

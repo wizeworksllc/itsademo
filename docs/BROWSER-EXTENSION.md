@@ -2,7 +2,7 @@
 
 ItsaDemo! Scenario Recorder is a desktop extension for Chrome and Edge. Build steps, rehearse, or record a silent walkthrough in the application tab you choose. Keep the watermarked video on your device, review it before uploading, or approve automatic private upload.
 
-The downloadable 0.5.9 recorder reports progress for paired MCP requests, including private sign-in pauses, the current step, local-only output and upload failures. An open Home or Devices page can also confirm availability when the extension’s background connection fails. This requires the original pairing key and a signed-in owner. It keeps the same browser permissions. Workspace checks store installs against the last published version. Update `storeVersion` in `platform/dev.mjs` after confirming the new version is available in the store.
+The downloadable 0.6.0 recorder reports progress for paired MCP requests, including private sign-in pauses, the current step, local-only output and upload failures. An open Home or Devices page can also confirm availability when the extension’s background connection fails. This requires the original pairing key and a signed-in owner. It keeps the same browser permissions. Workspace checks store installs against the last published version. Update `storeVersion` in `platform/dev.mjs` after confirming the new version is available in the store.
 
 These instructions cover the unpacked extension. See the [store release guide](../browser-stores/README.md) for packaging, testing, reviewer access and browser support.
 
@@ -36,6 +36,16 @@ If you see **Update and reload**, your browser manages the installation. Choose 
 Workspace never refreshes the tab for you. Dismissing the notice leaves the status available under **Devices**. If you requested a recording on another browser, check the extension there.
 
 This development build recognizes the workspace at `http://127.0.0.1:4175/workspace` and the matching Workspace release at `https://studio.itsademo.app/workspace`. Other local ports and `localhost` for Workspace will not connect. The application you demonstrate may use HTTPS or a loopback development server.
+
+## Preapprove one private recording
+
+Use this for a walkthrough you have checked in your signed-in browser. The website can change while you wait. Clicks can still change real data. Use supervised recording for sign-in, publishing, purchases and other sensitive steps.
+
+1. Pair this browser under **Devices** and create an assistant connection with **Request recordings** in **Settings**.
+2. Open the saved scenario in this browser and choose **Record video**. On the website tab, choose **Link for playback or video** in the extension.
+3. Review every step. Expand **Preapprove one private MCP recording**, choose the connection and select **Trust this browser for one take**. This choice includes uploading the full video privately, even if you usually review it first. Your usual upload preference stays the same.
+4. Keep the computer awake, Workspace open and the linked tab available. The chosen connection can start this version once within 30 minutes. The website comes to the front automatically. Use **Cancel preapproval** to stop waiting.
+5. Ask your assistant to use the preapproval and check progress. Reloading the tab, losing contact, revoking the connection, unpairing or saving a new scenario version ends the pending approval. For another take, review the steps again.
 
 ## Pair a browser and request a recording
 

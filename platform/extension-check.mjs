@@ -352,7 +352,7 @@ try{
  await edit('mode:Editor')
  await edit('save')
  await page.waitForSelector('#saved:has-text("v3")')
- let checkMcp,expectPhase
+ let checkMcp,expectPhase,checkPreapproval
  if(pairing){
   await edit('ext:disconnect')
   await act('nav:Devices')
@@ -369,6 +369,42 @@ try{
    return result.structuredContent
   }
   const {devices:[device]}=await call('list_devices')
+  checkPreapproval=async()=>{
+   await edit('mode:Script')
+   const clean=JSON.parse(await page.inputValue('#json'))
+   clean.scenes[0].steps=[{action:'assert',by:'heading',value:'Store'},{action:'pause',duration:1700}]
+   await page.fill('#json',JSON.stringify(clean))
+   await edit('mode:Editor')
+   await edit('save')
+   await page.waitForSelector('#saved:has-text("v2")')
+   await edit('video')
+   await page.click('#playbackApproval summary')
+   await page.locator('#preapproveTake').evaluate(el=>el.click())
+   assert.equal((await call('list_devices')).devices[0].preapproved,undefined)
+   await page.click('#preapproveTake')
+   await page.waitForSelector('#playbackApproval:has-text("Waiting for one private take")')
+    .catch(async error=>{console.log(await page.locator('.tabAuthor').innerText());throw error})
+   assert.ok(!reviewTab())
+   const {preapproved}=(await call('list_devices')).devices[0]
+   assert.equal(preapproved.version,2)
+   const requestId=randomUUID()
+   const request=await call('request_recording',{requestId,scenarioId:preapproved.scenarioId,version:2,
+    deviceId:device.deviceId,deviceType:'browser',unattended:true})
+   assert.ok(['dispatched','starting'].includes(request.state))
+   let take
+   for(let n=0;n<120;n++){
+    take=await call('get_recording_status',{requestId})
+    if(['failed','completed','declined','expired'].includes(take.state))break
+    await wait(500)
+   }
+   assert.equal(take.state,'completed',JSON.stringify(take))
+   assert.equal(take.step,2)
+   assert.equal((await call('list_devices')).devices[0].preapproved,undefined)
+   assert.equal((await db.db.query('SELECT share_id FROM jobs WHERE id=$1',[take.recordingId])).rows[0].share_id,null)
+   await reviewTab().close()
+   await page.bringToFront()
+   console.log('Preapproved tab completed one private MCP take without a second click.')
+  }
   const requestId=randomUUID()
   const request=await call('request_recording',{requestId,scenarioId,version:3,deviceId:device.deviceId,deviceType:'browser'})
   assert.equal(request.state,'awaiting_approval')
@@ -739,7 +775,10 @@ try{
  await result('Video ready')
  await reviewTab().close()
  await page.bringToFront()
- if(pairing)await edit('ext:disconnect')
+ if(pairing){
+  await checkPreapproval()
+  await edit('ext:disconnect')
+ }
  else{
   assert.ok(await worker.evaluate(async()=>!!(await chrome.storage.session.get('link')).link))
   await page.reload()
@@ -763,7 +802,7 @@ try{
   await mobile.waitForSelector('#bar:has-text("Production queue")')
   let job
   for(let i=0;i<120;i++){
-   job=(await db.db.query('SELECT id,state,share_id,workspace,project_id FROM jobs WHERE id<>$1 ORDER BY ordinal DESC LIMIT 1',[render.id])).rows[0]
+   job=(await db.db.query('SELECT id,state,share_id,workspace,project_id FROM jobs WHERE id<>$1 AND project_id=$2 ORDER BY ordinal DESC LIMIT 1',[render.id,render.project_id])).rows[0]
    if(['completed','interrupted','failed'].includes(job?.state))break
    await wait(500)
   }

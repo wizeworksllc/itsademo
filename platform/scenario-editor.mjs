@@ -102,9 +102,12 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
  const control=(k,t='',glyph='',cls='',tip='')=>btn(k,t,glyph,cls,tip).replace('data-act','data-ed')
  const tabs=preview?null:tabAuthoring({signal:sa,control,getDraft:()=>d,report:log,
   reviewRecording:()=>playInTab('all',true),
-  onProgress:request?.tracked?update=>{
-    if(request&&request.version===version)return api('mcp/progress',{ticket:request.id,...update})
-  }:null,
+  onPreapproved:m=>{
+    if(m.version===version)request={tracked:true,id:m.ticket,version}
+  },
+  onProgress:update=>{
+    if(request?.tracked&&request.version===version)return api('mcp/progress',{ticket:request.id,...update})
+  },
   onSubmitted:m=>{
     if(m.workspace!==space||m.project!==item.id||!track(item.id,m.job,'extension',m.focus))return false
     if(request&&request.version===version){
