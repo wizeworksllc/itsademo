@@ -4,7 +4,7 @@ import {row,transaction} from './database.mjs'
 import {requireThat,sha} from './jobs.mjs'
 
 const valid=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)
-const onlineMs=95000
+export const onlineMs=95000
 const clear='request_id=NULL,project=NULL,version=NULL,expires=NULL'
 
 // This key proves presence only. Reading a request, viewing a scenario and
@@ -66,6 +66,14 @@ export async function browserDevices(db,user,action,body,now=Date.now()){
   }
   const {id,request}=body
   requireThat(typeof id==='string'&&id.length===36)
+  if(action==='presence'){
+    requireThat(valid(body.key),403)
+    const seen=await row(db,`UPDATE browser_devices SET last_seen=GREATEST(last_seen,$5)
+      WHERE workspace=$1 AND owner_id=$2 AND id=$3 AND token_hash=$4 RETURNING id`,
+      ...scope,id,sha(body.key),now)
+    requireThat(seen,403)
+    return {online:true}
+  }
   if(action==='send'){
     requireThat(body.version===version,409,'The scenario changed. Reopen it before sending.')
     const sent=await row(db,`UPDATE browser_devices SET request_id=$4,project=$5,version=$6,expires=$7

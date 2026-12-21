@@ -80,6 +80,11 @@ try{
   await page.reload()
   await page.waitForSelector('.deviceRow:has-text("Cedar · Oak desk")')
   await db.db.query('UPDATE browser_devices SET last_seen=0')
+  const presence=page.waitForResponse(r=>r.url()===origin+'/v1/browsers/presence'&&r.status()===200,{timeout:10000})
+  await page.reload()
+  await presence
+  assert.ok((await db.db.query('SELECT last_seen FROM browser_devices')).rows[0]?.last_seen>0,'Open Workspace did not refresh browser presence')
+  await db.db.query('UPDATE browser_devices SET last_seen=0')
   await worker.evaluate(()=>chrome.alarms.create('browser-presence',{when:Date.now()+1000,periodInMinutes:.5}))
   for(let n=0;n<25;n++){
    if((await db.db.query('SELECT last_seen FROM browser_devices')).rows[0]?.last_seen>0)break
