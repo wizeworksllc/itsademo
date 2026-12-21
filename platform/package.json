@@ -50,6 +50,8 @@
   "dependencies": {
     "@azure/identity": "4.14.1",
     "@azure/storage-blob": "12.34.0",
+    "@better-auth/cimd": "1.7.30",
+    "@better-auth/oauth-provider": "1.7.30",
     "@redis/client": "6.4.0",
     "better-auth": "1.7.30",
     "pg": "8.23.1"

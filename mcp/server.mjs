@@ -126,7 +126,7 @@ function tools(workspace) {
 }
 
 // One transport per POST. Only the Workspace host supplies an authorization callback.
-export function handler(origin,authorize) {
+export function handler(origin,authorize,scope) {
   return async (req,res) => {
     const end = status => res.writeHead(status).end()
     res.setHeader('Cache-Control','no-store')
@@ -138,7 +138,7 @@ export function handler(origin,authorize) {
     if (authorize && !workspace) {
       // RFC 9728: point OAuth clients at the sign-in metadata for this resource.
       res.setHeader('WWW-Authenticate','Bearer realm="ItsaDemo Workspace", resource_metadata="'+
-        new URL('/.well-known/oauth-protected-resource/mcp',origin).href+'"'+
+        new URL('/.well-known/oauth-protected-resource/mcp',origin).href+'"'+(scope?', scope="'+scope+'"':'')+
         (req.headers.authorization?', error="invalid_token"':''))
       return end(401)
     }

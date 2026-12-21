@@ -3,7 +3,7 @@ import { access } from '/access.mjs'
 
 // OAuth returns to /. Only retain recognized, same-tab Workspace destinations.
 // Verification and password reset tokens are handled exclusively by access().
-const route=/^#(?:projects|assemble|authorize\/[a-f0-9-]{36}|prepare\/[A-Za-z0-9_-]{1,8000}|devices\/[a-f0-9-]{36}|[a-f0-9-]{36}\/[a-f0-9-]{36}(?:\/(?:tools|assemble(?:\/[a-f0-9-]{36})?|edit|queue|recordings|review\/[a-f0-9-]{36}))?)$/
+const route=/^#(?:projects|assemble|oauth(?:-consent)?\?[\w.~%&=+-]{1,8000}|prepare\/[A-Za-z0-9_-]{1,8000}|devices\/[a-f0-9-]{36}|[a-f0-9-]{36}\/[a-f0-9-]{36}(?:\/(?:tools|assemble(?:\/[a-f0-9-]{36})?|edit|queue|recordings|review\/[a-f0-9-]{36}))?)$/
 const key='pendingWorkspace'
 if(route.test(location.hash))sessionStorage.setItem(key,location.hash)
 else if(location.search==='?workspace'||(location.hash&&location.hash!=='#google-error'))sessionStorage.removeItem(key)

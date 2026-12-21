@@ -14,17 +14,18 @@ The private endpoint runs in the Workspace API at `https://studio.itsademo.app/m
 
 ### OAuth details
 
-The server follows the [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization). A call without a valid token gets `401` with `resource_metadata` pointing at `/.well-known/oauth-protected-resource/mcp`. The authorization server metadata is at `/.well-known/oauth-authorization-server`, with the issuer set to the Workspace origin.
+Sign-in uses Better Auth with `@better-auth/oauth-provider` and `@better-auth/cimd`, the same setup as WizeLens. `platform/oauth.mjs` holds the options and the consent rules. The flow follows the [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization). A call without a valid token gets `401` with `resource_metadata` pointing at `/.well-known/oauth-protected-resource/mcp`. The issuer is `<origin>/api/auth`. Its metadata is at `/.well-known/oauth-authorization-server/api/auth`.
 
 | Item | Behavior |
 | --- | --- |
-| Registration | `POST /oauth/register` (RFC 7591). Redirects must be HTTPS, loopback HTTP or an app scheme, without fragments. Public clients use `none`. Other clients get a secret once. Only its hash is stored. |
-| Sign-in | `GET /oauth/authorize`. Authorization code only, with PKCE `S256`. `resource` must name this endpoint. Loopback redirects may use any port. Request errors show an error page. The browser goes back to the client only after the owner chooses **Connect** or **Cancel**. The response includes `iss`. |
-| Scopes | `read`, `edit`, `record`, `videos`. The requested scopes only preselect the consent checkboxes. `read` is always granted. |
-| Tokens | `POST /oauth/token`. Codes expire after one minute and work once. Access tokens last one hour. Each refresh rotates both tokens. Reusing an old refresh token ends the connection. The connection expiry (7, 30 or 90 days) caps both. |
-| Revocation | `POST /oauth/revoke` (RFC 7009) or Settings. |
+| Registration | A client names itself with an HTTPS metadata address (CIMD) or registers at `/api/auth/oauth2/register` (RFC 7591). Clients that nobody connects are removed after a day. |
+| Sign-in | `/api/auth/oauth2/authorize`, authorization code with PKCE `S256`. The consent page is in Workspace and receives a signed query in the URL fragment. |
+| Connection | The owner's choice of workspace, permissions and expiry is saved as one connection. Every token refers to it. Each MCP call checks the token, the connection and the workspace ownership again. |
+| Scopes | `itsademo:workspace` and `offline_access`. Tool permissions belong to the connection, not to the scope. |
+| Tokens | `/api/auth/oauth2/token`. Opaque and stored hashed. Access tokens last one hour. Refresh tokens rotate. The connection expiry (7, 30 or 90 days) ends both. |
+| Revocation | `/api/auth/oauth2/revoke` (RFC 7009) ends a token. Settings ends the connection with its tokens and consent. |
 
-Only the workspace owner with a verified email can approve. Each sign-in counts toward the limit of ten connections per account and workspace. Registrations without a connection are removed after 90 days unused.
+Only a workspace owner with a verified email can approve. An account holds one OAuth connection per client: a new sign-in replaces the older one. Each connection counts toward the limit of ten per account and workspace.
 
 Example request for your assistant
 

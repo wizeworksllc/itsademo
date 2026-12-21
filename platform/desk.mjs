@@ -1065,8 +1065,12 @@ document.addEventListener('change',async e=>{
 async function boot(){
  const proposal=!preview&&location.hash.startsWith('#prepare/')?location.hash.slice(9):null
  if(proposal!==null)history.replaceState(null,'',location.pathname)
- const consent=!preview&&/^#authorize\/([a-f0-9-]{36})$/.exec(location.hash)?.[1]
- if(consent)history.replaceState(null,'',location.pathname)
+ // Better Auth sends an assistant's sign-in here with a signed query.
+ const oauth=!preview&&/^#(oauth|oauth-consent)\?(.+)$/.exec(location.hash)
+ if(oauth){
+  history.replaceState(null,'',location.pathname)
+  if(oauth[1]==='oauth')return (await import('./desk-oauth.mjs')).resume(oauth[2])
+ }
  const route=!preview&&reviewRoute()
  const section=!preview&&/^#([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/(?:(edit|queue|recordings|tools)|(assemble)(?:\/([a-f0-9-]{36}))?))?$/.exec(location.hash)
  if(section){space=section[1];current=section[2]}
@@ -1135,9 +1139,9 @@ async function boot(){
   }catch(e){showError(e)}
   finally{working=false}
  }
- if(consent){
+ if(oauth){
   const {connectAssistant}=await import('./desk-oauth.mjs')
-  await connectAssistant(consent,{api,ws}).catch(showError)
+  await connectAssistant(oauth[2],ws).catch(showError)
  }
  if(!preview)window.addEventListener('popstate',()=>{
   $('#masks[open]')?.close()
