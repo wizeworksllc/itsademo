@@ -4,13 +4,28 @@ Use the assistant that already understands the feature. It can get a machine-rea
 
 ## Connect an assistant to Workspace
 
-Choose a client that supports Streamable HTTP with a bearer token. The private endpoint runs in the Workspace API. The anonymous service stays separate and receives no workspace key.
+The private endpoint runs in the Workspace API at `https://studio.itsademo.app/mcp`. A local preview uses its own origin. The anonymous service stays separate and receives no workspace key. There are two ways to connect. Both create a connection in Settings with the same permissions, limit and revocation.
 
-1. Sign in to the right workspace. Open **Settings → AI assistant connections → Manage connections → New connection**. Give each client its own name and expiry.
-2. Reading scenarios includes saved URLs, inputs and narration. Grant **Create and edit**, **Request recordings**, or **View and download videos** only as needed. Edits take effect immediately. Video access covers all completed videos in the workspace, including private ones.
-3. Copy the server URL from Settings (`https://studio.itsademo.app/mcp` in production) and put the one-time key in the client's protected bearer token field. A local preview uses its own origin. Never include the key in a prompt, file committed to Git, query parameter or project. Clients that require interactive OAuth need a future integration.
+1. **OAuth sign-in.** Use this for Claude, ChatGPT and other clients that add a remote MCP server by URL. Add the server URL as a custom connector. The client discovers sign-in, registers itself and opens Workspace. Sign in, choose the workspace, permissions and expiry, then choose **Connect**. **Cancel** tells the client that access was denied. Only connect if you started the sign-in in your assistant just now.
+2. **Access key.** Use this for clients that accept a bearer token, such as Claude Code. Open **Settings → AI assistant connections → Manage connections → New connection**. Give each client its own name and expiry. Put the one-time key in the client's protected bearer token field, for example `claude mcp add --transport http itsademo https://studio.itsademo.app/mcp --header "Authorization: Bearer <key>"`. Never include the key in a prompt, file committed to Git, query parameter or project.
+3. Reading scenarios includes saved URLs, inputs and narration. Grant **Create and edit**, **Request recordings**, or **View and download videos** only as needed. Edits take effect immediately. Video access covers all completed videos in the workspace, including private ones.
 4. Ask your assistant to list scenarios and confirm the workspace, then create or edit a scenario. Review the steps and choose a paired device. Explicitly approve the actions on that device. For an extension take, choose private upload and keep the original Workspace tab open. Local-only files are never retrieved.
-5. Revoke a connection in the same panel. Revocation blocks subsequent calls and clears pending browser invitations. Already approved work can finish. Use the queue to cancel an existing computer job. Revoke immediately if you lose a key.
+5. Revoke a connection in the same panel. Revocation blocks subsequent calls and clears pending browser invitations. Already approved work can finish. Use the queue to cancel an existing computer job. Revoke immediately if you lose a key. A password reset revokes every key and OAuth connection of that account.
+
+### OAuth details
+
+Sign-in uses Better Auth with `@better-auth/oauth-provider` and `@better-auth/cimd`, the same setup as WizeLens. `platform/oauth.mjs` holds the options and the consent rules. The flow follows the [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization). A call without a valid token gets `401` with `resource_metadata` pointing at `/.well-known/oauth-protected-resource/mcp`. The issuer is `<origin>/api/auth`. Its metadata is at `/.well-known/oauth-authorization-server/api/auth`.
+
+| Item | Behavior |
+| --- | --- |
+| Registration | A client names itself with an HTTPS metadata address (CIMD) or registers at `/api/auth/oauth2/register` (RFC 7591). Clients that nobody connects are removed after a day. |
+| Sign-in | `/api/auth/oauth2/authorize`, authorization code with PKCE `S256`. The consent page is in Workspace and receives a signed query in the URL fragment. |
+| Connection | The owner's choice of workspace, permissions and expiry is saved as one connection. Every token refers to it. Each MCP call checks the token, the connection and the workspace ownership again. |
+| Scopes | `itsademo:workspace` and `offline_access`. Tool permissions belong to the connection, not to the scope. |
+| Tokens | `/api/auth/oauth2/token`. Opaque and stored hashed. Access tokens last one hour. Refresh tokens rotate. A repeated refresh within 30 seconds gets the same answer. That answer is kept encrypted until the next cleanup. Later reuse looks like theft and ends all of the account's tokens for that client, on every computer. The assistant then signs in again. The connection expiry (7, 30 or 90 days) ends both. |
+| Revocation | `/api/auth/oauth2/revoke` (RFC 7009) ends a token. Settings ends the connection with its tokens and consent. |
+
+Only a workspace owner with a verified email can approve. An account holds one OAuth connection per client and workspace. A new sign-in replaces the older one after you approve it. Some clients share one identity on every computer, so this can disconnect another computer. Each connection counts toward the limit of ten per account and workspace.
 
 Example request for your assistant
 
@@ -43,7 +58,7 @@ Give the person the signed-in `reviewUrl`. For programmatic transfers, call `get
 
 ### Local verification
 
-Install the root, platform and MCP packages, start local PostgreSQL, and run `npm run test:mcp --prefix platform`. This uses disposable accounts, a test database and a real CLI recording. Run `npm run test:devices --prefix platform` for extension approval, private upload, exact take tracking and playback. Production deployment requires migrations through 025 and the platform image with MCP dependencies. The public service can be deployed independently.
+Install the root, platform and MCP packages, start local PostgreSQL, and run `npm run test:mcp --prefix platform`. This uses disposable accounts, a test database and a real CLI recording. Run `npm run test:devices --prefix platform` for extension approval, private upload, exact take tracking and playback. The OAuth check signs in through a real browser with the SDK client. Production deployment requires migrations through 027 and the platform image with MCP dependencies. The public service can be deployed independently.
 
 ## Work from a checkout
 

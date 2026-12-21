@@ -55,40 +55,83 @@ const partBytes=512*1024
 const cliBusy=`EXISTS(SELECT 1 FROM jobs j WHERE j.workspace=d.workspace AND j.device=d.id
   AND (j.state='queued' OR j.lease IS NOT NULL))`
 const valid=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)
-const fields='id,name,permissions,expires::float8 AS expires,last_used::float8 AS "lastUsed"'
+const fields='id,name,permissions,expires::float8 AS expires,last_used::float8 AS "lastUsed",client IS NOT NULL AS oauth'
+
+// An OAuth grant waits this long on the consent page for its consent.
+export const pendingMs=10*60000
+// An OAuth grant counts once Better Auth has tied a consent to it.
+export const consented=`(c.client IS NULL OR EXISTS(SELECT 1 FROM "oauthConsent" k WHERE k."referenceId"=c.id))`
+
+// A password reset ends every earlier connection. The reset time itself is the
+// cut-off, so it holds even when the cleanup after a reset fails.
+export const sinceReset=`NOT EXISTS(SELECT 1 FROM account a WHERE a."userId"=c.owner_id
+  AND a."providerId"='credential' AND a."updatedAt">to_timestamp(c.created/1000.0))`
+// An older grant of the same client in the same workspace, once a newer one
+// has its consent. Clients named by a metadata address share one id on every
+// computer, so other workspaces keep theirs.
+export const replaced=`(c.client IS NOT NULL AND EXISTS(SELECT 1 FROM mcp_connections n JOIN "oauthConsent" k ON k."referenceId"=n.id
+  WHERE n.owner_id=c.owner_id AND n.workspace=c.workspace AND n.client=c.client AND (n.created,n.id)>(c.created,c.id)))`
+
+// A grant whose tokens all ended, such as after a stolen refresh token. The
+// assistant must sign in again, so Settings must not call it connected. A
+// refresh first revokes the old token and then saves the new one, so a token
+// counts for five more minutes.
+export const spent=`(c.client IS NOT NULL${['oauthAccessToken','oauthRefreshToken'].map(table=>
+  ` AND NOT EXISTS(SELECT 1 FROM "${table}" t WHERE t."referenceId"=c.id AND t."expiresAt">now()
+    AND (t.revoked IS NULL OR t.revoked>now()-interval '5 minutes'))`).join('')})`
+
+// Keys and OAuth grants share one limit of ten per member and workspace.
+// A key has a fingerprint. An OAuth grant has a client and only gets tokens.
+export async function addConnection(client,{workspace,owner,name,permissions,days,fingerprint=null,now,oauth}){
+  await client.query('SELECT pg_advisory_xact_lock(12,hashtext($1))',[owner])
+  await dropConnections(client,`c.owner_id=$1 AND (c.expires<=$2 OR NOT ${consented} AND c.created<=$3)`,[owner,now,now-pendingMs])
+  // A new sign-in of the same client takes the place of its older grant, and
+  // of a choice in this session that never got its consent. Another computer
+  // may be about to approve its own.
+  if(oauth)await dropConnections(client,`c.owner_id=$1 AND c.workspace=$2 AND c.client=$3 AND c.session_id=$4 AND NOT ${consented}`,
+    [owner,workspace,oauth.client,oauth.session])
+  requireThat(!await row(client,`SELECT id FROM mcp_connections WHERE owner_id=$1 AND workspace=$2
+    AND ($3::text IS NULL OR client IS DISTINCT FROM $3) OFFSET 9`,owner,workspace,oauth?.client??null),
+    409,'Revoke an old connection before creating another.')
+  return row(client,`INSERT INTO mcp_connections
+    (id,workspace,owner_id,name,fingerprint,permissions,created,expires,client,session_id)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${fields}`,
+    randomUUID(),workspace,owner,name,fingerprint,[...new Set(['read',...permissions])],now,now+days*day,
+    oauth?.client??null,oauth?.session??null)
+}
+
+// Revocation clears pending browser invitations, and for an OAuth grant its
+// consent and tokens, so the assistant must ask again.
+export async function dropConnections(client,where,params){
+  const ids=(await client.query(`SELECT c.id FROM mcp_connections c WHERE ${where} FOR UPDATE OF c`,params)).rows.map(r=>r.id)
+  if(!ids.length)return 0
+  await client.query(`UPDATE browser_devices b SET request_id=NULL,project=NULL,version=NULL,expires=NULL
+    FROM mcp_requests r WHERE r.connection=ANY($1) AND b.workspace=r.workspace AND b.request_id=r.ticket`,[ids])
+  for(const table of ['oauthAccessToken','oauthRefreshToken','oauthConsent'])
+    await client.query(`DELETE FROM "${table}" WHERE "referenceId"=ANY($1)`,[ids])
+  await client.query('DELETE FROM mcp_connections WHERE id=ANY($1)',[ids])
+  return ids.length
+}
 
 // These operations are only mounted behind the ordinary same-origin, verified
 // Workspace session. An assistant cannot issue or upgrade its own credentials.
 export async function manageMcp(db,user,action,body){
   const {workspace,id,project,version}=user
   const now=Date.now()
-  if(action==='list')return (await db.query(`SELECT ${fields} FROM mcp_connections
-    WHERE workspace=$1 AND owner_id=$2 AND expires>$3 ORDER BY created DESC`,[workspace,id,now])).rows
+  if(action==='list')return (await db.query(`SELECT ${fields} FROM mcp_connections c
+    WHERE workspace=$1 AND owner_id=$2 AND expires>$3 AND ${consented} AND ${sinceReset} ORDER BY created DESC`,[workspace,id,now])).rows
   if(action==='create'){
     const {name,permissions,days}=body
     requireThat(typeof name==='string'&&name.trim()&&name.length<=60&&[7,30,90].includes(days))
     requireThat(Array.isArray(permissions)&&permissions.length<=3&&permissions.every(p=>['edit','record','videos'].includes(p)))
     const key='iad_mcp_'+randomBytes(32).toString('hex')
-    return transaction(db,async client=>{
-      await client.query('SELECT pg_advisory_xact_lock(12,hashtext($1))',[id])
-      await client.query('DELETE FROM mcp_connections WHERE owner_id=$1 AND expires<=$2',[id,now])
-      requireThat(!await row(client,'SELECT id FROM mcp_connections WHERE owner_id=$1 AND workspace=$2 OFFSET 9',id,workspace),
-        409,'Revoke an old connection before creating another.')
-      const connection=await row(client,`INSERT INTO mcp_connections
-        (id,workspace,owner_id,name,fingerprint,permissions,created,expires)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${fields}`,
-        randomUUID(),workspace,id,name.trim(),sha(key),[...new Set(['read',...permissions])],now,now+days*day)
-      return {...connection,key}
-    })
+    return transaction(db,async client=>({...await addConnection(client,{workspace,owner:id,name:name.trim(),
+      permissions,days,fingerprint:sha(key),now}),key}))
   }
   if(action==='revoke'){
     requireThat(valid(body.id))
     return transaction(db,async client=>{
-      const grant=await row(client,'SELECT id FROM mcp_connections WHERE workspace=$1 AND owner_id=$2 AND id=$3 FOR UPDATE',workspace,id,body.id)
-      requireThat(grant,404)
-      await client.query(`UPDATE browser_devices SET request_id=NULL,project=NULL,version=NULL,expires=NULL
-        WHERE workspace=$1 AND owner_id=$2 AND request_id IN (SELECT ticket FROM mcp_requests WHERE connection=$3)`,[workspace,id,body.id])
-      await client.query('DELETE FROM mcp_connections WHERE id=$1',[body.id])
+      requireThat(await dropConnections(client,'c.workspace=$1 AND c.owner_id=$2 AND c.id=$3',[workspace,id,body.id]),404)
       return {revoked:true}
     })
   }
@@ -127,12 +170,13 @@ export async function manageMcp(db,user,action,body){
   requireThat(false,404)
 }
 
-const access=`SELECT c.id AS connection,c.workspace,c.owner_id AS id,c.permissions,w.name
+// A connection is usable only while its owner still owns the workspace.
+const access=where=>`SELECT c.id AS connection,c.workspace,c.owner_id AS id,c.permissions,c.client,w.name
   FROM mcp_connections c JOIN members m ON (m.workspace,m.user_id)=(c.workspace,c.owner_id)
   JOIN "user" u ON u.id=c.owner_id JOIN workspaces w ON w.id=c.workspace
-  WHERE c.fingerprint=$1 AND c.expires>$2 AND m.role='owner' AND u."emailVerified"`
+  WHERE ${where} AND c.expires>$2 AND ${sinceReset} AND m.role='owner' AND u."emailVerified"`
 
-export function workspaceMcp({db,origin,library,jobs,validate,changed}){
+export function workspaceMcp({db,origin,library,jobs,validate,changed,oauthGrant,oauthScope}){
   const editLink=(w,p)=>origin+'/workspace#'+w+'/'+p+'/edit'
   const summary=(w,j)=>({
     recordingId:j.id,scenarioId:j.project_id,state:j.state,seconds:j.seconds,
@@ -189,13 +233,13 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed}){
       instructions:deviceOnline?'Review the request on the selected browser, confirm the actions and choose private upload.':
         'This browser has stopped checking in. Open Workspace in the paired profile before the invitation expires.'}
   }
-  async function call(grant,hash,tool,args){
+  async function call(grant,tool,args){
     const {workspace:w,id,permissions,connection}=grant
     requireThat(Object.hasOwn(rights,tool)&&permissions.includes(rights[tool]),403,'Permission required.')
     // Serialize writes with revocation. The token never becomes a browser
     // session, a device credential or a cloud runner credential.
     const write=work=>transaction(db,async client=>{
-      requireThat(await row(client,access+' FOR SHARE OF c,m,u',hash,Date.now()),403,'Reconnect in Workspace Settings.')
+      requireThat(await row(client,access('c.id=$1')+' FOR SHARE OF c,m,u',connection,Date.now()),403,'Reconnect in Workspace Settings.')
       return work(client)
     })
     const {scenarioId:p,deviceId,deviceType,requestId,version,offset}=args
@@ -291,15 +335,22 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed}){
     })
     return status(grant,requestId)
   }
+  // A pasted key (iad_mcp_) or a Better Auth OAuth access token (iad_at_).
   async function authorize(req){
-    const key=/^Bearer (iad_mcp_[a-f0-9]{64})$/i.exec(req.headers.authorization??'')?.[1]
-    if(!key)return null
-    const hash=sha(key),now=Date.now()
-    const grant=await row(db,access,hash,now)
+    const bearer=/^Bearer ([A-Za-z0-9_.~+/=-]{20,512})$/i.exec(req.headers.authorization??'')?.[1]
+    if(!bearer)return null
+    const now=Date.now()
+    let grant
+    if(/^iad_mcp_[a-f0-9]{64}$/.test(bearer))grant=await row(db,access('c.fingerprint=$1'),sha(bearer),now)
+    else{
+      const token=await oauthGrant?.(bearer)
+      if(!token)return null
+      grant=await row(db,access('c.id=$1')+' AND c.client=$3 AND c.owner_id=$4',token.grant,now,token.client,token.user)
+    }
     if(!grant)return null
     await db.query('UPDATE mcp_connections SET last_used=$2 WHERE id=$1 AND (last_used IS NULL OR last_used<$3)',
       [grant.connection,now,now-60000])
-    return {...grant,call:(tool,args)=>call(grant,hash,tool,args),
+    return {...grant,call:(tool,args)=>call(grant,tool,args),
       async readPart(uri){
         const match=/^itsademo:\/\/recordings\/([a-f0-9-]{36})\/parts\/(0|[1-9]\d{0,5})$/.exec(uri)
         requireThat(match&&grant.permissions.includes('videos'),403)
@@ -313,7 +364,7 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed}){
   let handle
   return async(req,res)=>{
     if(req.url==='/mcp'){
-      handle??=(await import('../mcp/server.mjs')).handler(new URL(origin),authorize)
+      handle??=(await import('../mcp/server.mjs')).handler(new URL(origin),authorize,oauthScope)
       return handle(req,res)
     }
     const match=/^\/mcp\/videos\/([a-f0-9-]{36})$/.exec(req.url)

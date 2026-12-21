@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { betterAuth } from 'better-auth'
 import { fromNodeHeaders,toNodeHandler } from 'better-auth/node'
 import { mailer } from './mail.mjs'
+import { oauthPlugins,resourceMetadata,tokenGrant } from './oauth.mjs'
 
 async function signingKey(folder) {
   if (process.env.BETTER_AUTH_SECRET) {
@@ -18,7 +19,7 @@ async function signingKey(folder) {
   return key
 }
 
-export async function accounts(db,origin,folder,{google,send}={}) {
+export async function accounts(db,origin,folder,{google,send,onPasswordReset,clientMetadata}={}) {
   const secret=await signingKey(folder)
   const mail=mailer(origin,folder,send)
   // A welcome is a courtesy: never let it fail a sign-up or a verification.
@@ -29,7 +30,9 @@ export async function accounts(db,origin,folder,{google,send}={}) {
     advanced:{cookiePrefix:'itsademo_'+new URL(origin).port,ipAddress:{ipAddressHeaders:['x-itsademo-peer']}},
     emailAndPassword:{enabled:true,minPasswordLength:12,maxPasswordLength:128,
       requireEmailVerification:true,sendResetPassword:mail('reset'),
-      resetPasswordTokenExpiresIn:900,revokeSessionsOnPasswordReset:true},
+      resetPasswordTokenExpiresIn:900,revokeSessionsOnPasswordReset:true,
+      // A new password also ends every assistant connection of that person.
+      onPasswordReset:onPasswordReset&&(({user})=>onPasswordReset(user))},
     emailVerification:{sendOnSignUp:true,sendOnSignIn:false,expiresIn:3600,
       autoSignInAfterVerification:false,sendVerificationEmail:mail('verify'),
       afterEmailVerification:user=>welcome(user)},
@@ -42,16 +45,25 @@ export async function accounts(db,origin,folder,{google,send}={}) {
     // Google accounts start verified, so they never pass through verify-email.
     user:{create:{after:async user=>{if (user.emailVerified) await welcome(user)}}}},
     rateLimit:{enabled:true,storage:'database',window:60,max:60},
-    telemetry:{enabled:false}
+    telemetry:{enabled:false},
+    plugins:oauthPlugins(db,origin,clientMetadata)
   })
   const paths=new Set(['sign-up/email','sign-in/email','sign-out','send-verification-email',
-    'verify-email','request-password-reset','reset-password'])
+    'verify-email','request-password-reset','reset-password',
+    // The signed-in consent page. Other OAuth routes are listed in openOAuth.
+    'itsademo/oauth-review','itsademo/oauth-grant','oauth2/consent'])
   if (google) paths.add('sign-in/social')
   return {
     watchKey:createHmac('sha256',secret).update('itsademo/watch/v1').digest(),
     settings:{google:!!google,localMail:!send},
     deliver:mail.deliver,
     paths,
+    // Metadata for MCP clients (RFC 8414 and 9728), and the grant behind a token.
+    async metadata(path) {
+      if (path.startsWith('/.well-known/oauth-protected-resource')) return resourceMetadata(origin)
+      return await auth.api.getOAuthServerConfig({request:new Request(origin+path,{headers:{accept:'application/json'}}),asResponse:false})
+    },
+    grant:token=>tokenGrant(auth.api,origin,token),
     handle:toNodeHandler(async request=>{
       const url=new URL(request.url)
       const path=url.pathname.slice('/api/auth/'.length)
@@ -69,7 +81,11 @@ export async function accounts(db,origin,folder,{google,send}={}) {
         return auth.handler(new Request(url,{method:'POST',headers,
           body:JSON.stringify({provider:'google',callbackURL:origin+'/',disableRedirect:true})}))
       }
-      return auth.handler(request)
+      const response=await auth.handler(request)
+      // A refused assistant link is not a failed Google sign-in.
+      if (path==='oauth2/authorize' && response.headers.get('location')?.startsWith(origin+'/auth-error'))
+        return new Response(null,{status:303,headers:{Location:'/#assistant-error'}})
+      return response
     }),
     async user(req) {
       const session=await auth.api.getSession({headers:fromNodeHeaders(req.headers)})

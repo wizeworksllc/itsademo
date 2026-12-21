@@ -1065,6 +1065,13 @@ document.addEventListener('change',async e=>{
 async function boot(){
  const proposal=!preview&&location.hash.startsWith('#prepare/')?location.hash.slice(9):null
  if(proposal!==null)history.replaceState(null,'',location.pathname)
+ // Better Auth sends an assistant's sign-in here with a signed query.
+ const oauth=!preview&&/^#(oauth|oauth-consent)\?(.+)$/.exec(location.hash)
+ if(oauth?.[1]==='oauth')return (await import('./desk-oauth.mjs')).resume(oauth[2])
+ if(oauth){
+  await (await import('./desk-oauth.mjs')).keep(oauth[2])
+  history.replaceState(null,'',location.pathname)
+ }
  const route=!preview&&reviewRoute()
  const section=!preview&&/^#([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/(?:(edit|queue|recordings|tools)|(assemble)(?:\/([a-f0-9-]{36}))?))?$/.exec(location.hash)
  if(section){space=section[1];current=section[2]}
@@ -1133,6 +1140,9 @@ async function boot(){
   }catch(e){showError(e)}
   finally{working=false}
  }
+ // Encrypted by the server for one person. It does not open for the next one in this tab.
+ const waiting=!preview&&sessionStorage.getItem('assistantRequest')
+ if(waiting)import('./desk-oauth.mjs').then(m=>m.connectAssistant(waiting,ws)).catch(showError)
  if(!preview)window.addEventListener('popstate',()=>{
   $('#masks[open]')?.close()
   $('#project-review')?.close()

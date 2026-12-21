@@ -31,7 +31,7 @@
     "test:recorder-status": "cd .. && node platform/recorder-check.mjs",
     "test:devices": "cd .. && node platform/extension-check.mjs --devices",
     "test:dispatch": "cd .. && node platform/dispatch-check.mjs",
-    "test:mcp": "cd .. && node mcp/check.mjs && node mcp/workspace-check.mjs",
+    "test:mcp": "cd .. && node mcp/check.mjs && node mcp/workspace-check.mjs && node mcp/oauth-check.mjs",
     "test:connections": "cd .. && node platform/live-check.mjs --connections",
     "test:cache": "node --test cache.test.mjs",
     "test:live:shared": "cd .. && node platform/live-check.mjs --shared",
@@ -50,6 +50,8 @@
   "dependencies": {
     "@azure/identity": "4.14.1",
     "@azure/storage-blob": "12.34.0",
+    "@better-auth/cimd": "1.7.30",
+    "@better-auth/oauth-provider": "1.7.30",
     "@redis/client": "6.4.0",
     "better-auth": "1.7.30",
     "pg": "8.23.1"

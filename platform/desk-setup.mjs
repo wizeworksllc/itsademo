@@ -67,11 +67,11 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
   const endpoint=location.origin+'/mcp'
   const permissions={read:'Read scenarios',edit:'Create and edit scenarios',record:'See my devices and request recordings',videos:'View and download workspace videos'}
   let revoke
-  const add=await ask('AI assistant connections',`<p>Connect an assistant that supports MCP with a bearer token. Each key works only in <strong>${name}</strong>.</p>
+  const add=await ask('AI assistant connections',`<p>Add this server URL to your assistant. Assistants that support OAuth, such as Claude and ChatGPT, open a sign-in page and ask you to approve. For other assistants, create a key. Each connection works only in <strong>${name}</strong>.</p>
    <label>Server URL<input readonly value="${esc(endpoint)}" data-mcp-url></label>
    ${list.map(item=>`<div><div class="row"><strong>${esc(item.name)}</strong><button type="button" data-remove="${item.id}">Revoke</button></div>
     <small>${esc(item.permissions.map(p=>permissions[p]).join(' · '))}</small>
-    <small>Expires ${when(item.expires)} · ${item.lastUsed?'Last used '+when(item.lastUsed):'Never used'}</small></div>`).join('')||'<small>No active connections.</small>'}`,
+    <small>${item.oauth?"Signed in with OAuth · ":"Access key · "}Expires ${when(item.expires)} · ${item.lastUsed?'Last used '+when(item.lastUsed):'Never used'}</small></div>`).join('')||'<small>No active connections.</small>'}`,
    'New connection',undefined,form=>{
     for(const b of form.querySelectorAll('[data-remove]'))b.onclick=()=>{
      revoke=list.find(item=>item.id===b.dataset.remove)
@@ -159,7 +159,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
  }
  async function logout(){
   await authenticate('sign-out')
-  for(const k of ['space','project','pendingReview','pendingWorkspace'])sessionStorage.removeItem(k)
+  for(const k of ['space','project','pendingReview','pendingWorkspace','assistantRequest'])sessionStorage.removeItem(k)
   changes.postMessage('session')
   location.replace('/')
  }
