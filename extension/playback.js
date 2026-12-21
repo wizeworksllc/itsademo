@@ -76,6 +76,9 @@ function applyInTab(origin,step,clean,unattended){
   if(action==='click'){
     const link=el.closest('a[href]')
     const button=el.closest('button,input[type=submit],input[type=image]')||field
+    // Also stop on common action buttons that submit through JavaScript.
+    if(unattended&&/^(publish|post now|send|submit|delete|remove|disconnect|revoke|approve|allow|confirm|pay|buy|purchase|place order|transfer|invite|save changes|sign out)\b/i.test(name(el.closest('button,[role=button],a')||el)))
+      return {error:'This action needs a supervised recording. Review it before continuing.'}
     if(unattended&&!link&&button.form&&['submit','image'].includes(button.type))
       return {error:'Submitting a form requires a supervised recording.'}
     if(link||button.form){

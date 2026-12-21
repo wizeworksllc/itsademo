@@ -2,7 +2,7 @@
 
 ItsaDemo! Scenario Recorder is a desktop extension for Chrome and Edge. Build steps, rehearse, or record a silent walkthrough in the application tab you choose. Keep the watermarked video on your device, review it before uploading, or approve automatic private upload.
 
-The downloadable 0.6.2 recorder reports progress for paired MCP requests, including private sign-in pauses, the current step, local-only output and upload failures. An open Home or Devices page can also confirm availability when the extension’s background connection fails. This requires the original pairing key and a signed-in owner. It keeps the same browser permissions. Workspace checks store installs against the last published version. Update `storeVersion` in `platform/dev.mjs` after confirming the new version is available in the store.
+The downloadable 0.7.0 recorder reports progress for paired MCP requests, including private sign-in pauses, the current step, local-only output and upload failures. An open Home or Devices page can also confirm availability when the extension’s background connection fails. This requires the original pairing key and a signed-in owner. It keeps the same browser permissions. Workspace checks store installs against the last published version. Update `storeVersion` in `platform/dev.mjs` after confirming the new version is available in the store.
 
 These instructions cover the unpacked extension. See the [store release guide](../browser-stores/README.md) for packaging, testing, reviewer access and browser support.
 
@@ -43,9 +43,21 @@ Use this for a walkthrough you have checked in your signed-in browser. The websi
 
 1. Pair this browser under **Devices** and create an assistant connection with **Request recordings** in **Settings**.
 2. Open the saved scenario in this browser and choose **Record video**. On the website tab, choose **Link for playback or video** in the extension.
-3. Review every step. Expand **Preapprove one private MCP recording**, choose the connection and select **Trust this browser for one take**. This choice includes uploading the full video privately, even if you usually review it first. Your usual upload preference stays the same.
+3. Review every step. Expand **Preapprove private MCP recordings**, choose the connection, leave **One take** selected and click **Trust this browser for one take**. This choice includes uploading the full video privately, even if you usually review it first. Your usual upload preference stays the same.
 4. Keep the computer awake, Workspace open and the linked tab available. The chosen connection can start this version once within 30 minutes. The website comes to the front automatically. Use **Cancel preapproval** to stop waiting.
 5. Ask your assistant to use the preapproval and check progress. Reloading the tab, losing contact, revoking the connection, unpairing or saving a new scenario version ends the pending approval. For another take, review the steps again.
+
+## Repeat recordings with a trusted browser
+
+With recorder 0.7.0 or later, use the same dialog to choose how much access to give **one** MCP connection on this paired browser.
+
+- **One take** is the default and expires in 30 minutes or sooner if the connection expires.
+- **This saved scenario version** allows repeated runs of exactly the saved walkthrough. Saving changes ends that permission. Choose this for routine retakes.
+- **This device** allows existing, edited and future scenarios for the website you link. Another site requires linking its tab first. Anyone who controls the selected connection can start private recordings, including scenarios written by an assistant with editing access. Use a dedicated test profile and test data. Clicks and input can change real data.
+
+Check the repeat authorization box and click the trust button. Leave both tabs open. A successful private upload makes the linked tab available for another request. Each recording includes the entire visible tab and uses the saved presentation settings. Sign-in steps and form submissions require supervision. Never use unattended recording for purchases, publishing or sensitive actions.
+
+**Pause requests** returns to editing. To resume, choose **Record video** and **Resume saved trust**, or link the site again after reopening Workspace. A failed recording pauses repeat requests. Review the site before resuming. **Recording devices → Remove trust** cancels waiting requests and keeps the browser paired. Stop a running take separately using the extension. Only one saved permission is active per paired browser. Remove it before changing connections or scopes. Unpairing, revoking the connection or reaching its expiry ends trust.
 
 ## If recording stops before the first step
 
@@ -53,7 +65,7 @@ Recorder 0.6.2 prepares its high-resolution watermark before asking Chrome for t
 
 Recorder 0.6.1 and later show which part of startup stopped. If the review tab failed to open, reload the extension and refresh Workspace. If Chrome couldn’t grant access or open the stream, stop any other tab recordings and link the website again. If the first frame timed out, keep the website visible in a window that isn’t minimized. For an encoder failure, try a smaller window.
 
-A failed preapproval is spent. Check the site first and review the steps again before approving a new request. An older recorder can report a disconnect without identifying the stage.
+A failed single-use preapproval is spent. Check the site first and review the steps again before approving a new request. An older recorder can report a disconnect without identifying the stage.
 
 ## Pair a browser and request a recording
 

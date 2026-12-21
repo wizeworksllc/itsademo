@@ -152,17 +152,19 @@ export function recordingDevices({api,space,project,find,canRefresh}){
  }
  function view(){
   return `<section class="panel"><div class="cap"><h3>Paired browsers</h3>${available&&!here()&&state.kind!=='refresh'?btn('device:pair','Pair this browser','plus','primary'):''}</div>
-    <p class="deviceNote">${available?'Choose a browser when recording a video. Approve the request in that browser within 10 minutes.':'Install the extension on a computer to record in your signed-in browser. You can send requests from any device.'}</p>
+    <p class="deviceNote">${available?'Choose a browser when recording a video. Review ordinary requests within 10 minutes. For recurring MCP access, link a tab in Record video and choose Preapprove private MCP recordings.':'Install the extension on a computer to record in your signed-in browser. You can send requests from any device.'}</p>
     ${available?'':installation()}
     ${devices.map(d=>{
-     const r=d.request,self=d===here()
+     const r=d.request,self=d===here(),trust=d.trust
      const current=r&&find(r.project)?.version===r.version
      return `<div class="deviceRow row">${ic('screen')}<div><strong>${esc(d.name)}${self?' · This browser':''}</strong>
-      <small>${d.approval?(d.approval.reserved?'MCP recording requested':'Preapproved for one private take')+' · '+esc(find(d.approval.scenarioId)?.name||'Saved scenario')+' · expires '+esc(new Date(d.approval.expires).toLocaleTimeString()):r?(current?'Requested · '+esc(find(r.project).name):'The scenario changed. Cancel and resend.')+' · expires '+esc(new Date(r.expires).toLocaleTimeString()):self?(local.automatic?'Automatic private upload selected':'Review before uploading'):'Last seen '+esc(new Date(d.seen).toLocaleString())}</small></div>
+      <small>${d.approval?(d.approval.reserved?'MCP recording requested':d.approval.trust?'Ready for private MCP recordings':'Preapproved for one private take')+' · '+esc(d.approval.origin||find(d.approval.scenarioId)?.name||'Saved scenario')+' · expires '+esc(new Date(d.approval.expires).toLocaleString()):r?(current?'Requested · '+esc(find(r.project).name):'The scenario changed. Cancel and resend.')+' · expires '+esc(new Date(r.expires).toLocaleTimeString()):self?(local.automatic?'Automatic private upload selected':'Review before uploading'):'Last seen '+esc(new Date(d.seen).toLocaleString())}</small>
+      ${trust?`<small>Trusted · ${trust.scope==='device'?'All eligible scenarios on the linked site':esc(find(trust.scenarioId)?.name||'Scenario')+' · v'+trust.version} · ${esc(trust.name)} · until ${esc(new Date(trust.expires).toLocaleString())}${d.approval?.trust?'':' · Paused'}</small>`:''}</div>
       ${tag(d.online?'Online':'Offline')}
       ${self&&local.automatic?btn('device:manual','Turn off automatic upload'):''}
       ${r&&self&&current?btn('device:open','Review request','play','primary'):''}
       ${r?btn('device:cancel:'+d.id,self?'Decline':'Cancel request'):''}
+      ${trust?btn('device:untrust:'+d.id,'Remove trust'):''}
       ${btn('device:revoke:'+d.id,'Unpair','','plain')}</div>`
     }).join('')|| (available?'<div class="empty">Pair this browser to make it available on your other devices.</div>':'')}
    </section>`
@@ -171,7 +173,7 @@ export function recordingDevices({api,space,project,find,canRefresh}){
   if(state.kind==='refresh'&&['open','manual','pair'].includes(command))throw Error('Refresh Workspace to reconnect the recorder first.')
   const device=devices.find(d=>d.id===id)
   if(command==='pair'){
-   const data=await ask('Pair this browser',`<p>Receive requests from this workspace while the browser is running. You approve each recording here, even when another device requests it.</p>
+   const data=await ask('Pair this browser',`<p>Receive requests from this workspace while the browser is running. Pairing alone never permits unattended recording. You can enable MCP trust separately.</p>
     <label>Browser name<input name="name" required maxlength="40" placeholder="Office laptop" aria-describedby="device-name-hint"></label>
     <small id="device-name-hint">${esc(deviceNameHint)}</small>`,'Pair browser',v=>{
      if(!validDeviceName(v.name.trim()))throw Error(deviceNameHint)
@@ -186,6 +188,9 @@ export function recordingDevices({api,space,project,find,canRefresh}){
    await bridge('open',{device:d.id,project:r.project,request:r.id})
    await refresh()
    return r
+  }else if(command==='untrust'&&device?.trust){
+   await api('browsers/untrust',{id,trust:device.trust.id})
+   notify('MCP trust removed. Any take already in progress can finish.')
   }else if(command==='revoke'&&device){
    if(!await ask('Unpair '+device.name+'?','<p>Remove this browser and cancel its pending request. This will not stop an active recording.</p>','Unpair'))return
    await api('browsers/revoke',{id})
