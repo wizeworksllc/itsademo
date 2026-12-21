@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ItsaDemo! Scenario Recorder",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "minimum_chrome_version": "126",
   "description": "Capture steps in a tab you choose, replay them and record silent product demos with ItsaDemo Workspace.",
   "homepage_url": "https://itsademo.app/recorder",

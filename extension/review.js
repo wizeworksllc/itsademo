@@ -136,6 +136,7 @@ async function start(id,{width,height},cloud){
       try{source=createOutput(w,h,false)}catch{source=null}
     }
   }
+  port.postMessage({op:'startup',stage:'stream'})
   const media=await navigator.mediaDevices.getUserMedia({audio:false,video:{mandatory:{
     chromeMediaSource:'tab',chromeMediaSourceId:id,maxFrameRate:30,maxWidth:local.width,maxHeight:local.height
   }}})
@@ -145,11 +146,14 @@ async function start(id,{width,height},cloud){
   track.onended=()=>{if(stream===media)discard()}
   // The review page runs in the background, where timers can be throttled.
   // Ask Chrome for regular frames directly from the linked tab as well.
-  await track.applyConstraints({frameRate:{min:15,max:30}}).catch(()=>{})
-  if(finished||stream!==media)return
+  // A frame rate preference must never block delivery of the first frame.
+  port.postMessage({op:'startup',stage:'frame'})
   reader=new MediaStreamTrackProcessor({track}).readable.getReader()
+  void track.applyConstraints({frameRate:{min:15,max:30}}).catch(()=>{})
   const {value}=await reader.read()
-  if(!value||finished)throw Error()
+  if(finished||stream!==media){value?.close();return}
+  if(!value)throw Error()
+  port.postMessage({op:'startup',stage:'encoder'})
   draw(value)
   local.start()
   try{source?.start()}catch{source?.close();source=null}
@@ -217,6 +221,11 @@ port.onMessage.addListener(async({op,id,cloud,viewport})=>{
     }else if(op==='finish')await review(cloud)
     else return discard()
     port.postMessage({op})
-  }catch{discard()}
+  }catch{
+    if(op==='start'&&!finished){
+      try{port.postMessage({op:'startup-error'})}catch{}
+    }
+    discard()
+  }
 })
 port.postMessage({op:'ready'})

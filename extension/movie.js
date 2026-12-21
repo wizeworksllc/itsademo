@@ -1,10 +1,28 @@
 // The recording page is a private extension document, never Studio or the
 // website being recorded. Bind its port to one nonce and one browser tab.
+const startupLabels={
+  review:'opening the review tab',access:'requesting tab capture access',output:'preparing the recording canvas',
+  stream:'opening the tab video stream',frame:'waiting for the first video frame',encoder:'starting the video encoder'
+}
+class RecorderStartError extends Error{
+  constructor(stage,cause){
+    const reason={timeout:'timed out',failed:'failed',disconnected:'lost its connection'}[cause]
+    super('The recorder '+reason+' while '+startupLabels[stage]+'.')
+    this.issue='start_'+stage+'_'+cause
+  }
+}
 function createMovie(tab,cloud){
   const key=crypto.randomUUID(),url=chrome.runtime.getURL('review.html#'+key)
   let port,pending,closed=false,heartbeat,reviewId
-  let paused=false
-  const fail=()=>Error('The recorder disconnected. No video was saved. Check tab access and try again.')
+  let paused=false,stage,report
+  function fail(cause='disconnected'){
+    if(!stage)return Error('The recorder disconnected. No video was saved. Check tab access and try again.')
+    return new RecorderStartError(stage,cause)
+  }
+  function advance(next){
+    stage=next
+    report?.(stage)
+  }
   function close(){
     if(closed)return
     closed=true
@@ -20,26 +38,35 @@ function createMovie(tab,cloud){
     p.onMessage.addListener(m=>{
       if(m.op==='focus-private'&&paused&&!closed&&p.sender.tab?.id===reviewId){
         void chrome.tabs.update(tab,{active:true}).catch(()=>{})
-      }else if(m.op===pending?.op)pending.resolve()
+      }else if(m.op==='startup'&&pending?.op==='start'&&Object.hasOwn(startupLabels,m.stage)){
+        advance(m.stage)
+      }else if(m.op==='startup-error'&&pending?.op==='start'){
+        pending.reject(fail('failed'))
+      }else if(pending&&m.op===pending.op)pending.resolve()
     })
   }
+  // The deadline covers both the Chrome API call and the reply from the
+  // recorder. Closing a tab must interrupt either wait.
   async function wait(op,send){
     if(closed)throw fail()
     let timeout
     try{
-      await new Promise((resolve,reject)=>{
-        pending={op,resolve,reject}
-        timeout=setTimeout(()=>reject(fail()),10000)
-        send()
+      const reply=new Promise(resolve=>{pending={op,resolve}})
+      const stopped=new Promise((_,reject)=>{
+        pending.reject=reject
+        timeout=setTimeout(()=>reject(fail('timeout')),op==='start'?20000:10000)
       })
+      const sent=send()
+      const work=op==='access'?sent:Promise.all([sent,reply]).then(([value])=>value)
+      return await Promise.race([work,stopped])
     }finally{clearTimeout(timeout);pending=null}
   }
   async function open(){
     chrome.runtime.onConnect.addListener(connect)
-    await wait('ready',()=>chrome.tabs.create({url,active:false}).then(t=>{
-      reviewId=t.id
-    },close))
-    if(!port||port.sender.tab?.id!==reviewId)throw fail()
+    // A fast document can report ready before tabs.create returns its ID.
+    const created=await wait('ready',()=>chrome.tabs.create({url,active:false}))
+    reviewId=created.id
+    if(closed||!port||!Number.isInteger(reviewId)||port.sender.tab?.id!==reviewId)throw fail('failed')
     heartbeat=setInterval(()=>{
       try{port.postMessage({op:'ping'})}catch{close()}
     },3000)
@@ -47,11 +74,19 @@ function createMovie(tab,cloud){
   return {
     close,
     check(){if(closed)throw fail()},
-    async start(viewport){
+    async start(viewport,onStage){
       paused=false
-      if(!port)await open()
-      const id=await chrome.tabCapture.getMediaStreamId({targetTabId:tab,consumerTabId:reviewId})
-      await wait('start',()=>port.postMessage({op:'start',id,viewport,cloud}))
+      report=onStage
+      try{
+        if(!port){advance('review');await open()}
+        advance('access')
+        const id=await wait('access',()=>chrome.tabCapture.getMediaStreamId({targetTabId:tab,consumerTabId:reviewId}))
+        advance('output')
+        await wait('start',()=>port.postMessage({op:'start',id,viewport,cloud}))
+      }catch(error){
+        close()
+        throw error instanceof RecorderStartError?error:fail('failed')
+      }finally{stage=report=null}
     },
     async pause(){
       if(port){

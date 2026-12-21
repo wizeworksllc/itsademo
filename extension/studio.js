@@ -2,7 +2,7 @@
 if (window===top && location.pathname==='/workspace' &&
     ['https://studio.itsademo.app','http://127.0.0.1:4175'].includes(location.origin)) {
   let current,origin,approval
-  const recorderBuild='0.6.0'
+  const recorderBuild='0.6.1'
   const device=(op,workspace,data={})=>chrome.runtime.sendMessage({channel:'browser-device',op,workspace,...data})
   const devices=(action,cloud,body)=>workspaceApi('browsers/'+action,cloud,body)
   async function workspaceApi(action,{workspace,project},body={}){
