@@ -530,7 +530,7 @@ async function go(next,id,restore,extra={}){
      if(location.hash!=='#'+space+'/'+id+'/edit'||history.state?.video?.id===video?.id)return
      history.replaceState(video?{video}:null,'')
     }}),
-   api:(path,body)=>api(path,body,id),
+   api:(path,body,project=id)=>api(path,body,project),
    brands:ws.active.role==='owner'?brands:null,initialMode:extra.mode,
    setup:method=>preview?notify('Sign in to use recording options.'):setup.recording(id,method),recordVideo:()=>execute([id]),history:()=>go('Scenarios',id).then(()=>{if(!editor){detail='Versions';results();focusDetails()}}),
    save:async(draft,version,checkpoint)=>{

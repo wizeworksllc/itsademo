@@ -267,7 +267,9 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed,oauthGrant
       return {workspace:grant.name,devices:[
         ...browsers.map(d=>({deviceId:d.id,deviceType:'browser',name:d.name,online:d.online,busy:!!d.request||!!d.approval,
           ...(d.approval?.connection===connection&&!d.approval.reserved?{preapproved:{
-            scenarioId:d.approval.scenarioId,version:d.approval.version,expires:d.approval.expires}}:{})})),
+            scope:d.approval.origin?'device':d.approval.trust?'scenario':'once',
+            ...(d.approval.origin?{origin:d.approval.origin}:{scenarioId:d.approval.scenarioId,version:d.approval.version}),
+            expires:d.approval.expires}}:{})})),
         ...rows.map(d=>({deviceId:d.id,deviceType:'cli',name:d.name,online:d.online,busy:d.busy}))]}
     }
     const scope=await library.resolve({id},w,p)
@@ -322,10 +324,13 @@ export function workspaceMcp({db,origin,library,jobs,validate,changed,oauthGrant
       await client.query(`INSERT INTO mcp_requests(connection,request,workspace,project,version,device,kind,ticket,created,job,unattended)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,[connection,requestId,w,p,version,deviceId,deviceType,ticket,now,job,unattended])
       if(unattended)requireThat(await row(client,`UPDATE browser_approvals SET ticket=$6
-        WHERE device=$1 AND connection=$2 AND workspace=$3 AND project=$4 AND version=$5
+        WHERE device=$1 AND connection=$2 AND workspace=$3
+        AND ((linked_origin IS NULL AND project=$4 AND version=$5)
+          OR (trust_id IS NOT NULL AND linked_origin=$9 AND EXISTS (SELECT 1 FROM projects a
+            WHERE a.workspace=$3 AND a.id=browser_approvals.project AND a.version=browser_approvals.version)))
         AND ticket IS NULL AND expires>$7 AND seen>$8
         AND EXISTS (SELECT 1 FROM projects WHERE workspace=$3 AND id=$4 AND version=$5)
-        RETURNING device`,deviceId,connection,w,p,version,ticket,now,now-onlineMs),409,
+        RETURNING device`,deviceId,connection,w,p,version,ticket,now,now-onlineMs,new URL(project.url).origin),409,
         'No matching preapproval. Link the tab and preapprove this version for this connection in Workspace.')
     })
     return status(grant,requestId)

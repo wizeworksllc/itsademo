@@ -13,10 +13,10 @@ Turn a task you do in a website into a walkthrough you can record again when the
 Open a scenario in ItsaDemo Workspace, then click the recorder in the tab where you’re already signed in. Capture the steps you take, from opening a menu to selecting an option. Review the steps in Workspace and supply test text for fields. The action recorder leaves the original text you typed on the website.
 
 • Test a single step or run the walkthrough from a selected step.
-• Review the site and actions before replay. Each run needs your approval.
+• Review the site and actions before replay. One take is the default.
 • Record a silent video of the linked tab. Pause for private sign-in at a planned checkpoint.
 • Download a watermarked copy or upload privately to your workspace for editing. You can also opt into automatic private upload.
-• Pair a desktop browser to receive requests from another device. You choose when to start.
+• Pair a desktop browser to receive requests. Optionally trust one MCP connection for repeat private recordings of a saved version or all eligible scenarios on the site you link. Pause requests or remove trust in Workspace.
 
 An ItsaDemo account and Workspace are required. Actions take place on the real website. Use test data and review any step that could submit a form or change an account. Video can include everything visible in the tab. Keep sensitive information off screen.
 

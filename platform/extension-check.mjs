@@ -365,7 +365,7 @@ try{
    const response=await fetch(origin+'/mcp',{method:'POST',headers,body:JSON.stringify({
     jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})})
    const {result}=await response.json()
-   assert.ok(result&&!result.isError,name)
+   assert.ok(result&&!result.isError,name+' '+(result?.isError?result.content[0].text:''))
    return result.structuredContent
   }
   const {devices:[device]}=await call('list_devices')
@@ -455,6 +455,80 @@ try{
    await reviewTab().close()
    await page.bringToFront()
    console.log('Preapproved tab completed one private MCP take without a second click.')
+   const trustMode=async mode=>{
+    await edit('video')
+    await page.click('#playbackApproval summary')
+    await page.locator('#trustScope').press('Home')
+    await page.locator('#trustScope').press('ArrowDown')
+    if(mode==='device')await page.locator('#trustScope').press('ArrowDown')
+    await page.locator('#trustScope').press('Enter')
+    assert.equal(await page.inputValue('#trustScope'),mode)
+    await page.locator('#trustScope').blur()
+    assert.ok(await page.locator('#playbackApproval button.primary').isHidden())
+    await page.screenshot({path:folder+'/trust-'+mode+'.png'})
+    await page.click('#preapproveTake')
+    assert.equal((await call('list_devices')).devices[0].preapproved,undefined)
+    await page.check('#trustAcknowledgment')
+    await page.click('#preapproveTake')
+    await page.waitForSelector('#playbackApproval:has-text("Ready for private MCP recordings")')
+   }
+   const repeatTake=async(mode,project,version)=>{
+    const {preapproved}= (await call('list_devices')).devices[0]
+    assert.equal(preapproved.scope,mode)
+    const requestId=randomUUID()
+    await call('request_recording',{requestId,scenarioId:project,version,deviceId:device.deviceId,deviceType:'browser',unattended:true})
+    let status
+    for(let n=0;n<120;n++){
+     status=await call('get_recording_status',{requestId})
+     if(['failed','completed','declined','expired'].includes(status.state))break
+     await wait(500)
+    }
+    assert.equal(status.state,'completed',JSON.stringify(status))
+    assert.equal(status.scenarioId,project)
+    assert.equal(status.step,status.totalSteps)
+    assert.ok(status.step>0)
+    await page.waitForSelector('#playbackApproval:has-text("Ready for private MCP recordings")')
+    await reviewTab().close()
+    await page.bringToFront()
+    return status.recordingId
+   }
+   const removeTrust=async()=>{
+    const control=await browser.newPage()
+    try{
+     await control.goto(origin+'/workspace#devices/'+workspace)
+     await control.locator('[data-act="device:untrust:'+device.deviceId+'"]').click({timeout:10000})
+     await control.waitForSelector('[data-act^="device:untrust:"]',{state:'detached'})
+     assert.ok(await control.locator('[data-act="device:revoke:'+device.deviceId+'"]').isVisible())
+    }finally{await control.close()}
+    await page.bringToFront()
+    await page.waitForSelector('#playbackApproval',{state:'detached',timeout:10000})
+    assert.equal((await call('list_devices')).devices[0].preapproved,undefined)
+   }
+   await trustMode('scenario')
+   const savedId=(await call('list_devices')).devices[0].preapproved.scenarioId
+   const a=await repeatTake('scenario',savedId,2)
+   const b=await repeatTake('scenario',savedId,2)
+   assert.notEqual(a,b)
+   await page.getByRole('button',{name:'Pause requests'}).click()
+   await page.waitForSelector('#playbackApproval',{state:'detached'})
+   await edit('ext:disconnect')
+   await edit('video')
+   await page.locator('#prompt [name="destination"][value="local"]').check()
+   await submit()
+   await page.waitForSelector('.tabAuthor:has-text("Choose a tab")')
+   await press('Link for playback or video')
+   await page.waitForSelector('#playbackApproval:has-text("Ready for private MCP recordings")')
+   assert.equal((await call('list_devices')).devices[0].preapproved.scenarioId,savedId)
+   console.log('Saved permission restored after linking a new tab session.')
+   await removeTrust()
+   await trustMode('device')
+   const create=await page.request.post(origin+'/v1/projects/create',{headers:{origin,'X-Itsademo':'preview','X-Workspace':workspace,'X-Project':scenarioId},
+     data:{draft:{...clean,name:'Second trusted scenario',scenes:[{name:'Other',steps:[{action:'pause',duration:1600}]}]}}})
+   assert.ok(create.ok())
+   const other=await create.json()
+   await repeatTake('device',other.project,1)
+   await removeTrust()
+   console.log('Repeat recordings and another saved scenario on the same linked browser passed.')
   }
   const requestId=randomUUID()
   const request=await call('request_recording',{requestId,scenarioId,version:3,deviceId:device.deviceId,deviceType:'browser'})

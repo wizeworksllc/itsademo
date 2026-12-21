@@ -74,6 +74,11 @@ export function tabAuthoring({signal,control,refresh,getDraft,insert,report,onSu
     }
     if(!id||m.id!==id||state==='ended')return
     if(m.op==='preapproved'&&filming&&run){
+      if(Array.isArray(m.actions)&&m.actions.length&&m.actions.length<=6000&&m.actions.every(a=>Object.hasOwn(verbs,a))){
+        run={first:1,labels:m.actions.map(a=>verbs[a]),completed:0}
+        stepIndex=total=null
+        capturing=false
+      }
       onPreapproved?.(m)
       observe('starting')
       return

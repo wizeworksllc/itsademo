@@ -60,29 +60,64 @@ async function approval(db,user,action,body,now){
       if(old?.ticket)await client.query('UPDATE mcp_requests SET cancelled=true WHERE ticket=$1',[old.ticket])
       return {stopped:true}
     }
-    requireThat(Number(device.expires)<=now&&await row(client,`SELECT 1 FROM projects
-      WHERE workspace=$1 AND id=$2 AND version=$3 AND draft IS NOT NULL FOR SHARE`,w,p,v),409,'Review the current version in an available browser.')
+    const anchor=await row(client,`SELECT draft->>'url' AS url FROM projects
+      WHERE workspace=$1 AND id=$2 AND version=$3 AND draft IS NOT NULL FOR SHARE`,w,p,v)
+    requireThat(Number(device.expires)<=now&&anchor,409,'Review the current version in an available browser.')
     if(action==='arm'){
-      const expires=Math.min(now+1800000,Number(grant.expires))
-      requireThat(await row(client,`INSERT INTO browser_approvals(device,connection,workspace,project,version,nonce_hash,expires,seen)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-        ON CONFLICT(device) DO UPDATE SET connection=$2,workspace=$3,project=$4,version=$5,nonce_hash=$6,expires=$7,seen=$8,ticket=NULL
+      let trust,origin=null
+      if(body.remember!==undefined){
+        requireThat(['scenario','device'].includes(body.remember)&&!body.trust)
+        const specific=body.remember==='scenario'
+        // One explicit policy per browser. Replacement requires revoking the prior one.
+        await client.query(`DELETE FROM browser_trust t WHERE device=$1 AND
+          (NOT EXISTS(SELECT 1 FROM mcp_connections c WHERE c.id=t.connection AND c.expires>$2)
+           OR (scope='scenario' AND NOT EXISTS(SELECT 1 FROM projects p WHERE p.workspace=t.workspace AND p.id=t.project AND p.version=t.version)))`,[id,now])
+        trust=await row(client,`INSERT INTO browser_trust(id,device,connection,workspace,scope,project,version)
+          VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(device) DO NOTHING RETURNING id,scope`,
+          randomUUID(),id,connection,w,body.remember,specific?p:null,specific?v:null)
+        requireThat(trust,409,'Remove existing trust in Recording devices before changing it.')
+      }else if(body.trust!==undefined){
+        requireThat(typeof body.trust==='string')
+        trust=await row(client,`SELECT id,scope FROM browser_trust WHERE device=$1 AND connection=$2
+          AND workspace=$3 AND id=$4 AND (scope='device' OR (project=$5 AND version=$6)) FOR SHARE`,
+          id,connection,w,body.trust,p,v)
+        requireThat(trust,409,'Saved trust ended. Review the recording again.')
+      }
+      if(trust?.scope==='device'){
+        origin=URL.parse(anchor.url)?.origin
+        requireThat(origin&&origin===body.origin,409,'Link the saved website again.')
+      }
+      const expires=trust?Number(grant.expires):Math.min(now+1800000,Number(grant.expires))
+      requireThat(await row(client,`INSERT INTO browser_approvals(device,connection,workspace,project,version,nonce_hash,expires,seen,trust_id,linked_origin)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$10,$11)
+        ON CONFLICT(device) DO UPDATE SET connection=$2,workspace=$3,project=$4,version=$5,nonce_hash=$6,expires=$7,seen=$8,ticket=NULL,trust_id=$10,linked_origin=$11
         WHERE browser_approvals.expires<=$8 OR browser_approvals.seen<=$9
           OR (browser_approvals.project=$4 AND browser_approvals.version<>$5)
-        RETURNING device`,...params,expires,now,now-onlineMs),409,'Cancel the existing preapproval in the original tab first.')
-      return {expires}
+          OR (browser_approvals.trust_id=$10 AND browser_approvals.ticket IS NULL)
+        RETURNING device`,...params,expires,now,now-onlineMs,trust?.id??null,origin),409,'Cancel the existing preapproval in the original tab first.')
+      return {expires,trust:trust?.id}
     }
     const a=await row(client,`UPDATE browser_approvals SET seen=$7
       WHERE device=$1 AND connection=$2 AND workspace=$3 AND project=$4 AND version=$5 AND nonce_hash=$6
-      AND expires>$7 AND seen>$8 RETURNING ticket`,...params,now,now-onlineMs)
+      AND expires>$7 AND seen>$8 RETURNING ticket,linked_origin,trust_id`,...params,now,now-onlineMs)
     requireThat(a,409,'Preapproval expired or was cancelled.')
     if(!a.ticket)return {waiting:true}
-    requireThat(await row(client,`UPDATE mcp_requests SET opened=$7,phase='starting',observed=$7
-      WHERE device=$1 AND connection=$2 AND workspace=$3 AND project=$4 AND version=$5 AND ticket=$6
-      AND unattended AND NOT cancelled AND opened IS NULL AND created>$8 RETURNING ticket`,
-      id,connection,w,p,v,a.ticket,now,now-600000),409,'Recording request expired.')
+    const take=await row(client,`UPDATE mcp_requests SET opened=$5,phase='starting',observed=$5
+      WHERE device=$1 AND connection=$2 AND workspace=$3 AND ticket=$4
+      AND unattended AND NOT cancelled AND opened IS NULL AND created>$6 RETURNING project,version`,
+      id,connection,w,a.ticket,now,now-600000)
+    requireThat(take,409,'Recording request expired.')
+    if(!a.linked_origin)requireThat(take.project===p&&take.version===v,409)
+    let draft
+    if(a.trust_id){
+      const target=await row(client,`SELECT draft FROM projects WHERE workspace=$1 AND id=$2 AND version=$3 FOR SHARE`,
+        w,take.project,take.version)
+      requireThat(target?.draft&&(!a.linked_origin||URL.parse(target.draft.url)?.origin===a.linked_origin),409,'Scenario changed. Link the website again.')
+      const {brand,...saved}=target.draft
+      draft=saved
+    }
     await client.query('DELETE FROM browser_approvals WHERE device=$1',[id])
-    return {ticket:a.ticket}
+    return {ticket:a.ticket,...(draft?{...take,draft}:{})}
   })
 }
 
@@ -95,9 +130,14 @@ export async function browserDevices(db,user,action,body,now=Date.now()){
       CASE WHEN expires>$4 THEN json_build_object('id',request_id,'project',project,'version',version,'expires',expires,
         'tracked',EXISTS(SELECT 1 FROM mcp_requests WHERE ticket=request_id)) END AS request
       ,(SELECT json_build_object('scenarioId',a.project,'version',a.version,'expires',a.expires,
-          'connection',a.connection,'reserved',a.ticket IS NOT NULL)
+          'connection',a.connection,'reserved',a.ticket IS NOT NULL,'origin',a.linked_origin,'trust',a.trust_id)
         FROM browser_approvals a JOIN projects p ON p.workspace=a.workspace AND p.id=a.project AND p.version=a.version
-        WHERE a.device=b.id AND a.expires>$4 AND a.seen>$3) AS approval
+        WHERE a.device=b.id AND a.expires>$4 AND a.seen>$3) AS approval,
+        (SELECT json_build_object('id',t.id,'scope',t.scope,'connection',t.connection,'name',c.name,
+          'scenarioId',t.project,'version',t.version,'expires',c.expires)
+        FROM browser_trust t JOIN mcp_connections c ON c.id=t.connection
+        WHERE t.device=b.id AND t.workspace=b.workspace AND c.owner_id=b.owner_id AND c.expires>$4
+          AND (t.scope='device' OR EXISTS(SELECT 1 FROM projects p WHERE p.workspace=t.workspace AND p.id=t.project AND p.version=t.version))) AS trust
       FROM browser_devices b WHERE workspace=$1 AND owner_id=$2 ORDER BY name,id`,[...scope,now-onlineMs,now])).rows
   }
   if(action==='pair'){
@@ -117,6 +157,16 @@ export async function browserDevices(db,user,action,body,now=Date.now()){
   const {id,request}=body
   requireThat(typeof id==='string'&&id.length===36)
   if(['arm','poll','disarm'].includes(action))return approval(db,user,action,body,now)
+  if(action==='untrust'){
+    requireThat(typeof body.trust==='string')
+    return transaction(db,async client=>{
+      requireThat(await row(client,'SELECT id FROM browser_devices WHERE workspace=$1 AND owner_id=$2 AND id=$3 FOR UPDATE',...scope,id),404)
+      await client.query(`UPDATE mcp_requests SET cancelled=true WHERE opened IS NULL AND ticket IN
+        (SELECT ticket FROM browser_approvals WHERE device=$1 AND trust_id=$2)`,[id,body.trust])
+      requireThat(await row(client,'DELETE FROM browser_trust WHERE device=$1 AND id=$2 RETURNING id',id,body.trust),404)
+      return {revoked:true}
+    })
+  }
   if(action==='presence'){
     requireThat(valid(body.key),403)
     const seen=await row(db,`UPDATE browser_devices SET last_seen=GREATEST(last_seen,$5)
