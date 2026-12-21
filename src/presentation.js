@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import { loadBrand } from './brand.js';
 import { createCanvas, GlobalFonts, ImageData, loadImage } from '@napi-rs/canvas';
 import { cropAt, ease } from './camera.js';
-import { watermark } from './watermark.js';
+import { watermark, watermarkLayout } from './watermark.js';
 
 const fps = 30;
 const require = createRequire(import.meta.url);
@@ -32,7 +32,8 @@ function caption(ctx, value, w, h, unit, embedded, { font, ink }) {
   ctx.font = 34 * unit + 'px ' + font + '600';
   let lines = [line];
   // Reserve space for the full logo, its margin and the caption background.
-  const maxLine = w * .71;
+  const badge = watermarkLayout({ width: w, height: h });
+  const maxLine = Math.min(w * .71, 2 * (badge.x - w / 2 - 36 * unit));
   if (ctx.measureText(line).width >= maxLine) {
     const spaces = [...line.matchAll(/ /g)].map(m => m.index);
     const dist = x => Math.abs(line.length / 2 - x);

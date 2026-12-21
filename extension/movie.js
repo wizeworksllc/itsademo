@@ -1,7 +1,8 @@
 // The recording page is a private extension document, never Studio or the
 // website being recorded. Bind its port to one nonce and one browser tab.
 const startupLabels={
-  review:'opening the review tab',access:'requesting tab capture access',output:'preparing the recording canvas',
+  review:'opening the review tab',watermark:'loading the recording watermark',
+  access:'requesting tab capture access',output:'preparing the recording canvas',
   stream:'opening the tab video stream',frame:'waiting for the first video frame',encoder:'starting the video encoder'
 }
 class RecorderStartError extends Error{
@@ -36,11 +37,12 @@ function createMovie(tab,cloud){
     port=p
     p.onDisconnect.addListener(close)
     p.onMessage.addListener(m=>{
+      const starting=pending?.op==='prepare'||pending?.op==='start'
       if(m.op==='focus-private'&&paused&&!closed&&p.sender.tab?.id===reviewId){
         void chrome.tabs.update(tab,{active:true}).catch(()=>{})
-      }else if(m.op==='startup'&&pending?.op==='start'&&Object.hasOwn(startupLabels,m.stage)){
+      }else if(m.op==='startup'&&starting&&Object.hasOwn(startupLabels,m.stage)){
         advance(m.stage)
-      }else if(m.op==='startup-error'&&pending?.op==='start'){
+      }else if(m.op==='startup-error'&&starting){
         pending.reject(fail('failed'))
       }else if(pending&&m.op===pending.op)pending.resolve()
     })
@@ -78,11 +80,17 @@ function createMovie(tab,cloud){
       paused=false
       report=onStage
       try{
-        if(!port){advance('review');await open()}
+        if(!port){
+          advance('review')
+          await open()
+          // Prepare once, before requesting Chrome's short-lived stream ID.
+          advance('watermark')
+          await wait('prepare',()=>port.postMessage({op:'prepare',viewport,cloud}))
+        }
         advance('access')
         const id=await wait('access',()=>chrome.tabCapture.getMediaStreamId({targetTabId:tab,consumerTabId:reviewId}))
-        advance('output')
-        await wait('start',()=>port.postMessage({op:'start',id,viewport,cloud}))
+        advance('stream')
+        await wait('start',()=>port.postMessage({op:'start',id}))
       }catch(error){
         close()
         throw error instanceof RecorderStartError?error:fail('failed')

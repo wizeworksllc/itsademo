@@ -10,6 +10,7 @@ import { loadScenario } from '../src/scenario.js';
 import { profilePath } from '../src/profile.js';
 import { prepareNarration, render, subtitles, timeline } from '../src/narration.js';
 import { cropAt, frameTarget, wide } from '../src/camera.js';
+import { watermarkLayout } from '../src/watermark.js';
 import { previewSignIn } from '../src/signin.js';
 
 const exec = promisify(execFile);
@@ -205,8 +206,9 @@ test('full-screen zoom and captions work with speech and highlights off', async 
     const rgb = (x,y) => pixels.subarray((640*y+x)*3,(640*y+x)*3+3);
     assert.ok(rgb(5,5)[1] > 100 && rgb(5,5)[0] < 40, 'browser reaches the corner');
     assert.equal(rgb(410,140)[1] > 100,zoom,'zoom reveals more green');
-    assert.equal(pixels.subarray(320*640*3).some((v,i)=>i%3===0 && i/3%640<550 && v>180),zoom,'caption text visible only when enabled');
-    assert.ok(rgb(580,339)[0] > 180 && rgb(580,339)[1] > 180, 'white watermark background survives both modes');
+    const badge = watermarkLayout({width:640,height:360});
+    assert.equal(pixels.subarray(320*640*3).some((v,i)=>i%3===0 && i/3%640<badge.x && v>180),zoom,'caption text visible only when enabled');
+    assert.ok(rgb(badge.x + 3, badge.y + badge.height / 2).every(v => v > 180), 'white watermark background survives both modes');
   }
 });
 

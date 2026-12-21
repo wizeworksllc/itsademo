@@ -438,7 +438,16 @@ try{
      console.log('First frame timeout identified and capture released.')
     }finally{await stall.dispose()}
    }
-   const take=await dispatch()
+   // Reproduce a hidden review tab where the old watermark decode never settles.
+   const blocked=await browser.addInitScript(()=>{
+    if(location.protocol!=='chrome-extension:'||location.pathname!=='/review.html')return
+    const decode=HTMLImageElement.prototype.decode
+    HTMLImageElement.prototype.decode=function(){
+     if(this.src.endsWith('/watermark.png'))return new Promise(()=>{})
+     return decode.call(this)
+    }
+   })
+   const take=await dispatch().finally(()=>blocked.dispose())
    assert.equal(take.state,'completed',JSON.stringify(take))
    assert.equal(take.step,2)
    assert.equal((await call('list_devices')).devices[0].preapproved,undefined)
@@ -608,8 +617,8 @@ try{
  assert.ok(Math.abs(Number(details.format.duration)-Number(probe.format.duration))<0.1)
  // The green/blue test page has no red artwork. Check both downloadable copies.
  function checkLogo(path){
-  const size=224*72*3
-  const pixels=execFileSync('ffmpeg',['-v','error','-i',path,'-vf','crop=224:72:iw-ow:ih-oh','-fps_mode','passthrough','-enc_time_base','1:1000000','-f','rawvideo','-pix_fmt','rgb24','-'],{maxBuffer:32*1024*1024})
+  const size=288*108*3
+  const pixels=execFileSync('ffmpeg',['-v','error','-i',path,'-vf','crop=288:108:iw-ow:ih-oh','-fps_mode','passthrough','-enc_time_base','1:1000000','-f','rawvideo','-pix_fmt','rgb24','-'],{maxBuffer:64*1024*1024})
   assert.ok(pixels.length>=size)
   for(let n=0;n<pixels.length;n+=size){
    const corner=pixels.subarray(n,n+size)

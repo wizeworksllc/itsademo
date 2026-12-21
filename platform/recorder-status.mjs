@@ -79,6 +79,7 @@ export function monitorRecorder(update){
 // Shared by Workspace and MCP. Only these fixed codes cross the network.
 const stages={
   review:['Opening the recorder tab','Keep the recorder tab open. If it stays blank, reload the extension and refresh Workspace.'],
+  watermark:['Loading the recording watermark','Reload the extension and refresh Workspace before trying again.'],
   access:['Requesting tab capture access','Link the website again using the extension in that tab.'],
   output:['Preparing the recording canvas','Check that the extension is up to date and reload it.'],
   stream:['Opening the tab video stream','Stop other tab captures and link the website again.'],
