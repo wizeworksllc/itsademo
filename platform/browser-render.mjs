@@ -8,7 +8,7 @@ import {compose} from '../src/presentation.js'
 
 const json=async file=>JSON.parse(await readFile(file,'utf8'))
 export async function renderBrowser(){
-  const {source,settings,scenes,brand:style,screen=false}=await json('browser.json')
+  const {source,settings,scenes,brand:style,screen=false,closingHoldMs=0}=await json('browser.json')
   const path='source.mp4'
   if(!source.ready||(await stat(path)).size!==source.bytes||await hashFile(path)!==source.checksum)throw Error('Source changed.')
   const {stdout}=await promisify(execFile)(process.env.ITSADEMO_FFPROBE||'ffprobe',[
@@ -18,8 +18,8 @@ export async function renderBrowser(){
   const {streams,format}=JSON.parse(stdout)
   const video=streams.filter(s=>s.codec_type==='video')
   let {width,height,codec_name,side_data_list=[]}=video[0]??{}
-  const duration=Number(format.duration)
-  if(video.length!==1||!(duration>0&&duration<=600)||!(width>=180&&height>=180))
+  const sourceSeconds=Number(format.duration)
+  if(video.length!==1||!(sourceSeconds>0&&sourceSeconds<=600)||!(width>=180&&height>=180))
     throw Error('Unsupported screen recording.')
   if(screen){
     const angle=side_data_list.find(s=>s.rotation!==undefined)?.rotation??0
@@ -31,6 +31,19 @@ export async function renderBrowser(){
     height=2*Math.round(height*scale/2)
   }else if(streams.length!==1||codec_name!=='h264'||width<240||width>1920||height>1080||width%2||height%2)
     throw Error('Unsupported tab video.')
+  // A static tab can stop emitting frames before a final camera move.
+  // Extend the input still, never the composited output. Keep validating
+  // every marker against the original file, not the extended timeline.
+  const sourceFrames=Math.max(1,Math.round(sourceSeconds*30))
+  let frames=sourceFrames
+  if(!screen&&closingHoldMs){
+    const last=scenes.at(-1)?.steps.at(-1)
+    const end=last?.at+closingHoldMs
+    if(!['pause','wide'].includes(last?.action)||!Number.isSafeInteger(closingHoldMs)||
+       closingHoldMs<0||!Number.isSafeInteger(end)||end>600000)throw Error('Invalid capture timing.')
+    frames=Math.max(frames,Math.ceil(end*30/1000))
+  }
+  const duration=frames/30
   let brand
   if(style){
     const theme=await json('style.json')
@@ -45,7 +58,10 @@ export async function renderBrowser(){
     const start=chapters[i].start,end=chapters[i+1]?.start??duration*1000
     if(scene.line)cues.push({start,end,text:scene.line})
     for(const {action,at,box} of scene.steps){
-      if(at>duration*1000+1500)throw Error('Invalid capture timing.')
+      if(at>sourceSeconds*1000+1500)throw Error('Invalid capture timing.')
+      // A still can carry the camera and a wait, never a missing website action.
+      if(frames>sourceFrames&&at>sourceSeconds*1000&&action!=='wide'&&action!=='pause')
+        throw Error('Missing tab footage for a recorded action.')
       const rect=box&&{x:box[0]*width,y:box[1]*height,width:box[2]*width,height:box[3]*height}
       if(settings.zoom&&(action==='wide'||action==='focus'&&rect)){
         const to=action==='wide'?wide:frameTarget(rect,{...viewport,left:0,top:0},viewport,1.55)
@@ -57,8 +73,7 @@ export async function renderBrowser(){
   }
   // Pin the frame count. FFmpeg versions differ in how long they retain
   // the last frame of a variable-rate tab recording.
-  const frames=Math.max(1,Math.round(duration*30))
-  const camera={tabSource:{frames,screen},moves,scenes:chapters,drawHighlights(ctx,ms){
+  const camera={tabSource:{frames,screen,extraFrames:frames-sourceFrames},moves,scenes:chapters,drawHighlights(ctx,ms){
     const mark=highlights.findLast(h=>h.at<=ms)
     if(!mark||ms-mark.at>600)return
     const {x,y,width:w,height:h}=mark.rect

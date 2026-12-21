@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { superviseRecorder,recordingSlots } from './recording-supervisor.mjs'
 import { join } from 'node:path'
 import { mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs'
@@ -177,12 +179,44 @@ test('a browser upload is scoped, resumable, and readable only by its render cla
   assert.equal(await jobs.claim(agent),null)
   const renderer={...agent,render:true}
   const task=await jobs.claim(renderer)
+  assert.equal(task.plan.closingHoldMs,1400+850)
   await assert.rejects(jobs.tabSource(renderer,id,randomUUID(),task.plan.source),{status:409})
   const source=await jobs.tabSource(renderer,id,task.lease,task.plan.source)
   assert.deepEqual(Buffer.concat(await Array.fromAsync(source.read())),video)
   await jobs.progress(renderer,id,task.lease,{state:'failed'})
   await jobs.cleanup()
   assert.equal((await db.query('SELECT * FROM recording_files')).rowCount,0)
+})
+
+test('a static tab with no more encoded frames still zooms out and holds the last scene',t=>{
+  const cwd=mkdtempSync(join(tmpdir(),'tab-ending-'))
+  t.after(()=>rmSync(cwd,{recursive:true,force:true}))
+  const ffmpeg=(...args)=>execFileSync(process.env.ITSADEMO_FFMPEG||'ffmpeg',['-v','error',...args],{cwd,windowsHide:true})
+  ffmpeg('-f','lavfi','-i','color=blue:s=480x270:r=30:d=1,drawbox=x=0:y=0:w=40:h=ih:color=red:t=fill',
+    '-c:v','libx264','-pix_fmt','yuv420p','source.mp4')
+  const bytes=readFileSync(join(cwd,'source.mp4'))
+  // Same shortfall as the second RocketEase take. Only camera moves
+  // and pauses follow the last frame, with no further site interaction.
+  const plan={source:{bytes:bytes.length,checksum:sha(bytes),ready:true},
+    settings:{embedded:false,zoom:true,highlights:false,captions:false},
+    scenes:[{name:'Chart',steps:[{action:'focus',at:0,box:[.48,.48,.04,.04]},
+      {action:'wide',at:2275},{action:'pause',at:2281}]}],closingHoldMs:1350+850}
+  writeFileSync(join(cwd,'browser.json'),JSON.stringify(plan))
+  const render=()=>execFileSync(process.execPath,[fileURLToPath(new URL('./render.mjs',import.meta.url)),'browser'],
+    {cwd,windowsHide:true,stdio:'pipe'})
+  render()
+  const report=JSON.parse(readFileSync(join(cwd,'report.json')))
+  assert.equal(report.frames,Math.ceil(4481*30/1000))
+  const leftEdge=time=>ffmpeg('-ss',String(time),'-i','movie.mp4','-frames:v','1',
+    '-vf','crop=2:2:10:100','-pix_fmt','rgb24','-f','rawvideo','pipe:1')
+  assert.ok(leftEdge(1.5)[2]>200,'zoomed view crops the red stripe')
+  assert.ok(leftEdge(4.4)[0]>200,'final wide view restores the red stripe')
+  plan.scenes[0].steps[1].action='click'
+  writeFileSync(join(cwd,'browser.json'),JSON.stringify(plan))
+  assert.throws(render,/Missing tab footage/)
+  plan.closingHoldMs=600000
+  writeFileSync(join(cwd,'browser.json'),JSON.stringify(plan))
+  assert.throws(render,/Invalid capture timing/)
 })
 
 test('audience is explicit, immutable on retry and scoped to a completed movie',async t=>{
