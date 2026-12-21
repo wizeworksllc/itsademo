@@ -13,7 +13,7 @@ import { addConnection,consented,dropConnections,pendingMs,replaced,sinceReset,s
 export const MCP_SCOPE='itsademo:workspace'
 export const OFFLINE_SCOPE='offline_access'
 export const OAUTH_SCOPES=[MCP_SCOPE,OFFLINE_SCOPE]
-const GRANT_CLAIM='iad_grant'
+const GRANT_CLAIM='iad_grant',ACCESS_PREFIX='iad_at_'
 // Better Auth appends the signed query, so it rides in the fragment and
 // never reaches a server log.
 const LOGIN_PAGE='/workspace#oauth'
@@ -27,6 +27,7 @@ export const mcpAddresses=(origin,mcpOrigin=origin)=>mcpOrigin===origin?[origin+
   [mcpOrigin,mcpOrigin+'/',mcpOrigin+'/mcp']
 
 const bad=message=>new APIError('BAD_REQUEST',{message})
+const words=value=>typeof value==='string'?value.split(' ').filter(Boolean):[]
 const where=uri=>{
   const url=URL.parse(uri??'')
   if(!url)return {kind:'app',name:String(uri)}
@@ -66,7 +67,9 @@ async function clientOf(ctx,query){
 // The grant the session just chose on the consent page for this client. Two
 // assistants may ask at once, in two tabs of one session.
 async function pendingGrant(db,session,now){
-  const client=new URLSearchParams((await getOAuthProviderState())?.query).get('client_id')
+  const query=new URLSearchParams((await getOAuthProviderState())?.query),client=query.get('client_id')
+  // prompt=none asks for no page. It gets no grant, so it ends as consent_required.
+  if(words(query.get('prompt')).includes('none'))return
   return client&&(await row(db,`SELECT id FROM mcp_connections
     WHERE session_id=$1 AND client=$2 AND created>$3 ORDER BY created DESC LIMIT 1`,session,client,now-pendingMs))?.id
 }
@@ -113,13 +116,20 @@ function grantPlugin(db){
   })
   // Server only: the active access token's claims, or null. /mcp calls it.
   // Other failures, such as a lost database, must not look like a bad token:
-  // the assistant would throw its tokens away.
+  // the assistant would throw its tokens away. Better Auth also says "invalid"
+  // when it could not read the client's document, so look the client up again.
   const verify=createAuthEndpoint('/itsademo/oauth-verify',{method:'POST',metadata:{SERVER_ONLY:true}},async ctx=>{
     const token=ctx.body?.token
     const opts=ctx.context.getPlugin('oauth-provider')?.options
     if(typeof token!=='string'||!opts)return ctx.json(null)
-    try{return ctx.json(await getOAuthProviderApi(ctx,opts).requireActiveAccessToken(token))}
-    catch(error){if(isAPIError(error))return ctx.json(null);throw error}
+    const provider=getOAuthProviderApi(ctx,opts)
+    try{return ctx.json(await provider.requireActiveAccessToken(token))}
+    catch(error){if(!isAPIError(error))throw error}
+    const hash=token.startsWith(ACCESS_PREFIX)&&await provider.hashToken(token.slice(ACCESS_PREFIX.length),'access_token')
+    const client=hash&&(await row(db,'SELECT "clientId" AS id FROM "oauthAccessToken" WHERE token=$1',hash))?.id
+    if(client)try{await provider.getClient(client)}
+    catch(error){throw Object.assign(Error('Unable to check this assistant now. Try again.',{cause:error}),{status:503})}
+    return ctx.json(null)
   })
   // Every authorization asks for both scopes: without ours, /mcp refuses the
   // token, and without refresh tokens an assistant loses access in an hour. It
@@ -130,7 +140,6 @@ function grantPlugin(db){
     matcher:ctx=>ctx.path==='/oauth2/authorize',
     handler:createAuthMiddleware(async ctx=>{
       const query={...ctx.query}
-      const words=value=>typeof value==='string'?value.split(' ').filter(Boolean):[]
       const prompt=words(query.prompt)
       query.scope=[...new Set([...words(query.scope),...OAUTH_SCOPES])].join(' ')
       // Better Auth runs this again inside the consent POST. Only the browser's
@@ -163,6 +172,17 @@ function grantPlugin(db){
   return {id:'itsademo-oauth',endpoints:{itsademoOAuthReview:review,itsademoOAuthGrant:grant,itsademoOAuthVerify:verify},hooks:{before:[ask,register],after:[settle]}}
 }
 
+// Every token check looks the client up, and VS Code's document says no-store:
+// a fetch for each call, and refusals past Better Auth's limit of 30 a minute.
+const keepAnHour=read=>async(...args)=>{
+  const answer=await read(...args)
+  if(answer.status!==200&&answer.status!==304)return answer
+  const headers=new Headers(answer.headers)
+  for(const name of ['age','date','expires','vary'])headers.delete(name)
+  headers.set('cache-control','max-age='+HOUR)
+  return new Response(answer.status===304?null:answer.body,{status:answer.status,headers})
+}
+
 export function oauthPlugins(db,resources,clientMetadata=fetchClientMetadataResource){
   return [
     oauthProvider({
@@ -181,13 +201,14 @@ export function oauthPlugins(db,resources,clientMetadata=fetchClientMetadataReso
       clientPrivileges:()=>false,
       postLogin:{page:CONSENT_PAGE,shouldRedirect:()=>false,consentReferenceId:({session})=>pendingGrant(db,session.id,Date.now())},
       customAccessTokenClaims:({referenceId})=>referenceId?{[GRANT_CLAIM]:referenceId}:{},
-      prefix:{opaqueAccessToken:'iad_at_',refreshToken:'iad_rt_'},
+      prefix:{opaqueAccessToken:ACCESS_PREFIX,refreshToken:'iad_rt_'},
       // Claude and other hosted assistants share a few addresses.
       rateLimit:{token:{window:60,max:600},register:{window:60,max:60},authorize:{window:60,max:60}}
     }),
     // CIMD: a client names itself by an HTTPS address instead of registering.
     // The fetch resolves DNS once, refuses private addresses and never redirects.
-    cimd({fetchClientMetadataResource:clientMetadata,metadataRevalidationInterval:'60m'}),
+    // While that site is down, its last good document counts for a day.
+    cimd({fetchClientMetadataResource:keepAnHour(clientMetadata),metadataRevalidationInterval:'60m',metadataStaleIfError:'24h'}),
     grantPlugin(db)
   ]
 }
