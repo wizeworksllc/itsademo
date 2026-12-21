@@ -11,8 +11,7 @@ function updateTimer(){
   const label='Capture time · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
   if(elapsed.textContent!==label)elapsed.textContent=label
 }
-const badge=new Image()
-badge.src=chrome.runtime.getURL('watermark.png')
+let badge
 let stream,local,source,reader,tick,lastPing=Date.now(),finished=false
 const type=['video/mp4;codecs=avc1.42001f','video/mp4;codecs=avc1','video/webm;codecs=vp9'].find(t=>MediaRecorder.isTypeSupported(t))
 function release(){
@@ -36,7 +35,6 @@ function createOutput(width,height,marked){
   canvas.height=height
   const ctx=canvas.getContext('2d',{alpha:false})
   const scale=Math.min(width/1920,height/1080)
-  const w=2*Math.max(1,Math.round(badge.naturalWidth*scale/2)),h=2*Math.max(1,Math.round(badge.naturalHeight*scale/2))
   const margin=2*Math.round(12*scale)
   const output=canvas.captureStream(0)
   const sink=output.getVideoTracks()[0]
@@ -70,7 +68,7 @@ function createOutput(width,height,marked){
       const fit=Math.max(width/frame.displayWidth,height/frame.displayHeight)
       const fw=frame.displayWidth*fit,fh=frame.displayHeight*fit
       ctx.drawImage(frame,(width-fw)/2,(height-fh)/2,fw,fh)
-      if(marked)ctx.drawImage(badge,width-w-margin,height-h-margin,w,h)
+      if(marked)ctx.drawImage(badge,width-badge.width-margin,height-badge.height-margin)
       sink.requestFrame()
     },
     start(){
@@ -101,6 +99,7 @@ function discard(){
   if(finished)return
   finished=true
   release()
+  badge?.close()
   local?.close()
   source?.close()
   port.disconnect()
@@ -122,21 +121,31 @@ async function frames(input){
     draw(value)
   }
 }
-async function start(id,{width,height},cloud){
-  signInTab.hidden=true
-  if(!type||stream||finished)throw Error()
-  if(!local){
-    await badge.decode()
-    if(finished)return
-    const scale=Math.min(1,1920/width,1080/height)
-    const w=Math.max(2,Math.round(width*scale/2)*2)
-    const h=Math.max(2,Math.round(height*scale/2)*2)
-    local=createOutput(w,h,true)
-    if(cloud&&type.startsWith('video/mp4')){
-      try{source=createOutput(w,h,false)}catch{source=null}
-    }
+async function prepare({width,height},cloud){
+  if(!type||local||finished)throw Error()
+  const scale=Math.min(1,1920/width,1080/height)
+  const w=Math.max(2,Math.round(width*scale/2)*2)
+  const h=Math.max(2,Math.round(height*scale/2)*2)
+  // Decode the packaged 4x artwork independently of hidden-tab image painting.
+  // Resize just once, including when resuming after a private sign-in.
+  const response=await fetch(chrome.runtime.getURL('watermark.png'))
+  if(!response.ok)throw Error()
+  const unit=Math.min(w/1920,h/1080)
+  const bitmap=await createImageBitmap(await response.blob(),{
+    resizeWidth:2*Math.max(1,Math.round(128*unit)),
+    resizeHeight:2*Math.max(1,Math.round(39*unit)),resizeQuality:'high'
+  })
+  if(finished){bitmap.close();return}
+  badge=bitmap
+  port.postMessage({op:'startup',stage:'output'})
+  local=createOutput(w,h,true)
+  if(cloud&&type.startsWith('video/mp4')){
+    try{source=createOutput(w,h,false)}catch{source=null}
   }
-  port.postMessage({op:'startup',stage:'stream'})
+}
+async function start(id){
+  signInTab.hidden=true
+  if(!local||stream||finished)throw Error()
   const media=await navigator.mediaDevices.getUserMedia({audio:false,video:{mandatory:{
     chromeMediaSource:'tab',chromeMediaSourceId:id,maxFrameRate:30,maxWidth:local.width,maxHeight:local.height
   }}})
@@ -172,6 +181,7 @@ async function review(cloud){
   release()
   const [movie,upload]=await Promise.all([local.finish(),source?.finish()])
   if(!movie||finished)throw Error()
+  badge.close()
   local=source=null
   const mp4=movie.type==='video/mp4'
   const url=URL.createObjectURL(movie)
@@ -210,7 +220,8 @@ port.onMessage.addListener(async({op,id,cloud,viewport})=>{
   lastPing=Date.now()
   try{
     if(op==='ping')return
-    if(op==='start')await start(id,viewport,cloud)
+    if(op==='prepare')await prepare(viewport,cloud)
+    else if(op==='start')await start(id)
     else if(op==='private'){
       release()
       local?.pause()
@@ -222,7 +233,7 @@ port.onMessage.addListener(async({op,id,cloud,viewport})=>{
     else return discard()
     port.postMessage({op})
   }catch{
-    if(op==='start'&&!finished){
+    if((op==='prepare'||op==='start')&&!finished){
       try{port.postMessage({op:'startup-error'})}catch{}
     }
     discard()

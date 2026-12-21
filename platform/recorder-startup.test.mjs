@@ -20,10 +20,11 @@ function fixture({hang,deny,early,disconnect,wrongTab}={}){
           onMessage:{addListener:fn=>{receive=fn}},onDisconnect:{addListener:fn=>{closePort=fn}},
           disconnect(){closed=true},
           postMessage({op}){
-            if(op!=='start')return receive({op})
-            starts++
-            for(const stage of ['output','stream','frame','encoder']){
-              if(stage!=='output')receive({op:'startup',stage})
+            if(op!=='start'&&op!=='prepare')return receive({op})
+            if(op==='start')starts++
+            const sequence=op==='prepare'?['watermark','output']:['stream','frame','encoder']
+            for(const stage of sequence){
+              if(stage!==sequence[0])receive({op:'startup',stage})
               if(disconnect===stage)return closePort()
               if(hang===stage)return
               if(deny===stage)return receive({op:'startup-error',error:secret})
@@ -54,9 +55,10 @@ test('early recorder readiness still requires a matching tab before accessing th
  const f=fixture({early:true})
  try{
   await f.start()
-  assert.deepEqual(f.stages,['review','access','output','stream','frame','encoder'])
+  assert.deepEqual(f.stages,['review','watermark','output','access','stream','frame','encoder'])
   await f.movie.pause()
   await f.start()
+  assert.deepEqual(f.stages.slice(7),['access','stream','frame','encoder'])
   await f.movie.finish()
   assert.deepEqual(f.stats(),{starts:2,closed:true,listening:false})
  }finally{f.movie.close()}
@@ -66,7 +68,7 @@ test('early recorder readiness still requires a matching tab before accessing th
 })
 
 test('timeouts identify each startup stage and release the recorder',async()=>{
- await Promise.all(['review','access','output','stream','frame','encoder'].map(async hang=>{
+ await Promise.all(['review','watermark','output','access','stream','frame','encoder'].map(async hang=>{
   const f=fixture({hang})
   await assert.rejects(f.start(),{issue:'start_'+hang+'_timeout'})
   assert.equal(f.stats().listening,false)
@@ -75,7 +77,7 @@ test('timeouts identify each startup stage and release the recorder',async()=>{
 })
 
 test('rejections and disconnects stay distinct and do not expose browser details',async()=>{
- for(const deny of ['access','output','stream','frame','encoder']){
+ for(const deny of ['watermark','output','access','stream','frame','encoder']){
   const f=fixture({deny})
   await assert.rejects(f.start(),error=>error.issue==='start_'+deny+'_failed'&&!error.message.includes(secret))
  }
