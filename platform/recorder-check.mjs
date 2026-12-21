@@ -143,7 +143,7 @@ try{
      await setup.locator(':scope > summary').press('Enter')
      const store=setup.getByRole('link',{name:'Chrome Web Store'})
      await store.waitFor()
-     assert.equal(new URL(await store.getAttribute('href')).origin,'https://chromewebstore.google.com')
+     assert.equal(await store.getAttribute('href'),'https://chromewebstore.google.com/detail/itsademo-scenario-recorde/adecapgjeajpakfdlnjbjdplccabehbl')
      assert.doesNotMatch(await setup.innerText(),/Load unpacked/)
      await setup.locator('details summary').press('Enter')
      assert.match(await setup.innerText(),/Load unpacked/)
@@ -161,7 +161,12 @@ try{
    if(kind==='ready'){
     const url=origin+'/recorder-version.json'
     const info=await p.request.get(url)
-    assert.equal((await info.json()).version,version)
+    const release=await info.json()
+    assert.equal(release.version,version)
+    const storeState=v=>recorderState(release.version,{bridge:v,worker:v,runtime:v,installed:v,files:v,maintenance:'store'},release.storeVersion)
+    assert.equal(storeState('0.5.6').kind,'update')
+    assert.equal(storeState('0.5.6').release,'0.6.0')
+    assert.equal(storeState('0.6.0').kind,'ready')
     assert.equal(info.headers()['cache-control'],'no-store')
     await devices()
     await state('ready')
