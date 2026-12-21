@@ -184,11 +184,49 @@ try{
   scope['X-Project']=(await db.query('SELECT id FROM projects WHERE workspace=$1 LIMIT 1',[second])).rows[0].id
   const [connection]=await api('mcp/list')
   assert.equal(connection.oauth,true)
+  assert.equal(connection.keepConnected,false)
+  assert.equal(connection.expires,Number(stored[0].created)+30*86400000)
   await api('mcp/revoke',{id:connection.id})
   assert.equal((await bearer(provider.saved.access_token)).status,401)
   assert.ok((await form('/api/auth/oauth2/token',{grant_type:'refresh_token',refresh_token:renewed.refresh_token,client_id})).status>=400)
   assert.equal((await db.query('SELECT count(*)::int AS n FROM "oauthConsent"')).rows[0].n,0)
   console.log('Refresh, token revocation and revocation in Settings passed.')
+
+  // Simulate a nearly idle connection with a trusted tab and a separate
+  // one-time approval. Only an authenticated call can renew repeat access.
+  const persistent=new Provider('Keep connected test')
+  const active=await connect(persistent,{workspace:second,grant:['edit','record','videos'],before:async()=>{
+    assert.equal(await page.inputValue('#prompt [name=days]'),'30')
+    await page.selectOption('#prompt [name=days]','active')
+  }})
+  const [saved]=await api('mcp/list')
+  assert.ok(saved.keepConnected)
+  const draft={name:'Renewal test',url:'https://example.org/',scenes:[{name:'Home',steps:[{action:'pause',duration:1000}]}]}
+  const created=await api('projects/create',{draft})
+  const original=scope['X-Project']
+  scope['X-Project']=created.project
+  const until=Date.now()+60000
+  await db.query('UPDATE mcp_connections SET expires=$2,last_used=NULL WHERE id=$1',[saved.id,until])
+  for(const name of ['Repeat','Once']){
+    const key=randomBytes(32).toString('hex')
+    const {id}=await api('browsers/pair',{name,hash:createHash('sha256').update(key).digest('hex')})
+    await api('browsers/arm',{id,key,nonce:randomUUID(),version:1,connection:saved.id,
+      ...(name==='Repeat'?{remember:'device',origin:'https://example.org'}:{})})
+  }
+  assert.equal((await api('mcp/list'))[0].expires,until)
+  const renewedAt=Date.now()
+  await active.listTools()
+  const [updated]=await api('mcp/list')
+  assert.ok(updated.expires>=renewedAt+90*86400000)
+  const devices=await api('browsers/list')
+  assert.equal(devices.find(d=>d.name==='Repeat').approval.expires,updated.expires)
+  assert.equal(devices.find(d=>d.name==='Once').approval.expires,until)
+  await db.query('UPDATE mcp_connections SET expires=1,last_used=NULL WHERE id=$1',[saved.id])
+  assert.equal((await bearer(persistent.saved.access_token)).status,401)
+  await cleanGrants(db)
+  assert.ok((await api('browsers/list')).every(d=>!d.trust&&!d.approval))
+  scope['X-Project']=original
+  console.log('Rolling OAuth expiry, trusted browser renewal, single-use limits and idle expiry passed.')
 
   // A hand-built sign-in: denial, a tampered consent and PKCE rules.
   const {client_id:manualClient}=(await register({client_name:'Manual client',redirect_uris:['http://127.0.0.1:47999/cb'],token_endpoint_auth_method:'none'})).body

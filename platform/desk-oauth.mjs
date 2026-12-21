@@ -94,7 +94,8 @@ export async function connectAssistant(sealed,ws){
   <p>It can read all scenarios in this workspace, including URLs and sample text.</p>
   <strong>Additional permissions</strong>
   ${Object.entries(permissions).map(([p,text])=>`<label class="row"><input type="checkbox" name="${p}"> ${text}</label>`).join('')}
-  <label>Connection expires in<select name="days"><option value="7">7 days</option><option selected value="30">30 days</option><option value="90">90 days</option></select></label>
+  <label>Connection duration<select name="days"><option value="7">7 days</option><option selected value="30">30 days</option><option value="90">90 days</option><option value="active">Keep connected while in use</option></select></label>
+  <small>Keep connected renews this connection and any repeat recording permission when the assistant uses it. Access ends after 90 days of inactivity or when revoked. A paired browser checking in does not count as use.</small>
   <small>Edits save immediately. Recordings need device approval unless you enable repeat access for this connection in Record video. Manage browser trust in Devices. Video access includes private recordings. Revoke this connection in Settings at any time.</small>`
  // After a failure the same choices come back with the reason, to try again.
  for(let last,problem='';;){
@@ -108,7 +109,7 @@ export async function connectAssistant(sealed,ws){
    element.querySelector('.error').textContent=problem
   })
   try{
-   if(form)await auth('itsademo/oauth-grant',{oauth_query:query,workspace:form.workspace,days:Number(form.days),
+   if(form)await auth('itsademo/oauth-grant',{oauth_query:query,workspace:form.workspace,days:form.days==='active'?'active':Number(form.days),
     permissions:Object.keys(permissions).filter(p=>form[p])})
    return await finish(query,!!form)
   }catch(e){

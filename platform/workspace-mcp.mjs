@@ -55,7 +55,7 @@ const partBytes=512*1024
 const cliBusy=`EXISTS(SELECT 1 FROM jobs j WHERE j.workspace=d.workspace AND j.device=d.id
   AND (j.state='queued' OR j.lease IS NOT NULL))`
 const valid=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)
-const fields='id,name,permissions,expires::float8 AS expires,last_used::float8 AS "lastUsed",client IS NOT NULL AS oauth'
+const fields='id,name,permissions,expires::float8 AS expires,last_used::float8 AS "lastUsed",client IS NOT NULL AS oauth,keep_connected AS "keepConnected"'
 
 // An OAuth grant waits this long on the consent page for its consent.
 export const pendingMs=10*60000
@@ -94,10 +94,10 @@ export async function addConnection(client,{workspace,owner,name,permissions,day
     AND ($3::text IS NULL OR client IS DISTINCT FROM $3) OFFSET 9`,owner,workspace,oauth?.client??null),
     409,'Revoke an old connection before creating another.')
   return row(client,`INSERT INTO mcp_connections
-    (id,workspace,owner_id,name,fingerprint,permissions,created,expires,client,session_id)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${fields}`,
+    (id,workspace,owner_id,name,fingerprint,permissions,created,expires,client,session_id,keep_connected)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING ${fields}`,
     randomUUID(),workspace,owner,name,fingerprint,[...new Set(['read',...permissions])],now,now+days*day,
-    oauth?.client??null,oauth?.session??null)
+    oauth?.client??null,oauth?.session??null,oauth?.keepConnected===true)
 }
 
 // Revocation clears pending browser invitations, and for an OAuth grant its
@@ -348,8 +348,17 @@ export function workspaceMcp({db,origin,mcpOrigin=origin,library,jobs,validate,c
       grant=await row(db,access('c.id=$1')+' AND c.client=$3 AND c.owner_id=$4',token.grant,now,token.client,token.user)
     }
     if(!grant)return null
-    await db.query('UPDATE mcp_connections SET last_used=$2 WHERE id=$1 AND (last_used IS NULL OR last_used<$3)',
-      [grant.connection,now,now-60000])
+    // Only authenticated MCP use renews consent. A paired browser's heartbeat
+    // and Workspace polling must not keep an idle assistant connected.
+    await db.query(`WITH used AS (
+        UPDATE mcp_connections SET last_used=$2,
+          expires=CASE WHEN keep_connected THEN GREATEST(expires,$4) ELSE expires END
+        WHERE id=$1 AND expires>$2 AND (last_used IS NULL OR last_used<$3)
+        RETURNING id,expires,keep_connected
+      ) UPDATE browser_approvals a SET expires=u.expires FROM used u
+        WHERE u.keep_connected AND a.connection=u.id AND a.trust_id IS NOT NULL
+          AND a.expires>$2 AND a.seen>$5`,
+      [grant.connection,now,now-60000,now+90*day,now-onlineMs])
     return {...grant,call:(tool,args)=>call(grant,tool,args),
       async readPart(uri){
         const match=/^itsademo:\/\/recordings\/([a-f0-9-]{36})\/parts\/(0|[1-9]\d{0,5})$/.exec(uri)
