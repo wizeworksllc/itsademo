@@ -179,6 +179,7 @@ async function review(cloud){
   document.querySelector('footer').hidden=false
   download.textContent=mp4?'Download MP4':'Download WebM'
   download.href=url
+  if(cloud&&!upload)reportTake(cloud,'local_only','format')
   if(cloud&&upload){
     offerUpload(cloud,upload)
     const link=document.querySelector('#jump-cloud')
@@ -193,6 +194,7 @@ async function review(cloud){
   document.querySelector('#discard').onclick=()=>{
     const submitted=!document.querySelector('#return').hidden
     if(confirm(submitted?'Close the local copy? Your Workspace video and any downloads will stay available.':'Discard this recording? Any downloaded copy will stay on your device.')){
+      if(!submitted)reportTake(cloud,'cancelled')
       URL.revokeObjectURL(url)
       window.close()
     }

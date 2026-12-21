@@ -107,7 +107,7 @@ function tools(workspace) {
     add('list_devices','List your paired browsers and CLI computers with availability. Choose an online device with the user.',{},'record')
     add('request_recording','Request a private take of the reviewed version on a specific device. Requires approval on the device. Use a fresh UUID as requestId per take and reuse it for retries. For browsers choose private upload to get a video here.',
       {...scenario,version,deviceId:id,deviceType:z.enum(['browser','cli']),requestId:id},'record',true)
-    add('get_recording_status','Check a recording request sent with this connection. Wait between polls. Opening a browser request does not mean a video was saved.',{requestId:id},'record')
+    add('get_recording_status','Check the current phase, last reported step, device instructions and exact recording ID. Poll every few seconds. Stalled means no recent progress. Only completed confirms an uploaded video. Never automatically retry.',{requestId:id},'record')
     add('list_recordings','List saved videos and in-progress recordings for a scenario, newest first. Includes previous takes.',{...scenario,...page},'videos')
     add('get_recording','Get a finished MP4, checksum and private review link. The download endpoint needs the same authorization header. Never expose the key or append it to a URL.',{recordingId:id},'videos')
     if (workspace.permissions.includes('videos')) {

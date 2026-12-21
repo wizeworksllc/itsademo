@@ -2,7 +2,7 @@
 
 ItsaDemo! Scenario Recorder is a desktop extension for Chrome and Edge. Build steps, rehearse, or record a silent walkthrough in the application tab you choose. Keep the watermarked video on your device, review it before uploading, or approve automatic private upload.
 
-The downloadable 0.5.7 recorder preserves the end of still scenes. Workspace checks store installs against the last published version. Update `storeVersion` in `platform/dev.mjs` after confirming the new version is available in the store.
+The downloadable 0.5.8 recorder reports progress for paired MCP requests, including private sign-in pauses, the current step, local-only output and upload failures. It keeps the same browser permissions. Workspace checks store installs against the last published version. Update `storeVersion` in `platform/dev.mjs` after confirming the new version is available in the store.
 
 These instructions cover the unpacked extension. See the [store release guide](../browser-stores/README.md) for packaging, testing, reviewer access and browser support.
 

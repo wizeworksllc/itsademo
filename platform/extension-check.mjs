@@ -347,7 +347,7 @@ try{
  await edit('mode:Editor')
  await edit('save')
  await page.waitForSelector('#saved:has-text("v3")')
- let checkMcp
+ let checkMcp,expectPhase
  if(pairing){
   await edit('ext:disconnect')
   await act('nav:Devices')
@@ -368,12 +368,30 @@ try{
   const request=await call('request_recording',{requestId,scenarioId,version:3,deviceId:device.deviceId,deviceType:'browser'})
   assert.equal(request.state,'awaiting_approval')
   await page.waitForSelector('[data-act="device:open"]',{timeout:12000})
+  expectPhase=async state=>{
+   let detail
+   for(let i=0;i<40;i++){
+    detail=await call('get_recording_status',{requestId})
+    if(detail.state===state)return detail
+    await wait(75)
+   }
+   assert.fail('Expected '+state+', got '+detail?.state)
+  }
   await act('device:open')
   await page.waitForSelector('.tabAuthor:has-text("Choose a tab")')
+  await expectPhase('linking')
   await press('Link for playback or video')
   await ready()
-  assert.equal((await call('get_recording_status',{requestId})).state,'opened')
+  await expectPhase('confirming')
+  // Hold the first chunk until MCP can see the precise upload. This
+  // cannot pass if the job is associated only when submission finishes.
+  let earlyUpload
+  await page.route('**/v1/tab-video/part',async route=>{
+   try{earlyUpload=await expectPhase('uploading')}
+   finally{await route.continue()}
+  },{times:1})
   checkMcp=async job=>{
+   assert.equal(earlyUpload?.recordingId,job.id)
    const take=await call('get_recording_status',{requestId})
    assert.equal(take.recordingId,job.id)
    assert.equal(take.state,'completed')
@@ -386,11 +404,13 @@ try{
  if(pairing)await reviewPlan('video',5,false)
  else await play('video',5,false)
  await result('cancelled')
+ if(pairing)await expectPhase('declined')
  assert.ok(!reviewTab())
  await play('video',5,true,pairing)
  const checkPrivate=()=>page.waitForSelector('.tabAuthor:has-text("Capture off")',{timeout:18000})
    .catch(async e=>{console.log(await page.locator('.tabAuthor').innerText(),errors);throw e})
  await checkPrivate()
+ if(pairing)assert.equal((await expectPhase('private_sign_in')).step,2)
  assert.ok(reviewTab())
  await reviewTab().waitForSelector('#elapsed[hidden]',{state:'attached',timeout:4000})
  await reviewTab().bringToFront()
@@ -405,6 +425,7 @@ try{
  await site.goto('https://shop.example/next')
  await site.evaluate(()=>document.body.style.background='blue')
  await press('Continue after sign-in')
+ if(pairing)assert.equal((await expectPhase('recording')).totalSteps,5)
  await result('video ready')
  assert.equal(await site.inputValue('#name'),'Demo text')
  assert.equal(await site.innerText('#favorite'),'Clicked')

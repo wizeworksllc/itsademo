@@ -46,7 +46,8 @@ export async function browserDevices(db,user,action,body,now=Date.now()){
   const unavailable='This browser is offline, busy or no longer paired. Refresh recording devices.'
   if(action==='list'){
     return (await db.query(`SELECT id,name,last_seen::float8 AS seen,last_seen>$3 AS online,
-      CASE WHEN expires>$4 THEN json_build_object('id',request_id,'project',project,'version',version,'expires',expires) END AS request
+      CASE WHEN expires>$4 THEN json_build_object('id',request_id,'project',project,'version',version,'expires',expires,
+        'tracked',EXISTS(SELECT 1 FROM mcp_requests WHERE ticket=request_id)) END AS request
       FROM browser_devices WHERE workspace=$1 AND owner_id=$2 ORDER BY name,id`,[...scope,now-onlineMs,now])).rows
   }
   if(action==='pair'){

@@ -3,7 +3,7 @@
 importScripts('playback.js','movie.js')
 // Keep independent of getManifest(). Chrome can load a new manifest while
 // continuing to run the previous background script.
-const recorderBuild='0.5.7'
+const recorderBuild='0.5.8'
 const trusted=new Set(['https://studio.itsademo.app','http://127.0.0.1:4175'])
 importScripts('devices.js')
 let playing
@@ -173,6 +173,7 @@ async function replay(l,plan,run){
           await movie.start(viewport)
           started=performance.now()
           recording=true
+          await progress('capturing')
           await badge(l,'VID')
           await sleep(650)
           await current()

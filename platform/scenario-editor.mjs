@@ -102,6 +102,9 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
  const control=(k,t='',glyph='',cls='',tip='')=>btn(k,t,glyph,cls,tip).replace('data-act','data-ed')
  const tabs=preview?null:tabAuthoring({signal:sa,control,getDraft:()=>d,report:log,
   reviewRecording:()=>playInTab('all',true),
+  onProgress:request?.tracked?update=>{
+    if(request&&request.version===version)return api('mcp/progress',{ticket:request.id,...update})
+  }:null,
   onSubmitted:m=>{
     if(m.workspace!==space||m.project!==item.id||!track(item.id,m.job,'extension',m.focus))return false
     if(request&&request.version===version){
@@ -716,6 +719,7 @@ export function scenarioEditor({data,restore,item,space,sites,preview,records,re
   readTabDraft({name:d.name,url:d.url,scenes})
   if(mode!=='Editor'){mode='Editor';paint()}
   const cloud=video&&!dirty()?{workspace:space,project:item.id,workspaceName:data.workspace,name:d.name,
+    ...(request?.tracked&&request.version===version?{ticket:request.id}:{}),
     version,embedded:d.embedded,zoom:d.zoom,highlights:d.highlights,captions:d.captions,
     hasLines:d.scenes.some(s=>s.line?.trim())}:undefined
   tabs.play({url:d.url,reset:range==='all',first:start+1,steps,video,cloud})

@@ -48,7 +48,7 @@ The optional API settings `ITSADEMO_CLOUD_STARTS_24H` and `ITSADEMO_WORKSPACE_ME
 
 ## Workspace MCP
 
-The platform image also installs the locked MCP package. Deploy migration 023 before serving the new API. Keep `/mcp` and `/mcp/videos/{id}` on the Workspace host, preserve the Authorization header, and exclude those headers and request bodies from logs. The public MCP deployment remains anonymous and needs no new network access. Verify the private endpoint returns 401 without credentials, then test one disposable [Workspace connection](../mcp/README.md#connect-an-assistant-to-workspace) and revoke it.
+The platform image also installs the locked MCP package. Deploy migrations through 024 before serving the new API. Keep `/mcp` and `/mcp/videos/{id}` on the Workspace host, preserve the Authorization header, and exclude those headers and request bodies from logs. The public MCP deployment remains anonymous and needs no new network access. Verify the private endpoint returns 401 without credentials, then test one disposable [Workspace connection](../mcp/README.md#connect-an-assistant-to-workspace) and revoke it.
 
 ## External recording rollout
 
