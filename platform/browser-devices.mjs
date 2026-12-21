@@ -134,7 +134,7 @@ export async function browserDevices(db,user,action,body,now=Date.now()){
         FROM browser_approvals a JOIN projects p ON p.workspace=a.workspace AND p.id=a.project AND p.version=a.version
         WHERE a.device=b.id AND a.expires>$4 AND a.seen>$3) AS approval,
         (SELECT json_build_object('id',t.id,'scope',t.scope,'connection',t.connection,'name',c.name,
-          'scenarioId',t.project,'version',t.version,'expires',c.expires)
+          'scenarioId',t.project,'version',t.version,'expires',c.expires,'keepConnected',c.keep_connected)
         FROM browser_trust t JOIN mcp_connections c ON c.id=t.connection
         WHERE t.device=b.id AND t.workspace=b.workspace AND c.owner_id=b.owner_id AND c.expires>$4
           AND (t.scope='device' OR EXISTS(SELECT 1 FROM projects p WHERE p.workspace=t.workspace AND p.id=t.project AND p.version=t.version))) AS trust

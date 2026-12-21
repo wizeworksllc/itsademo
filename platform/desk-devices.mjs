@@ -159,7 +159,7 @@ export function recordingDevices({api,space,project,find,canRefresh}){
      const current=r&&find(r.project)?.version===r.version
      return `<div class="deviceRow row">${ic('screen')}<div><strong>${esc(d.name)}${self?' · This browser':''}</strong>
       <small>${d.approval?(d.approval.reserved?'MCP recording requested':d.approval.trust?'Ready for private MCP recordings':'Preapproved for one private take')+' · '+esc(d.approval.origin||find(d.approval.scenarioId)?.name||'Saved scenario')+' · expires '+esc(new Date(d.approval.expires).toLocaleString()):r?(current?'Requested · '+esc(find(r.project).name):'The scenario changed. Cancel and resend.')+' · expires '+esc(new Date(r.expires).toLocaleTimeString()):self?(local.automatic?'Automatic private upload selected':'Review before uploading'):'Last seen '+esc(new Date(d.seen).toLocaleString())}</small>
-      ${trust?`<small>Trusted · ${trust.scope==='device'?'All eligible scenarios on the linked site':esc(find(trust.scenarioId)?.name||'Scenario')+' · v'+trust.version} · ${esc(trust.name)} · until ${esc(new Date(trust.expires).toLocaleString())}${d.approval?.trust?'':' · Paused'}</small>`:''}</div>
+      ${trust?`<small>Trusted · ${trust.scope==='device'?'All eligible scenarios on the linked site':esc(find(trust.scenarioId)?.name||'Scenario')+' · v'+trust.version} · ${esc(trust.name)} · ${trust.keepConnected?'expires if unused by':'until'} ${esc(new Date(trust.expires).toLocaleString())}${d.approval?.trust?'':' · Paused'}</small>`:''}</div>
       ${tag(d.online?'Online':'Offline')}
       ${self&&local.automatic?btn('device:manual','Turn off automatic upload'):''}
       ${r&&self&&current?btn('device:open','Review request','play','primary'):''}

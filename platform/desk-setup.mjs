@@ -71,7 +71,7 @@ export function workspaceSetup({api,workspace,changes,refresh,go,find,present,tr
    <label>Server URL<input readonly value="${esc(endpoint)}" data-mcp-url></label>
    ${list.map(item=>`<div><div class="row"><strong>${esc(item.name)}</strong><button type="button" data-remove="${item.id}">Revoke</button></div>
     <small>${esc(item.permissions.map(p=>permissions[p]).join(' · '))}</small>
-    <small>${item.oauth?"Signed in with OAuth · ":"Access key · "}Expires ${when(item.expires)} · ${item.lastUsed?'Last used '+when(item.lastUsed):'Never used'}</small></div>`).join('')||'<small>No active connections.</small>'}`,
+    <small>${item.oauth?"Signed in with OAuth · ":"Access key · "}${item.keepConnected?'Keep connected · Expires if unused by':'Expires'} ${when(item.expires)} · ${item.lastUsed?'Last used '+when(item.lastUsed):'Never used'}</small></div>`).join('')||'<small>No active connections.</small>'}`,
    'New connection',undefined,form=>{
     for(const b of form.querySelectorAll('[data-remove]'))b.onclick=()=>{
      revoke=list.find(item=>item.id===b.dataset.remove)

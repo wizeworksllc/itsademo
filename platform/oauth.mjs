@@ -92,7 +92,8 @@ function grantPlugin(db){
     const {user,session}=ctx.context.session
     if(!user.emailVerified)throw bad('Verify your email first.')
     const permissions=body.permissions
-    if(!Array.isArray(permissions)||permissions.length>3||!permissions.every(p=>extra.includes(p))||![7,30,90].includes(body.days))
+    const keepConnected=body.days==='active'
+    if(!Array.isArray(permissions)||permissions.length>3||!permissions.every(p=>extra.includes(p))||(!keepConnected&&![7,30,90].includes(body.days)))
       throw bad('Choose permissions and an expiry.')
     const owner=typeof body.workspace==='string'&&await row(db,`SELECT 1 FROM members WHERE workspace=$1 AND user_id=$2 AND role='owner'`,body.workspace,user.id)
     if(!owner)throw new APIError('FORBIDDEN',{message:'Only a workspace owner can connect an assistant.'})
@@ -101,7 +102,8 @@ function grantPlugin(db){
       const connection=await transaction(db,async q=>{
         await q.query('UPDATE "oauthClient" SET last_grant=$2 WHERE "clientId"=$1',[client.clientId,now])
         return addConnection(q,{workspace:body.workspace,owner:user.id,name:(client.name||'MCP client').slice(0,60),
-          permissions:[...new Set(permissions)],days:body.days,now,oauth:{client:client.clientId,session:session.id}})
+          permissions:[...new Set(permissions)],days:keepConnected?90:body.days,now,
+          oauth:{client:client.clientId,session:session.id,keepConnected}})
       })
       return ctx.json({id:connection.id})
     }catch(error){
