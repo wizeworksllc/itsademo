@@ -35,6 +35,9 @@ spec:
           env:
             - { name: ITSADEMO_PUBLIC_ORIGIN, value: https://studio.itsademo.app }
             - { name: ITSADEMO_MCP_ORIGIN, value: https://mcp.itsademo.app }
+            # Codes that AI stores fetch to check who owns the MCP host. They are
+            # public, so they stay here: {"openai-apps-challenge":"<code>"}
+            - { name: ITSADEMO_STORE_PROOFS, value: '{}' }
             - { name: ITSADEMO_INTERNAL_HOST, value: app.itsademo.svc.cluster.local }
             - { name: ITSADEMO_DATA_DIR, value: /tmp/itsademo }
             - { name: ITSADEMO_MEDIA_CONTAINER, value: itsademo-private }

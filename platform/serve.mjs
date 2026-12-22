@@ -37,7 +37,7 @@ const runnerTrial=env.ITSADEMO_RECORD_TRIAL
 const recording=!!(runnerToken || runnerTrial)
 delete env.ITSADEMO_RUNNER_TOKEN
 const app=await start({
-  host:'0.0.0.0',port:Number(env.PORT || 4175),publicOrigin,mcpOrigin,
+  host:'0.0.0.0',port:Number(env.PORT || 4175),publicOrigin,mcpOrigin,storeProofs:env.ITSADEMO_STORE_PROOFS,
   internalHost:env.ITSADEMO_INTERNAL_HOST,clientIpHeader:'x-client-ip',
   folder:env.ITSADEMO_DATA_DIR || '/tmp/itsademo',workers:false,
   runnerToken,runnerTrial,publicSites:recording,projectResources:recording,sessionCache:await cacheConfig(env),

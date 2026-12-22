@@ -34,6 +34,7 @@ import { manageMcp,workspaceMcp } from './workspace-mcp.mjs'
 import { cleanGrants,forgetAssistants,OAUTH_SCOPES } from './oauth.mjs'
 import { browserDevices,browserPulse,cliBrowsers } from './browser-devices.mjs'
 import { previews,previewPath,previewLink,sendPreview } from './previews.mjs'
+import { storeProofs } from './store-proofs.mjs'
 
 const local=fileURLToPath(new URL('./.local/',import.meta.url))
 // OAuth routes for MCP clients. The consent page's own routes stay same-origin.
@@ -103,7 +104,8 @@ export function recordingTrial(value,now=Date.now()) {
 // Hosted settings come from serve.mjs. Keep loopback defaults for the preview.
 export async function start({port=4175,host='127.0.0.1',publicOrigin,mcpOrigin,internalHost,clientIpHeader,folder=local,workers=true,renderWorkers=workers?2:0,renderToken,
   dockerRender=false,dockerRecord=false,recordWorkers=1,runnerToken,runnerTrial,site,liveSites,publicSites=false,liveMicrosoft=false,
-  projectResources=false,authOptions,storage={},database,sessionCache,launchRecorder,cloudStarts,mediaBytes}={}) {
+  projectResources=false,authOptions,storage={},database,sessionCache,launchRecorder,cloudStarts,mediaBytes,storeProofs:proofFiles}={}) {
+  const proofs=storeProofs(proofFiles)
   const trial=recordingTrial(runnerTrial)
   const external=runnerToken!==undefined || !!trial
   const fingerprint=trial?.fingerprint ?? (typeof runnerToken==='string'?sha(runnerToken):null)
@@ -213,6 +215,7 @@ export async function start({port=4175,host='127.0.0.1',publicOrigin,mcpOrigin,i
       const assistant=!!mcpOrigin && req.headers.host===new URL(mcpOrigin).host
       requireThat(origin && library && (internal?/^\/v1\/(render|runner)\//.test(path):assistant || req.headers.host===new URL(origin).host),403)
       const pathname=path.split('?')[0]
+      if (assistant && proofs(req,res)) return
       if (assistant) requireThat(assistantPath.test(path) || wellKnown.test(pathname),404)
       else if (mcpOrigin) requireThat(!/^\/(mcp|\.well-known\/oauth-protected-resource)(\/|$)/.test(pathname),404)
       if (wellKnown.test(pathname) || openOAuth.has(pathname)) {

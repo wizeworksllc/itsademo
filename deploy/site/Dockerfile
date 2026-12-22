@@ -17,6 +17,7 @@ COPY deploy/site/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=fonts /out/ /usr/share/nginx/html/
 COPY web/public/index.html web/public/your-ai.html web/public/forma.html \
      web/public/recorder.html web/public/recorder-privacy.html web/public/forma.itsademo.json \
+     web/public/privacy.html web/public/terms.html \
      web/public/site-connections.html web/public/recording-storage.html \
      web/public/site-connections.css web/public/site-connections.mjs \
      web/public/base.css web/public/site.css web/public/your-ai.css \
@@ -28,5 +29,8 @@ COPY images/logo-mark.png /usr/share/nginx/html/mark.png
 # Account emails load the mark from here (platform/email/kit.mjs).
 COPY images/email/mark.png /usr/share/nginx/html/email/mark.png
 COPY images/favicon-128.png /usr/share/nginx/html/favicon.png
+# AI stores and the MCP server show this icon.
+COPY images/favicon-512.png /usr/share/nginx/html/icon-512.png
+COPY deploy/site/mcp-registry-auth.txt /usr/share/nginx/html/mcp-registry-auth.txt
 COPY images/favicon.ico /usr/share/nginx/html/favicon.ico
 EXPOSE 8080

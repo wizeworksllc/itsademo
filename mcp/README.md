@@ -110,4 +110,4 @@ The platform image contains the endpoint. Set `ITSADEMO_MCP_ORIGIN` to its HTTPS
 - Preserve the Host, Authorization, content type, Accept and MCP headers. There is no persistent event stream, so GET and DELETE return 405 for a connected client.
 - Exclude Authorization headers and request bodies from proxy logs.
 - An Origin header, when present, must match the assistant host. Browser cookies are never accepted as MCP authorization.
-- Publish privacy and support information, prepare a test workflow, review the [OpenAI plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines) and [Claude directory submission process](https://claude.com/changelog/claude-directory-submission-portal), then submit separately. A working MCP endpoint alone does not confer a listing.
+- To list the endpoint in the AI stores, follow [AI stores](../docs/AI-STORES.md). `ITSADEMO_STORE_PROOFS` serves the code that each store checks. Every tool needs a title and all four hints, and no tool description may name another tool. [store-check.mjs](store-check.mjs) tests this.

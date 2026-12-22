@@ -54,7 +54,8 @@ try{
   const {port}=probe.address()
   await new Promise(done=>probe.close(done))
   const mcpOrigin='http://localhost:'+port
-  server=await start({folder,database:config,port,mcpOrigin,workers:false,authOptions:{send:async m=>messages.push(m),clientMetadata}})
+  const proofs={'openai-apps-challenge':'code-123','glama.json':{maintainers:[]}}
+  server=await start({folder,database:config,port,mcpOrigin,storeProofs:JSON.stringify(proofs),workers:false,authOptions:{send:async m=>messages.push(m),clientMetadata}})
   const {origin}=server,url=new URL(mcpOrigin)
   const json=async(path,init)=>{const r=await fetch(origin+path,init);return {status:r.status,body:await r.json().catch(()=>null),headers:r.headers}}
   const form=(path,values)=>json(path,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(values)})
@@ -75,6 +76,13 @@ try{
   for(const path of ['/mcp','/mcp/videos/'+randomUUID(),'/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp'])
     assert.equal((await fetch(origin+path)).status,404,path)
   assert.equal((await fetch(mcpOrigin+'/mcp/videos/'+randomUUID())).status,401)
+  // AI stores read their code on the assistant host, as text or JSON.
+  const proof=await fetch(mcpOrigin+'/.well-known/openai-apps-challenge')
+  assert.deepEqual([proof.status,await proof.text()],[200,'code-123'])
+  assert.match(proof.headers.get('content-type'),/^text\/plain/)
+  assert.deepEqual(await (await fetch(mcpOrigin+'/.well-known/glama.json')).json(),proofs['glama.json'])
+  assert.equal((await fetch(mcpOrigin+'/.well-known/google-connected-apps')).status,404)
+  assert.ok((await fetch(origin+'/.well-known/openai-apps-challenge')).status>=400)
   assert.equal((await (await fetch(origin+'/auth-settings')).json()).mcp,mcpOrigin)
   assert.equal((await (await fetch(mcpOrigin+'/.well-known/oauth-authorization-server')).json()).issuer,origin+'/api/auth')
   assert.match((await fetch(url,{method:'POST',headers:{Authorization:'Bearer iad_at_'+'x'.repeat(40)}})).headers.get('www-authenticate'),/error="invalid_token"/)

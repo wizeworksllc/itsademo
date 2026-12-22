@@ -83,7 +83,20 @@ node bin/itsademo.js record demo.json --out tour.mp4</pre>
   <section id="mcp" class="wrap split">
     <div><div class="kicker">Connect your assistant</div><h2>Choose what your assistant can do</h2></div>
     <div>
-      <p>Add <code>https://mcp.itsademo.app</code> as a custom connector in Claude, ChatGPT or another assistant that supports MCP sign-in. It opens Workspace. Sign in and choose what the assistant can do. It can always read scenarios in the chosen workspace. You decide whether it can also edit them, request recordings, or download videos, including private ones.</p>
+      <p>Choose one workspace for your assistant. It can always read scenarios in the chosen workspace. You decide whether it can also edit them, request recordings, or download videos, including private ones.</p>
+      <h3 id="install">Add ItsaDemo! to your assistant</h3>
+      <dl class="install">
+        <dt>Claude</dt><dd><b>Settings → Connectors → Add custom connector</b>, then <code>https://mcp.itsademo.app</code></dd>
+        <dt>ChatGPT</dt><dd>On the web, <b>Plugins → + → Add custom MCP server</b>, then <code>https://mcp.itsademo.app</code></dd>
+        <dt>Claude Code</dt><dd><code>/plugin install itsademo --marketplace wizeworksllc/itsademo-plugins</code></dd>
+        <dt>Codex</dt><dd><code>codex mcp add itsademo --url https://mcp.itsademo.app</code>, then <code>codex mcp login itsademo</code></dd>
+        <dt>VS Code and Copilot</dt><dd><a href="https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522itsademo%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fmcp.itsademo.app%2522%257D">Add to VS Code</a></dd>
+        <dt>Cursor</dt><dd><a href="cursor://anysphere.cursor-deeplink/mcp/install?name=itsademo&amp;config=eyJ1cmwiOiJodHRwczovL21jcC5pdHNhZGVtby5hcHAifQ%3D%3D">Add to Cursor</a></dd>
+        <dt>Kiro</dt><dd><a href="https://kiro.dev/launch/mcp/add?name=ItsaDemo&amp;config=%7B%22url%22%3A%22https%3A%2F%2Fmcp.itsademo.app%22%7D">Add to Kiro</a></dd>
+        <dt>Gemini CLI</dt><dd><code>gemini extensions install https://github.com/wizeworksllc/itsademo-plugins</code></dd>
+        <dt>Anything else</dt><dd>Add <code>https://mcp.itsademo.app</code> as a remote (HTTP) MCP server.</dd>
+      </dl>
+      <p>Your assistant opens Workspace. Sign in, choose the workspace and permissions, then choose <b>Connect</b>. What the assistant reads goes to the company that runs it. See the <a href="/privacy#assistants">privacy policy</a>.</p>
       <p>For an assistant without sign-in, open <b>Settings → AI assistant connections</b> in Workspace and create a key. Put the key in the assistant's bearer token setting. Keep the key out of chat. You can revoke any connection in Workspace at any time.</p>
       <p>To keep using the same assistant, choose <b>Keep connected while in use</b> when signing in. Each use renews access for 90 days. You can revoke it sooner in <b>Settings → AI assistant connections</b>.</p>
       <p>For repeat recordings, link your website under <b>Record video → This browser</b>. Expand <b>Preapprove private MCP recordings</b> and choose the assistant and the scenarios it can run. Device trust includes future edits on the linked site. Keep both tabs open. After restarting Chrome, link the site again to resume. Remove trust in Recording devices.</p>
@@ -94,6 +107,6 @@ node bin/itsademo.js record demo.json --out tour.mp4</pre>
     </div>
   </section>
 </main>
-<footer><div class="wrap"><a href="/"><img class="logo" src="/logo.png" alt="ItsaDemo!"></a><span>Your app. On cue.</span><a href="/workspace" class="inline">Open Workspace <i data-icon="northeast"></i></a></div></footer>
+<footer><div class="wrap"><a href="/"><img class="logo" src="/logo.png" alt="ItsaDemo!"></a><span>Your app. On cue.</span><a class="inline" href="/privacy">Privacy</a><a class="inline" href="/terms">Terms</a><a href="/workspace" class="inline">Open Workspace <i data-icon="northeast"></i></a></div></footer>
 </body>
 </html>

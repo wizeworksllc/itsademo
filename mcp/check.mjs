@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { endpoint } from './server.mjs'
 import { loadScenario } from '../src/scenario.js'
+import { storeReady } from './store-check.mjs'
 
 const server = endpoint('http://127.0.0.1:0')
 server.listen(0,'127.0.0.1')
@@ -22,6 +23,10 @@ try {
   await client.connect(new StreamableHTTPClientTransport(url))
   const list = await client.listTools()
   assert.deepEqual(list.tools.map(t=>t.name),['demo_guide','compile_demo','prepare_browser_recording'])
+  storeReady(list.tools)
+  const about = client.getServerVersion()
+  assert.equal(about.title,'ItsaDemo!')
+  assert.ok(about.websiteUrl && about.icons.length)
   const guide = await client.callTool({name:'demo_guide',arguments:{}})
   const project = guide.structuredContent.example
   const compile = project => client.callTool({name:'compile_demo',arguments:{project}})

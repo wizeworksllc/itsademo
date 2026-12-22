@@ -34,6 +34,8 @@ jobs:
           get "$app/healthz" 204
           get https://mcp.itsademo.app/healthz 204
           if [[ "$COMPARE_RELEASE" == true ]]; then
+            # AI stores open these pages.
+            for page in privacy terms your-ai icon-512.png .well-known/mcp-registry-auth; do get "https://itsademo.app/$page"; done
             mcp=https://mcp.itsademo.app
             for path in '' /mcp; do
               get "$mcp/.well-known/oauth-protected-resource$path"
