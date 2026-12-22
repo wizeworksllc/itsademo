@@ -28,6 +28,12 @@ code{font-family:var(--mono);color:var(--ink);overflow-wrap:anywhere}
 blockquote{margin:20px 0 0;background:#fff2ee;border-radius:12px;padding:26px;font-size:18px;line-height:1.65}
 pre{background:var(--ink);color:var(--paper);font:15px/1.8 var(--mono);padding:20px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:16px}
 #mcp{border-top:1px solid var(--line)}
+#install{font-size:23px;margin:36px 0 6px;scroll-margin-top:24px}
+#mcp p a:not(.btn),.install a{color:var(--pressed);text-decoration:underline;text-underline-offset:3px}
+.install{margin:0 0 24px;font-size:16px;line-height:1.6}
+.install dt{font-weight:700;padding-top:14px;border-top:1px solid var(--line)}
+.install dd{margin:2px 0 14px;color:var(--muted)}
+@media(min-width:600px){.install{display:grid;grid-template-columns:11em 1fr}.install dt,.install dd{margin:0;padding:12px 0;border-top:1px solid var(--line)}}
 @media(max-width:960px){
 .lead,.split{display:block;max-width:670px;padding-block:48px}
 .lead h1{font-size:clamp(32px,9.7vw,66px)}

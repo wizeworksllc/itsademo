@@ -57,3 +57,4 @@ details:last-child{border:0;padding-bottom:0}
 .guide-links a{display:inline-flex;min-height:44px;align-items:center;text-decoration:underline;text-underline-offset:4px;color:var(--pressed);font-weight:600}
 h2[id]{scroll-margin-top:20px}
 h2:target{color:var(--pressed)}
+.intro p a:not(.btn){text-decoration:underline;text-underline-offset:3px;color:var(--pressed)}

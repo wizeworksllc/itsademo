@@ -17,6 +17,7 @@ const assets = new Map([
   ['/site-connections','public/site-connections.html'],
   ['/recording-storage','public/recording-storage.html'],
   ['/recorder','public/recorder.html'], ['/recorder-privacy','public/recorder-privacy.html'],
+  ['/privacy','public/privacy.html'], ['/terms','public/terms.html'], ['/icon-512.png','../images/favicon-512.png'],
   ['/forma.itsademo.json','public/forma.itsademo.json'],
   ['/logo.png', '../images/logo-full.png'], ['/favicon.png', '../images/favicon-128.png'],
   ['/mark.png', '../images/logo-mark.png']

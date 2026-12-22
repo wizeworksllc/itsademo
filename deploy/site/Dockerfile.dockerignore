@@ -2,6 +2,7 @@
 !package.json
 !package-lock.json
 !deploy/site/nginx.conf
+!deploy/site/mcp-registry-auth.txt
 !web/public/*.html
 !web/public/forma.itsademo.json
 !web/public/*.css
@@ -11,5 +12,6 @@
 !images/logo-full.png
 !images/logo-mark.png
 !images/favicon-128.png
+!images/favicon-512.png
 !images/favicon.ico
 !images/email/mark.png

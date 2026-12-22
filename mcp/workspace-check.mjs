@@ -15,6 +15,7 @@ import {listen} from '../platform/runner.mjs'
 import {sha} from '../platform/jobs.mjs'
 import {action,submit,nav} from '../platform/workspace-qa.mjs'
 import {starter} from '../web/public/brand-kit.mjs'
+import {storeReady} from './store-check.mjs'
 
 const folder=await mkdtemp(join(tmpdir(),'itsademo-workspace-mcp-'))
 const {db,config,close}=await fixture()
@@ -70,7 +71,14 @@ try{
     return client
   }
   const client=await connect(key)
-  assert.equal((await client.listTools()).tools.length,12)
+  const {tools}=await client.listTools()
+  assert.equal(tools.length,12)
+  storeReady(tools)
+  const hints=name=>tools.find(t=>t.name===name).annotations
+  assert.equal(hints('get_scenario').readOnlyHint,true)
+  assert.equal(hints('create_scenario').readOnlyHint,false)
+  assert.equal(hints('update_scenario').destructiveHint,true)
+  assert.ok(hints('request_recording').destructiveHint&&hints('request_recording').openWorldHint)
   const call=async(name,args={},fail=false,via=client)=>{
     const result=await via.callTool({name,arguments:args})
     if(fail){assert.ok(result.isError,name+' should fail');return}
